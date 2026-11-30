@@ -474,7 +474,28 @@ function pInp(it,O,k){const v=it.id in O?O[it.id]:(it.type==='seed'?'':it.value)
   if(it.type==='bool')return `<input type="checkbox" ${a} ${v?'checked':''}>`;
   if(num)return `<input type="number" inputmode="decimal" ${a} value="${esc(v)}" ${it.type==='seed'?'placeholder="隨機"':''} ${it.min!=null?`min="${it.min}"`:''} ${it.max!=null?`max="${it.max}"`:''} step="${it.step||(it.type==='float'?'any':1)}">`;
   return `<input ${a} value="${esc(v)}">`}
-function show(){clearInterval(TIMER);if(CUR!=='hist'){HSEL=null;const b=$('#hsb');if(b)b.remove()}const t=TABS.find(x=>x[0]===CUR)||TABS[0];t[2]();TIMER=setInterval(()=>{if(!document.hidden)t[2](true)},2000)}
+// ================= V0.3.84 手機「返回」：先關掉開著的視窗 → 再回上一個分頁 → 再回生圖首頁 → 在首頁再按一次才離開
+let TSTACK=[],SHOWN='',NAVBK=false,EXITT=0;
+function backLayer(){const vis=e=>e&&e.isConnected&&!e.hidden&&getComputedStyle(e).display!=='none';
+  const k=document.getElementById('tkdOv');if(vis(k)){const x=k.querySelector('[data-k="x"]');if(x){x.click();return true}}
+  const p=$('#pkOv');if(p){p.click();if(p.isConnected)p.remove();return true}
+  const h=$('#hsOv');if(h){h.remove();return true}
+  const c=$('#crp');if(vis(c)){const x=$('#crx')||$('#mkx');if(x)x.click();else c.remove();return true}
+  if(vis($('#fpk'))){fpClose();return true}
+  if(vis($('#ov'))){$('#ovx').click();return true}
+  if($('#sysPop')){sysPopClose();return true}
+  return false}
+function navArm(){try{history.pushState({ck:'app'},'')}catch(e){}}
+try{const st=history.state&&history.state.ck;if(!st)history.replaceState({ck:'base'},'');if(st!=='app')navArm()}catch(e){}
+let LEAVING=false;
+addEventListener('popstate',()=>{
+  if(LEAVING)return history.back();                      // 正在離開：一路退出去
+  if(backLayer())return navArm();
+  let prev;do{prev=TSTACK.pop()}while(prev&&prev===CUR);if(!prev&&CUR!=='gen')prev='gen';
+  if(prev&&prev!==CUR){NAVBK=true;CUR=prev;LS.set('tab',CUR);tabs();show();scrollTo(0,0);NAVBK=false;return navArm()}
+  if(Date.now()-EXITT<2500){LEAVING=true;history.back();return}       // 首頁連按兩次：真的離開
+  EXITT=Date.now();toast('再按一次「返回」就離開',2000);navArm()});
+function show(){if(CUR!==SHOWN){if(SHOWN&&!NAVBK&&TSTACK[TSTACK.length-1]!==SHOWN){TSTACK.push(SHOWN);if(TSTACK.length>20)TSTACK.shift()}SHOWN=CUR}clearInterval(TIMER);if(CUR!=='hist'){HSEL=null;const b=$('#hsb');if(b)b.remove()}const t=TABS.find(x=>x[0]===CUR)||TABS[0];t[2]();TIMER=setInterval(()=>{if(!document.hidden)t[2](true)},2000)}
 
 // ================= 🎨 生圖：選照片 → 打提示詞 → （調參數）→ 開始；電腦上的 ComfyUI 跑完結果自動出現在下面
 let GLINE={},GSI=LS.get('gslots',[]),GSF=[],GACT=null,GIMGS=LS.get('gimgs',LS.get('gimg','')?[LS.get('gimg','')]:[]),GFILES=[],GWFS=[],GLAST='',GMP=2,GDEF=[],GOFF=0,GJ=[];
