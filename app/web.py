@@ -354,7 +354,7 @@ class WebServer:
         self._ui(lambda: getattr(self.W(), 'bgp', None) and self.W().bgp.refresh())
         return jresp({'ok': True, 'ctl': E.bg_view()})
 
-    SETTABLE = {'ui_theme': str, 'cpu_guard': bool, 'cpu_max': int, 'bg_ramp_sec': int, 'demo_n': int, 'close_to_tray': bool, 'auto_restart': bool,
+    SETTABLE = {'dl_rate': str, 'dl_proxy': str, 'dl_args': str, 'ytdlp_ch': str, 'ui_theme': str, 'cpu_guard': bool, 'cpu_max': int, 'bg_ramp_sec': int, 'demo_n': int, 'close_to_tray': bool, 'auto_restart': bool,
                 'comfy_url': str, 'gen_mp': float, 'gen_timeout_min': int, 'keep_awake': bool, 'hf_token': str, 'gen_free_idle': bool, 'gen_auto_retry': bool, 'comfy_restart_h': int, 'comfy_restart_stall': bool, 'comfy_exe': str, 'comfy_direct': bool, 'comfy_autostart': bool, 'buddy_on': bool, 'dl_to_gen': bool, 'comfy_min': bool, 'comfy_cmd': dict}   # 手機可以改的設定（新功能的設定加在這裡）
 
     def api_settings(self, req):
@@ -739,6 +739,18 @@ class WebServer:
         return jresp(self.E().igdl().add(req.body.decode('utf-8', 'ignore')))
 
     def api_iginfo(self, req): return jresp(self.E().igdl().info())
+
+    def api_dlsearch(self, req):   # V0.4.04 打字搜尋 YouTube／B 站／SoundCloud
+        return jresp(self.E().igdl().search(req.q('q') or '', req.q('w') or 'yt'))
+
+    def api_ytupd(self, req):   # V0.4.04 馬上更新 yt-dlp（換穩定版／測試版也用這個）
+        if req.method != 'POST': return jresp({'ok': False}, 400)
+        g = self.E().igdl(); g._yt_force = True
+        def go():
+            try: g._ytdlp_get()
+            except Exception: pass
+        threading.Thread(target=go, daemon=True).start()
+        return jresp({'ok': True, 'message': '背景更新 yt-dlp 中（約 18MB），1 分鐘內好'})
 
     def api_nodes(self, req):
         """V0.3.98 🧩 手機一鍵裝 ComfyUI 節點：GET 清單＋進度＋哪些裝好了；POST {id} 或 {id:'custom', repo} 開始裝."""

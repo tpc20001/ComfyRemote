@@ -5,7 +5,7 @@ import email, functools, glob, gzip, hashlib, heapq, http.client, importlib, io,
 import logging, math, os, pathlib, queue, random, re, shutil, sqlite3, ssl, statistics, string  # noqa
 import struct, subprocess, sys, tempfile, textwrap, threading, time, traceback, typing, unicodedata  # noqa
 import urllib.parse, urllib.request, uuid, weakref, zipfile, zlib, py_compile, ast, xml.etree.ElementTree  # noqa
-import html, html.parser, http.cookiejar, http.cookies, platform, copy, binascii, socket, urllib.error  # noqa  (V0.3.88 IG 用到 html)
+import html, html.parser, http.cookiejar, http.cookies, platform, copy, binascii, socket, urllib.error, shlex  # noqa  (V0.3.88 IG 用到 html)
 from PySide6 import QtCore, QtGui, QtWidgets, QtMultimedia, QtMultimediaWidgets, QtNetwork, QtSvg  # noqa
 try:
     import certifi  # noqa: F401  (V0.3.36 雲端更新：GitHub 的根憑證，Windows 憑證庫沒有時用)

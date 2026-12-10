@@ -148,6 +148,13 @@ def t_ig():
         try: r = G._ytdlp_one('https://www.tiktok.com/@a/video/1')
         finally: _ig.subprocess.run = old_run
         assert r['ok'] and r['files'][0].startswith('tiktok_chan_') and r['files'][0].endswith('.mp4'), r
+        A = G._ytdlp_args({'mode': 'mp3', 'sec': '1:20-2:45', 'sb': 1, 'pl': 1}); assert '-x' in A and '*1:20-2:45' in A and '--yes-playlist' in A and '--sponsorblock-remove' in A, A   # V0.4.04
+        A = G._ytdlp_args({'mode': '720', 'sec': 'rm -rf'}); assert '--no-playlist' in A and '--download-sections' not in A and any('height<=720' in x for x in A), A
+        assert '--split-chapters' in G._ytdlp_args({'chap': 1}) and '--write-thumbnail' in G._ytdlp_args({'mode': 'thumb'}) and G._site('https://t.me/c/1') == 'telegram'
+        _ig.subprocess.run = lambda a, **k: types.SimpleNamespace(stdout=json.dumps({'entries': [{'id': 'abc', 'url': 'abc', 'title': 'T', 'channel': 'C', 'duration': 61}]}).encode(), stderr=b'')
+        try: j = json.loads(call('/api/dlsearch?q=' + urllib.parse.quote('貓'))[1])
+        finally: _ig.subprocess.run = old_run
+        assert j['ok'] and j['items'][0]['url'] == 'https://www.youtube.com/watch?v=abc' and j['items'][0]['dur'] == 61, j
         assert G._site('https://youtu.be/x') == 'youtube' and G._site('https://www.xiaohongshu.com/x') == 'xhs'
         assert G.split('看 https://youtu.be/abc，跟 https://www.instagram.com/p/XYZ_12345/。') == ['https://youtu.be/abc', 'https://www.instagram.com/p/XYZ_12345/']
         G._igdl_one = lambda u: {'ok': True, 'url': u, 'file': 'acc_20261101_120000.jpg', 'files': ['acc_20261101_120000.jpg'], 'message': '✔ IG @acc：1 張照片'}
