@@ -517,6 +517,7 @@ const PS_STAND=[[0,-155,10],[0,-140,0],[-20,-138,0],[-24,-110,0],[-26,-82,3],[20
 const PS_PRE={'🧍 站好':[],'🙋 揮手':[[5,[20,-138,0]],[6,[36,-160,0]],[7,[40,-188,4]]],'🙌 雙手舉高':[[3,[-26,-165,0]],[4,[-28,-192,0]],[6,[26,-165,0]],[7,[28,-192,0]]],
  '💁 叉腰':[[3,[-38,-112,-4]],[4,[-14,-92,4]],[6,[38,-112,-4]],[7,[14,-92,4]]],'🚶 走路':[[3,[-26,-111,8]],[4,[-24,-84,16]],[6,[24,-111,-8]],[7,[22,-84,-14]],[9,[-11,-50,14]],[10,[-12,-8,4]],[12,[11,-49,-10]],[13,[12,-8,-22]]],
  '🪑 坐著':[[8,[-10,-60,0]],[9,[-11,-60,40]],[10,[-12,-20,42]],[11,[10,-60,0]],[12,[11,-60,40]],[13,[12,-20,42]],[0,[0,-125,10]],[1,[0,-110,0]],[2,[-20,-108,0]],[3,[-24,-80,6]],[4,[-20,-62,26]],[5,[20,-108,0]],[6,[24,-80,6]],[7,[20,-62,26]],[14,[-3,-129,8]],[15,[3,-129,8]],[16,[-7,-127,0]],[17,[7,-127,0]]]};
+if(LS.get('scat','')==='cloud')LS.set('scat','diag');
 let PS={src:LS.get('psrc','m'),P:null,yaw:0,pitch:0,sel:-1};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen()});
 function psReset(k){PS.P=PS_STAND.map(p=>p.slice());for(const [i,v] of (PS_PRE[k]||[]))PS.P[i]=v.slice();PS.sel=-1}
 function psProj(p,W,H){const cy=Math.cos(PS.yaw),sy=Math.sin(PS.yaw),cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);
@@ -1758,7 +1759,7 @@ async function qLoad(host){let j;try{j=await api('/api/gen?n=30')}catch(e){retur
   host.scrollTop=keep}
 
 // ================= ⚙ 設定（照 TikLive）：上面「設定／流程／更新包」；設定裡左邊分類（可搜尋）、右邊內容
-const CATS=[['電腦',[['diag','🩺','診斷','一頁看完哪裡要處理','診斷 檢查 問題 健康 金鑰 硬碟 下載'],['perf','📊','電腦效能','CPU、記憶體、顯示卡、溫度','效能 cpu gpu vram 溫度 記憶體 顯示卡'],['hs','🤝','效能分配（Lv）','跟 SortCut、GoPro 分電腦','握手 lv 效能 分配 讓路 sortcut gopro fusion tiklive'],['cloud','☁','雲端更新','檢查新版、自動更新','雲端 更新 github 版本 自動'],['comfy','🎨','ComfyUI','網址、照片大小、逾時','comfyui 網址 埠 照片 縮小 像素 逾時 超時 失敗'],['mdl','🧩','模型檔','佔多少空間、刪沒用到的','模型 硬碟 空間 刪除 safetensors'],
+const CATS=[['電腦',[['diag','🩺','診斷','一頁看完哪裡要處理','診斷 檢查 問題 健康 金鑰 硬碟 下載'],['perf','📊','電腦效能','CPU、記憶體、顯示卡、溫度','效能 cpu gpu vram 溫度 記憶體 顯示卡'],['hs','🤝','效能分配（Lv）','跟 SortCut、GoPro 分電腦','握手 lv 效能 分配 讓路 sortcut gopro fusion tiklive'],['cloud','☁','雲端更新','檢查新版、自動更新','雲端 更新 github 版本 自動'],['comfy','🎨','ComfyUI','網址、開關、🧩 裝節點、⬇ 下載登入、交辦','comfyui 網址 埠 照片 縮小 像素 逾時 超時 失敗 節點 安裝 裝節點 下載 ig cookie sessionid yt-dlp 交辦 tiklive 喚醒 1060 3060 守護 重開 直接啟動'],['mdl','🧩','模型檔','佔多少空間、刪沒用到的','模型 硬碟 空間 刪除 safetensors'],
   ['bg','🖥','後台狀態','暫停、取消、自動讓路','後台 背景 暫停 繼續 取消 讓路 cpu 排隊'],['log','📜','LOG','程式紀錄、錯誤','log 紀錄 錯誤 error']]],
  ['這支手機（只影響這個瀏覽器）',[['look','🎨','外觀與通知','深色／淺色、做好時震動／叮一聲','外觀 深色 淺色 主題 網頁版 手機版 通知 震動 聲音'],['login','🔒','登入','登出這支手機','登入 登出 pin 密碼']]],
  ['其他',[['lab','🧪','實驗工作區','還在試的功能','實驗 lab'],['help','📖','使用說明','怎麼改圖、兩個流程怎麼選、比較','說明 教學 怎麼用 比較 模型 改圖 裁切 畫質 通知'],['about','ℹ','關於','版本、更新紀錄','關於 版本 更新紀錄 changelog']]]];
@@ -1882,7 +1883,7 @@ async function setVal(k,v){const r=await api('/api/settings',{[k]:v});toast(r.ok
 async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.scat;sb.onclick=null;
   if(c==='perf'){await pfLoad(sb);return}
   if(c==='hs'){await hsGet();const I=HSI||{};sb.innerHTML=`<h2 class="stt">🤝 效能分配（Lv）</h2><div class="snote">${I.ok?`這邊 Lv${I.lv}${I.cap!=null?'，現在分到 '+Math.round(I.cap)+'%':''}。${esc(I.why||'')}`:'握手還沒開始'}</div><div class="snote">同一台電腦的 ComfyRemote、SortCut、GoPro Fusion 360 互相讓：ComfyRemote 在生圖時最優先，平常另外兩個照比例分，永遠留一點給你用電腦。設定三個程式共用。</div><button class="btn" id="hsGo" style="margin-top:10px">打開 Lv 畫面（勾誰參與、調分配、Lv 1～10）</button>`;$('#hsGo').onclick=hsOpen;return}   // V0.3.60
-  if(c==='cloud'){S.stab='upd';LS.set('stab','upd');rSet();return}
+  if(c==='cloud'){S.scat='diag';LS.set('scat','diag');S.stab='upd';LS.set('stab','upd');rSet();return}   // V0.4.00 修：記住的分類是「雲端更新」時，按「設定」會一直被丟回「更新包」
   if(c==='bg'){if(!again)sb.innerHTML='<div class="empty">讀取中…</div>';sb.onclick=bgsClick;await bgsLoad(sb);return}
   if(again)return;
   if(c==='help'){sb.innerHTML=`<h2 class="stt">📖 使用說明</h2>
