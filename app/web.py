@@ -274,7 +274,8 @@ class WebServer:
         m = {'name': B.get('title'), 'short_name': B.get('name'), 'start_url': './', 'scope': './', 'display': 'standalone', 'orientation': 'any',
              'background_color': '#0b0f14', 'theme_color': '#0b0f14', 'id': B.get('phone_id') or (B.get('id', 'app').lower() + '-phone'), 'lang': 'zh-TW',
              'icons': [{'src': 'icon-192.png', 'sizes': '192x192', 'type': 'image/png', 'purpose': 'any'}, {'src': 'icon-512.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any'},
-                       {'src': 'icon-mask.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'}]}
+                       {'src': 'icon-mask.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'}],
+             'share_target': {'action': './', 'method': 'GET', 'params': {'title': 'sht', 'text': 'shx', 'url': 'shu'}}}   # V0.3.85 出現在手機「分享」選單（IG 貼文按 ✈ 分享 → 選這個 App）
         return Resp(200, json.dumps(m, ensure_ascii=False).encode('utf-8'), 'application/manifest+json; charset=utf-8')
 
     def sw(self):
@@ -736,6 +737,37 @@ class WebServer:
         return jresp(self.E().igdl().add(req.body.decode('utf-8', 'ignore')))
 
     def api_iginfo(self, req): return jresp(self.E().igdl().info())
+
+    def api_igshare(self, req):
+        """V0.3.85 IG 分享進來：POST {text} 開始下載 → GET ?u=網址|網址&t=開始時間 問好了沒；好了把照片放進生圖的照片（回傳檔名）."""
+        E = self.E(); g = E.igdl()
+        if req.method == 'POST':
+            text = str((req.json() or {}).get('text', ''))
+            urls = g.split(text)
+            if not urls: return jresp({'ok': False, 'message': '分享進來的不是 IG 貼文／Reels 網址'})
+            t = time.time(); r = g.add(text)
+            return jresp({**r, 'urls': urls, 't': t})
+        urls = [u for u in (req.q('u') or '').split('|') if u]; t0 = float(req.q('t') or 0) - 2
+        done = {}
+        for r in g.st['done']:
+            if r.get('url') in urls and r.get('t', 0) >= t0: done[r['url']] = r
+        if len(done) < len(urls): return jresp({'ok': True, 'done': False, 'prog': g.st.get('prog'), 'n_done': len(done), 'n': len(urls)})
+        cache = g.st.setdefault('to_gen', {}); imgs, vids, bad = [], 0, []
+        for u in urls:
+            r = done[u]
+            if not r.get('ok'): bad.append(r.get('message') or '下載失敗'); continue
+            key = (u, r.get('t'))
+            if key not in cache:
+                L = []
+                for f in r.get('files') or []:
+                    p = g.file(f)
+                    if not p: continue
+                    if p.suffix.lower() == '.mp4': vids += 1; continue
+                    try: L.append(E.gen_save_input(p.read_bytes(), 'IG 分享'))
+                    except Exception as ex: bad.append(str(ex))
+                cache[key] = (L, vids)
+            imgs += cache[key][0]; vids = max(vids, cache[key][1])
+        return jresp({'ok': True, 'done': True, 'imgs': imgs, 'vids': vids, 'message': '；'.join(bad)})
 
     def api_iglist(self, req): return jresp(self.E().igdl().list())
 

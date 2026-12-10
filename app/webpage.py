@@ -418,6 +418,7 @@ body.pc .gtiles{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
 /* 排隊中的卡片縮成精簡一列：一行提示詞＋小縮圖＋按鈕 */
 #gj .jw .clamp{-webkit-line-clamp:1}#gj .jw>.mu.hx,#gj .jw>.hx:not(.row){display:none}#gj .jw .th{margin:4px 0}#gj .jw>.th{flex:0 0 auto}#gj .jw .th img.src,#gj .jw .th video.src{height:40px;width:40px;max-width:none;opacity:.6}#gj .jw .row.hx .pill{height:30px;font-size:12px}#gj .jw .row:first-child .mu{font-size:11px}#gj .jw{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px}#gj .jw>.row:first-child,#gj .jw>.clamp{flex-basis:100%}#gj .jw>.row.hx{flex:1;margin:0}
 #ovx{position:absolute;top:calc(10px + env(safe-area-inset-top,0px));right:10px;width:42px;height:42px;padding:0;border-radius:50%;z-index:3;font-size:16px}
+#igsb{position:fixed;left:50%;transform:translateX(-50%);top:calc(var(--hh,96px) + 8px);z-index:9700;width:min(560px,calc(100% - 20px));display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 14px;border-radius:14px;background:var(--panel);border:1.5px solid var(--line2);box-shadow:0 8px 24px rgba(0,0,0,.45);font-weight:700;color:var(--strong)}#igsb.ok{border-color:#2ea043}#igsb.bad{border-color:#e5534b}#igsb>#igsx{margin-left:auto}#igsb b{font-size:20px;color:var(--accent)}
 </style></head><body><button id="totop" title="回到最上面" onclick="scrollTo({top:0,behavior:'smooth'})">⬆</button>
 <header><div class="bar"><div class="logo"><i></i>__NAME__</div><div class="rt"><button class="hslv" id="hslv" title="🤝 跟 SortCut、GoPro Fusion 360 分電腦效能">Lv–</button><span class="ver" id="ver" title="程式版本">V__VER__</span></div></div>
 <nav id="tabs"></nav></header>
@@ -939,6 +940,7 @@ async function gNews(){const r=await api(U('/api/cmp',{a:'runs'}));const b=$('#g
   const c=R.counts||{};b.innerHTML=`<div class="gnews"><b>🧪 比較 #${R.id} 做完了</b><span>${(c.done||0)} 張完成${c.fail?` · ✖ ${c.fail} 張失敗`:''} · ${R.imgs.length} 張照片 × ${R.wfs.length} 欄</span><button class="pill acc" id="gnewsgo">去看結果、打星星 →</button><button class="pill" id="gnewsx">✕</button></div>`;
   $('#gnewsgo').onclick=()=>{LS.set('cmp_seen',R.id);CRUN=R.id;LS.set('cmp_run',R.id);LS.set('cmp_view','one');LS.set('cmp_pi',0);CUR='cmp';LS.set('tab','cmp');tabs();show();setTimeout(()=>{const m=$('#cmx');if(m)m.scrollIntoView()},900)};
   $('#gnewsx').onclick=()=>{LS.set('cmp_seen',R.id);b.innerHTML=''}}
+let GNOASK=false;   // IG 分享自動開始：批量不再跳確認
 async function gGo(){const w=gWf();if(!w.name)return toast('先選流程');const p0=$('#gp').value.trim(),PKX=pkSuffix(),p=pkJoin(p0);   // V0.3.41 🏷 積木加在後面
   if(w.need_img&&!GFILES.length&&!GIMGS.length)return toast('先選照片'+((w.n_img||0)>1?'：'+(w.slots||[])[0]:''));const NS=w.n_img||0;
   if(/首尾幀/.test(w.name)&&!(GSF[1]||[]).length&&!(GSI[1]||[]).length&&(GIMGS.length||GFILES.length))return gChainFL(w,p);   // V0.2.54 沒有尾幀：先用改圖做
@@ -948,7 +950,7 @@ async function gGo(){const w=gWf();if(!w.name)return toast('先選流程');const
     if(a1&&a2&&Math.abs(Math.log(a1/a2))>0.15&&!confirm(`首幀和尾幀的比例差很多（${a1>1?'橫':'直'}的 vs ${a2>1?'橫':'直'}的），影片會照首幀的比例，尾幀可能被裁掉或拉歪。\n建議兩張用一樣比例的照片（例如尾幀用改圖從首幀做出來，比例就一定一樣）。還是要開始？`))return}
   let many=w.need_img?(GFILES.length+GIMGS.length):1;for(let i=1;i<NS;i++)many*=((GSF[i]||[]).length||(GSI[i]||[]).length);
   const NT=/H3|minimax/i.test(w.name)?1:Math.max(1,gFinal().length);   // V0.3.38 多篇文字
-  if(many>1&&NT>1&&LS.get('gorder','txt')==='pair'){if(!confirm(`一對一：${many} 張照片配 ${NT} 篇文字（第 1 張配第 1 篇…，少的那邊從頭輪）＝ ${Math.max(many,NT)*+$('#gc').value} 個工作`))return}else if(many>1&&!confirm(NT>1?`批量：${many} 張照片 × ${NT} 篇文字 × ${$('#gc').value} 張 = ${many*NT*+$('#gc').value} 個工作。\n順序：${LS.get('gorder','txt')==='img'?'一張圖先跑完全部文字':'一篇文字先跑完全部圖'}（可以按「🔀 順序」切換）`:`批量：${many} 張照片 × ${$('#gc').value} 張 = ${many*+$('#gc').value} 個工作，都用同一段提示詞？`))return;if(!p&&!(w.cr||{}).blank_ok&&!confirm('沒有打提示詞，照流程原本的跑？'))return;
+  if(many>1&&NT>1&&LS.get('gorder','txt')==='pair'){if(!GNOASK&&!confirm(`一對一：${many} 張照片配 ${NT} 篇文字（第 1 張配第 1 篇…，少的那邊從頭輪）＝ ${Math.max(many,NT)*+$('#gc').value} 個工作`))return}else if(many>1&&!GNOASK&&!confirm(NT>1?`批量：${many} 張照片 × ${NT} 篇文字 × ${$('#gc').value} 張 = ${many*NT*+$('#gc').value} 個工作。\n順序：${LS.get('gorder','txt')==='img'?'一張圖先跑完全部文字':'一篇文字先跑完全部圖'}（可以按「🔀 順序」切換）`:`批量：${many} 張照片 × ${$('#gc').value} 張 = ${many*+$('#gc').value} 個工作，都用同一段提示詞？`))return;if(!p&&!(w.cr||{}).blank_ok&&!confirm('沒有打提示詞，照流程原本的跑？'))return;
   const b=$('#ggo');b.disabled=true;try{
     if(GFILES.length&&w.need_img){const FS=GFILES.slice(),N=[];FS.forEach(f=>f._taken=true);for(let i=0;i<FS.length;i++){toast(`照片上傳中… ${i+1}／${FS.length}`,60000);let nm=null;
         if(FS[i]._p)try{nm=await FS[i]._p}catch(e){}
@@ -1890,6 +1892,7 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
   if(c==='comfy'){const [s,g]=await Promise.all([api('/api/settings'),api('/api/gen')]);const C=s.cfg||{},k=g.comfy||{};
     sb.innerHTML=`<h2 class="stt">🎨 ComfyUI</h2><section class="ssec"><div class="srow"><b>連線</b>${k.ok?`<span style="color:var(--green);font-weight:800">● 已連上</span> ${esc(k.url)}<small>ComfyUI ${esc(k.ver)} · ${esc(k.gpu)}${k.vram&&k.vram[1]?' · VRAM 剩 '+fmtB(k.vram[0])+'／'+fmtB(k.vram[1]):''}</small>`:`<span style="color:var(--red);font-weight:800">● 連不到</span><small>${esc(k.err||'')}</small>`}</div>
      <div class="srow"><b>ComfyUI 網址</b><div class="row"><input id="cu" class="gsel" value="${esc(C.comfy_url||'')}" placeholder="自動（Desktop 8000、免安裝版 8188）"><button class="pill acc" id="cus">儲存</button></div><small>空白＝自動找。ComfyUI 跟這個程式在同一台電腦，用 http://127.0.0.1:埠號。</small></div>
+     <div class="srow"><b>📥 IG 分享進來自動開始</b><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="sigauto" ${LS.get('igauto',true)?'checked':''}> 照片放好後倒數 3 秒，用上面的提示詞開始</label><small>IG 貼文按 ✈ 分享 → 選「__NAME__」。這支手機才有效；要先把 App 從主畫面移除再重新「加到主畫面」一次，分享選單才會出現</small></div>
      <div class="srow" style="padding-bottom:0"><b style="color:var(--accent)">🚀 開關 ComfyUI</b></div>
      <div class="srow"><b>ComfyUI 程式位置</b><input id="scexe" class="gsel" style="width:100%" placeholder="空的＝自動找 Comfy Desktop；免安裝版填 run_nvidia_gpu.bat 的完整路徑" value="${esc(C.comfy_exe||'')}"><small>${C._cexe?'目前用：'+esc(C._cexe):'⚠ 還沒找到 ComfyUI 程式：填 Comfy Desktop.exe 或 run_nvidia_gpu.bat 的完整路徑'}</small></div>
      <div class="srow"><b>🚀 直接啟動 ComfyUI</b>${segH('comfy_direct',C.comfy_direct===false?0:1,[[1,'開'],[0,'關']])}<small>${C.comfy_cmd&&C.comfy_cmd.cmd?`已學到啟動指令：打開／重開時直接開 ComfyUI 本體，不會停在 Comfy Desktop 首頁要你再點「打開 ComfyUI」。<br><code style="font-size:11px;word-break:break-all">${esc(C.comfy_cmd.cmd.slice(0,260))}</code> <button class="pill" id="sccx">清掉重學</button>`:'還沒學到：ComfyUI 開著時（自己點一次「打開 ComfyUI」）這邊會自動記下它怎麼啟動的，之後就能直接開'}</small></div>
@@ -1902,7 +1905,7 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
      <div class="srow"><b>全部做完後清 ComfyUI 記憶體</b>${segH('gen_free_idle',C.gen_free_idle===false?0:1,[[1,'開'],[0,'關']])}<small>排隊的都做完 1 分鐘，叫 ComfyUI 把模型從顯示卡和記憶體清掉（整晚跑完電腦比較輕）。你同時在 ComfyUI 自己玩的話可以關。</small></div>
      <div class="srow"><b>記憶體不夠失敗時自動再試一次</b>${segH('gen_auto_retry',C.gen_auto_retry===false?0:1,[[1,'開'],[0,'關']])}<small>清乾淨記憶體再跑一次，整晚排隊不會因為偶爾一次就少一張。</small></div>
      <div class="srow"><b>一張超過幾分鐘算失敗</b>${segH('gen_timeout_min',+C.gen_timeout_min,[[10,'10'],[30,'30'],[60,'60'],[120,'120'],[240,'240']])}</div></section>`;
-    $('#cus').onclick=()=>setVal('comfy_url',$('#cu').value.trim());{const x=$('#scexe');if(x)x.onchange=()=>setVal('comfy_exe',x.value.trim())}{const x=$('#sccx');if(x)x.onclick=async()=>{await setVal('comfy_cmd',{});x.closest('small').textContent='清掉了：下次 ComfyUI 開著時會重新學'}}$('#hfs').onclick=()=>{const v=$('#hft').value.trim();if(!v)return toast('先貼上金鑰');setVal('hf_token',v);$('#hft').value=''};}
+    $('#cus').onclick=()=>setVal('comfy_url',$('#cu').value.trim());{const x=$('#scexe');if(x)x.onchange=()=>setVal('comfy_exe',x.value.trim())}{const x=$('#sigauto');if(x)x.onchange=()=>{LS.set('igauto',x.checked);toast(x.checked?'IG 分享進來會自動開始':'IG 分享進來只放照片，不自動開始')}}{const x=$('#sccx');if(x)x.onclick=async()=>{await setVal('comfy_cmd',{});x.closest('small').textContent='清掉了：下次 ComfyUI 開著時會重新學'}}$('#hfs').onclick=()=>{const v=$('#hft').value.trim();if(!v)return toast('先貼上金鑰');setVal('hf_token',v);$('#hft').value=''};}
   else if(c==='look'){sb.innerHTML=`<h2 class="stt">🎨 外觀與通知</h2><section class="ssec"><div class="srow"><b>深色／淺色</b>${segH('_mode',LS.get('mode','dark'),[['dark','🌙 深色'],['light','☀ 淺色']])}</div>
      <div class="srow"><b>版面</b>${segH('_view',document.body.classList.contains('pc')?'pc':'m',[['m','📱 手機版'],['pc','🖥 網頁版（大螢幕）']])}<small>只影響這支手機／這個瀏覽器。</small></div></section>
      <section class="ssec"><h3>做好通知</h3><div class="srow"><label class="row"><input type="checkbox" id="ntv" ${LS.get('nt_vib',true)?'checked':''}> <b>📳 震動</b></label><small>做好一張震一下（iPhone 的瀏覽器不支援震動）</small></div>
@@ -2125,8 +2128,29 @@ async function rbLoad(){const L=$('#rbList');if(!L)return;let j;try{j=await api(
     w.querySelector('.rbok').onclick=async()=>{const m=w.querySelector('.umsg');w.querySelector('.rbok').disabled=true;const r=await api('/api/update_rollback',{i:+b.dataset.i});
       m.innerHTML=r.ok?`<span class="uok">✔ ${esc(r.message)}</span>`:`<span class="ubad">✖ ${esc(r.message||'失敗')}</span>`;if(r.ok)setTimeout(()=>location.reload(),9000)}})}
 
+// ================= V0.3.85 📥 IG 分享進來：IG 貼文按 ✈ → 選這個 App → 電腦下載 → 照片放進生圖 → 倒數 3 秒用上面的提示詞開始
+(()=>{const q=new URLSearchParams(location.search),t=[q.get('shu'),q.get('shx'),q.get('sht')].filter(Boolean).join(' ');
+  if(t){LS.set('pshare',{t,at:Date.now()});try{history.replaceState(history.state,'',location.pathname)}catch(e){}}})();
+let IGSH=null;
+function igsBan(html,cls){let b=$('#igsb');if(!b){b=document.createElement('div');b.id='igsb';document.body.appendChild(b)}b.className=cls||'';b.innerHTML=html+'<button class="pill" id="igsx">✕</button>';$('#igsx').onclick=igsStop}
+function igsStop(){if(IGSH){clearInterval(IGSH.iv);clearInterval(IGSH.cd)}IGSH=null;const b=$('#igsb');if(b)b.remove()}
+async function igShare(text){igsStop();IGSH={};igsBan('📥 IG 分享：叫電腦下載中…');
+  let r;try{r=await api('/api/igshare',{text})}catch(e){return igsBan('✖ 連不到電腦','bad')}
+  if(!r.ok)return igsBan('✖ '+esc(r.message||'下載不了'),'bad');const me=IGSH;if(!me)return;let n=0;
+  me.iv=setInterval(async()=>{if(IGSH!==me)return;if(++n>90){clearInterval(me.iv);return igsBan('✖ 下載超過 3 分鐘還沒好，到「📸 IG」看看','bad')}
+    let j;try{j=await api(U('/api/igshare',{u:r.urls.join('|'),t:r.t}))}catch(e){return}
+    if(IGSH!==me)return;if(!j.done){const p=j.prog||{};return igsBan(`📥 IG 分享：下載中…${p.i&&p.n?`（${p.i}/${p.n}）`:''}`)}
+    clearInterval(me.iv);
+    if(!j.imgs||!j.imgs.length)return igsBan(j.vids?'這篇只有影片（存在「📸 IG」），沒有照片可以放進生圖':'✖ '+esc(j.message||'沒下載到照片'),'bad');
+    if(CUR!=='gen'){CUR='gen';LS.set('tab','gen');tabs();show()}
+    GIMGS=j.imgs.slice();GFILES=[];LS.set('gimgs',GIMGS);gPrev();scrollTo(0,0);
+    const p=(($('#gp')||{}).value||'').trim();
+    if(!LS.get('igauto',true)||!p)return igsBan(`✔ ${GIMGS.length} 張照片放好了${p?'':'：打好提示詞，按「開始」'}${j.vids?`（另有 ${j.vids} 部影片在「📸 IG」）`:''}`,'ok');
+    let c=3;const tick=()=>{if(IGSH!==me)return;if(c<=0){clearInterval(me.cd);igsStop();toast('▶ 開始');GNOASK=true;return gGo().finally(()=>{GNOASK=false})}
+      igsBan(`✔ ${GIMGS.length} 張照片放好了 · <b>${c}</b> 秒後開始：「${esc(p.length>24?p.slice(0,24)+'…':p)}」 <button class="pill acc" id="igsnow">現在開始</button>`,'ok');$('#igsnow').onclick=()=>{c=0;tick()};c--};
+    tick();me.cd=setInterval(tick,1000)},2000)}
 async function boot(){let h={};try{h=await (await fetch('/api/hello',{headers:{'x-app-token':TOK}})).json()}catch(e){$('#v').innerHTML='<div class="empty">連不到電腦（Tailscale 有開嗎？電腦開著嗎？）</div>';return}
-  $('#ver').textContent='V'+h.ver;if(!h.authed)return showLogin();tabs();show();sysFabInit();hsInit();if(new URLSearchParams(location.search).get('hs'))setTimeout(hsOpen,500);setTimeout(cuGet,3000);setInterval(()=>{if(!document.hidden)cuGet()},600000)}
+  $('#ver').textContent='V'+h.ver;if(!h.authed)return showLogin();const PS=LS.get('pshare',null);if(PS){LS.set('pshare',null);if(Date.now()-PS.at<600000){CUR='gen';LS.set('tab','gen')}else PS.t=''}tabs();show();if(PS&&PS.t)setTimeout(()=>igShare(PS.t),300);sysFabInit();hsInit();if(new URLSearchParams(location.search).get('hs'))setTimeout(hsOpen,500);setTimeout(cuGet,3000);setInterval(()=>{if(!document.hidden)cuGet()},600000)}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 boot();
 </script></body></html>
