@@ -283,7 +283,8 @@ class WebServer:
               "self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(K=>Promise.all(K.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));"
               "self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.pathname.startsWith('/api/'))return;"
               "const nav=e.request.mode==='navigate'||u.pathname==='/';"
-              "e.respondWith(fetch(e.request).then(r=>{if(r.ok&&(u.pathname==='/'||u.pathname.endsWith('.png'))){const c=r.clone();caches.open(V).then(x=>x.put(nav?'/':e.request,c));}return r;})"
+              "e.respondWith(fetch(e.request).then(r=>{if(r.ok&&(u.pathname==='/'||u.pathname.endsWith('.png'))){const c=r.clone();caches.open(V).then(x=>x.put(nav?'/':e.request,c));}"
+              "if(nav&&r.status>=500)return caches.match('/',{ignoreSearch:true}).then(c=>c||r);return r;})"   # V0.3.96 電腦開著但 ComfyRemote 關了：Tailscale 回 502，也改用手機存的頁面（才看得到喚醒／重開畫面）
               ".catch(()=>caches.match(nav?'/':e.request,{ignoreSearch:true}).then(r=>r||new Response('<h3 style=\"font-family:sans-serif;color:#ccc;background:#0b0f14\">連不到電腦（Tailscale 有開嗎？電腦開著嗎？）</h3>',{headers:{'Content-Type':'text/html; charset=utf-8'}}))));});"
               ) % (self.brand.get('id', 'app'), self.version)
         return Resp(200, js.encode('utf-8'), 'application/javascript; charset=utf-8', {'Service-Worker-Allowed': '/'})

@@ -2177,10 +2177,10 @@ async function w60(path,body){const c=W60(),u=c.u.replace(/\/+$/,'');const ac=ne
     return await r.json().catch(()=>({ok:false,message:'1060 回的不是預期的資料（網址對嗎？）'}))}
   catch(e){return {ok:false,net:true,message:/^http:/i.test(u)&&location.protocol==='https:'?'1060 的網址要用 https（Tailscale 的 ts.net 網址），http 會被手機瀏覽器擋掉':'1060 也連不到（Tailscale 沒開？1060 的 TikLive 沒開？或 TikLive 還沒開放這個網頁呼叫它）'}}
   finally{clearTimeout(t)}}
-let WAKE=null;
-function offline(){const c=W60(),last=LS.get('w60t',0),ago=last?Math.round((Date.now()-last)/60000):null;
+let WAKE=null,OFFK='';
+function offline(kind){if(kind)OFFK=kind;kind=OFFK;const cr=kind==='crdown',c=W60(),last=LS.get('w60t',0),ago=last?Math.round((Date.now()-last)/60000):null;
   $('#tabs').innerHTML='';$('#v').innerHTML=`<div class="card" style="max-width:520px;margin:30px auto;text-align:center">
-    <div style="font-size:40px">😴</div><h3 style="margin:6px 0">連不到 3060</h3><div class="mu">3060 沒開機或睡著了（或 Tailscale 沒開）</div>
+    <div style="font-size:40px">${cr?'🔌':'😴'}</div><h3 style="margin:6px 0">${cr?'3060 開著，但 ComfyRemote 沒開':'連不到 3060'}</h3><div class="mu">${cr?'電腦有回應（Tailscale 通），只是 ComfyRemote 程式關掉了。到 3060 打開它，或用下面「🔁 重開 3060」（透過 1060，ComfyRemote 會跟著開機自己起來）；之後 TikLive 支援「互相守護」就會自動幫你打開':'3060 沒開機或睡著了（或 Tailscale 沒開）'}</div>
     ${c.u?`<div id="wks" class="mu" style="margin-top:12px;text-align:left;line-height:1.7">① 3060 有沒有開：？<br>② ComfyRemote：連不到</div><button class="pill" id="wkc" style="margin-top:8px">🔍 檢查 3060 有沒有開</button><button class="btn" id="wk" style="margin-top:14px">⏰ 喚醒 3060（透過 1060）</button><button class="pill" id="wkb" style="margin-top:8px;display:none">🔁 重開 3060（透過 1060）</button><div id="wkm" class="mu" style="margin-top:8px">${ago!=null?`上次喚醒：${ago<1?'剛剛':ago+' 分鐘前'}`:''}</div>`:''}
     <details ${c.u?'':'open'} style="margin-top:14px;text-align:left"><summary class="mu">⚙ 1060 設定${c.u?'':'（要先填才能喚醒）'}</summary>
       <div class="mu" style="margin:8px 0 4px">1060 的網址（TikLive 視窗上的手機網址，用 https 的 ts.net 網址）</div><input id="w6u" class="gsel" style="width:100%" placeholder="https://xxx.tailxxxx.ts.net:8765" value="${esc(c.u)}">
@@ -2189,6 +2189,7 @@ function offline(){const c=W60(),last=LS.get('w60t',0),ago=last?Math.round((Date
     <button class="pill" id="wkr" style="margin-top:14px">🔄 再連一次</button></div>`;
   $('#w6s').onclick=()=>{LS.set('w1060',{u:$('#w6u').value.trim(),pw:$('#w6p').value});toast('存好了');offline()};
   $('#wkr').onclick=()=>{$('#v').innerHTML='<div class="empty">連線中…</div>';boot()};
+  if(cr&&$('#wkb')){$('#wkb').style.display='';$('#wk').style.display='none';const e=$('#wks');if(e)e.innerHTML='① 3060：✔ 開著（Tailscale 有回應）<br>② ComfyRemote：✖ 沒開'}
   if($('#wk'))$('#wk').onclick=()=>wakeGo('wake');if($('#wkc'))$('#wkc').onclick=w60Check;if($('#wkb'))$('#wkb').onclick=()=>{if(confirm('3060 開著但 ComfyRemote 沒回應：請 1060 叫 3060 重新開機？（ComfyRemote 設成開機自動執行，重開後會自己起來）'))wakeGo('reboot')};if(WAKE)wakeShow()}
 async function w60Check(){const e=$('#wks'),b=$('#wkc');if(b)b.disabled=true;e.innerHTML='① 3060 有沒有開：問 1060 中…<br>② ComfyRemote：連不到';const j=await w60('/api/pc/helper/live');if(b)b.disabled=false;
   if(!j.ok)return e.innerHTML='① 3060 有沒有開：✖ '+esc(j.message||'問不到')+'<br>② ComfyRemote：連不到';
@@ -2204,7 +2205,7 @@ async function wakeGo(k){if(WAKE)return;k=k||'wake';const r=await w60('/api/pc/h
     if(Date.now()-w.t0>(w.rb?300000:180000)){clearInterval(w.iv);clearInterval(tk);WAKE=null;offline();const m=$('#wkm');if(m)m.textContent='叫不醒：3060 可能關機了（不是睡眠）、沒插網路線，或 BIOS 的網路喚醒沒開';return}
     if(!w.awake){const j=await w60('/api/pc/helper/live');if(j&&j.set===false){w.msg='1060 還沒設定幫手電腦：TikLive → 工具 → 🤝 幫手電腦'}else if(j&&j.awake){w.awake=true;w.msg='3060 醒了，等 ComfyRemote 起來…'}else w.msg=(j&&j.net)?j.message:'還在睡…（開機大約 30 秒～2 分鐘）';return}
     try{const h=await (await fetch('/api/hello',{headers:{'x-app-token':TOK}})).json();if(h&&h.ver){clearInterval(w.iv);clearInterval(tk);WAKE=null;toast('✔ 3060 醒了');boot()}}catch(e){}},5000)}
-async function boot(){let h={};try{const ac=new AbortController();setTimeout(()=>ac.abort(),9000);h=await (await fetch('/api/hello',{headers:{'x-app-token':TOK},signal:ac.signal})).json()}catch(e){return offline()}
+async function boot(){let h={};try{const ac=new AbortController();setTimeout(()=>ac.abort(),9000);const r=await fetch('/api/hello',{headers:{'x-app-token':TOK},signal:ac.signal});if(r.status>=500)return offline('crdown');h=await r.json()}catch(e){return offline()}
   $('#ver').textContent='V'+h.ver;if(!h.authed)return showLogin();const PS=LS.get('pshare',null);if(PS){LS.set('pshare',null);if(Date.now()-PS.at<600000){CUR='gen';LS.set('tab','gen')}else PS.t=''}tabs();show();if(PS&&PS.t)setTimeout(()=>igShare(PS.t),300);sysFabInit();hsInit();if(new URLSearchParams(location.search).get('hs'))setTimeout(hsOpen,500);setTimeout(cuGet,3000);setInterval(()=>{if(!document.hidden)cuGet()},600000)}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 boot();
