@@ -752,7 +752,8 @@ class WebServer:
             th = str(d.get('th') or '')
             if not th.startswith('data:image/') or len(th) > 200_000: th = ''
             it = {'id': uuid.uuid4().hex[:10], 'name': str(d.get('name') or '姿勢')[:40], 'cat': str(d.get('cat') or '其他')[:20], 'P': [[round(float(v), 1) for v in q] for q in P],
-                  'cw': int(d.get('cw') or 720), 'ch': int(d.get('ch') or 900), 'th': th, 't': time.time()}
+                  'cw': int(d.get('cw') or 720), 'ch': int(d.get('ch') or 900), 'th': th, 't': time.time(),
+                  'src': (str(d.get('src')) if re.fullmatch(r'[\w.\-]+', str(d.get('src') or '')) and (E.data / 'inputs' / str(d.get('src'))).is_file() else '')}   # V0.4.10 用照片建的：記原圖
             L.insert(0, it); msg = f'💾 存進骨架庫「{it["cat"]}」'
         elif op == 'del': L = [x for x in L if x.get('id') != d.get('id')]; msg = '刪掉了'
         elif op == 'edit':
