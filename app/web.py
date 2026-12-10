@@ -740,6 +740,17 @@ class WebServer:
 
     def api_iginfo(self, req): return jresp(self.E().igdl().info())
 
+    def api_nodes(self, req):
+        """V0.3.98 🧩 手機一鍵裝 ComfyUI 節點：GET 清單＋進度＋哪些裝好了；POST {id} 或 {id:'custom', repo} 開始裝."""
+        import nodes
+        E = self.E()
+        if req.method == 'POST':
+            d = req.json() or {}
+            return jresp(nodes.install(E, str(d.get('id') or ''), d.get('repo')))
+        r = nodes.info(E); r['have'] = nodes.installed(E) if not r['busy'] else {}
+        cn, py = nodes.comfy_paths(E); r['where'] = str(cn or ''); r['py'] = bool(py)
+        return jresp(r)
+
     def api_handoff(self, req):
         """V0.3.92 交辦給 TikLive 的事情處理到哪（設定頁看）."""
         try:

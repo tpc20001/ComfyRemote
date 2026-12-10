@@ -419,6 +419,7 @@ body.pc .gtiles{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
 #gj .jw .clamp{-webkit-line-clamp:1}#gj .jw>.mu.hx,#gj .jw>.hx:not(.row){display:none}#gj .jw .th{margin:4px 0}#gj .jw>.th{flex:0 0 auto}#gj .jw .th img.src,#gj .jw .th video.src{height:40px;width:40px;max-width:none;opacity:.6}#gj .jw .row.hx .pill{height:30px;font-size:12px}#gj .jw .row:first-child .mu{font-size:11px}#gj .jw{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px}#gj .jw>.row:first-child,#gj .jw>.clamp{flex-basis:100%}#gj .jw>.row.hx{flex:1;margin:0}
 #ovx{position:absolute;top:calc(10px + env(safe-area-inset-top,0px));right:10px;width:42px;height:42px;padding:0;border-radius:50%;z-index:3;font-size:16px}
 #igsb{position:fixed;left:50%;transform:translateX(-50%);top:calc(var(--hh,96px) + 8px);z-index:9700;width:min(560px,calc(100% - 20px));display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 14px;border-radius:14px;background:var(--panel);border:1.5px solid var(--line2);box-shadow:0 8px 24px rgba(0,0,0,.45);font-weight:700;color:var(--strong)}#igsb.ok{border-color:#2ea043}#igsb.bad{border-color:#e5534b}#igsb>#igsx{margin-left:auto}#igsb b{font-size:20px;color:var(--accent)}
+#psOv{position:fixed;inset:0;z-index:10050;background:var(--bg,#0b0f14);overflow:auto;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 20px}#psOv .pshd{display:flex;gap:8px;align-items:center;margin-bottom:8px}#psOv .pshd select{flex:1;min-width:0}#psOv{max-width:720px;margin:0 auto}
 </style></head><body><button id="totop" title="回到最上面" onclick="scrollTo({top:0,behavior:'smooth'})">⬆</button>
 <header><div class="bar"><div class="logo"><i></i>__NAME__</div><div class="rt"><button class="hslv" id="hslv" title="🤝 跟 SortCut、GoPro Fusion 360 分電腦效能">Lv–</button><span class="ver" id="ver" title="程式版本">V__VER__</span></div></div>
 <nav id="tabs"></nav></header>
@@ -496,6 +497,72 @@ addEventListener('popstate',()=>{
   if(prev&&prev!==CUR){NAVBK=true;CUR=prev;LS.set('tab',CUR);tabs();show();scrollTo(0,0);NAVBK=false;return navArm()}
   if(Date.now()-EXITT<2500){LEAVING=true;history.back();return}       // 首頁連按兩次：真的離開
   EXITT=Date.now();toast('再按一次「返回」就離開',2000);navArm()});
+// V0.3.98 🧩 一鍵裝節點
+async function ndPaint(){const e=$('#ndL');if(!e)return;let j;try{j=await api('/api/nodes')}catch(x){e.textContent='讀不到';return}
+  const J=j.job,busy=j.busy;
+  e.innerHTML=(j.catalog||[]).map(it=>{const h=(j.have||{})[it.id];return `<div class="row" style="gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap"><div style="flex:1;min-width:200px"><b>${esc(it.name)}</b><div class="mu" style="font-size:12px">${esc(it.note||'')}</div></div>${h?'<span style="color:#2ea043;font-weight:700">✔ 已裝好</span>':''}<button class="pill ${h?'':'acc'}" data-ni="${it.id}" ${busy?'disabled':''}>${h?'重新安裝':'安裝'}</button></div>`}).join('')
+   +`<div class="row" style="gap:6px;margin-top:8px"><input id="ndR" class="gsel" style="flex:1" placeholder="其他節點：貼 GitHub 網址（https://github.com/作者/專案）"><button class="pill" id="ndRG" ${busy?'disabled':''}>安裝</button></div>`
+   +(j.where?`<div class="mu" style="font-size:12px;margin-top:6px">裝到：${esc(j.where)}${j.py?'':'（⚠ 還不知道 ComfyUI 的 python，套件可能要自己補）'}</div>`:'<div class="mu" style="font-size:12px;margin-top:6px">⚠ ComfyUI 要開著、連得上，才知道裝到哪</div>')
+   +(J?`<div style="margin-top:8px;padding:8px;border-radius:10px;background:var(--panel2,rgba(255,255,255,.04))"><b>${esc(J.name)}：${busy?'⏳ '+esc(J.step):J.ok?'✔ 完成':'✖ '+esc(J.step)}</b><div class="mu" style="font-size:12px;white-space:pre-wrap;max-height:160px;overflow:auto">${(j.log||[]).map(x=>esc(x.m)).join('\n')}</div></div>`:'');
+  e.querySelectorAll('[data-ni]').forEach(b=>b.onclick=async()=>{const it=j.catalog.find(x=>x.id===b.dataset.ni);if(!confirm(`安裝「${it.name}」？\n\n會下載程式到電腦、裝需要的套件，然後重開 ComfyUI（正在做的會放回排隊）。`))return;const r=await api('/api/nodes',{id:it.id});toast(r.message||'',5000);ndPaint()});
+  const g=$('#ndRG');if(g)g.onclick=async()=>{const v=$('#ndR').value.trim();if(!v)return;if(!confirm(`安裝 ${v}？\n\n⚠ 只裝你信得過的節點：它的程式會在電腦上執行。`))return;const r=await api('/api/nodes',{id:'custom',repo:v});toast(r.message||'',5000);ndPaint()};
+  clearTimeout(ndPaint._t);if(busy&&CUR==='set')ndPaint._t=setTimeout(ndPaint,3000)}
+// ================= V0.3.98 🦴 擺姿勢（雛形）：選一種工具擺好姿勢 → 骨架圖當「參考圖」→ GROK 照這個動作改
+const PS_SRC=[['m','📱 手機 3D 人偶（內建）'],['ope','🌐 3D Openpose Editor'],['pg','🌐 Posegeni（870 個現成姿勢）'],['pc','🖥 PromptChain 3D Poser（電腦）'],['vn','🖥 VNCCS Pose Studio（電腦）']];
+// OpenPose 18 點：0鼻 1脖 2右肩 3右肘 4右腕 5左肩 6左肘 7左腕 8右髖 9右膝 10右踝 11左髖 12左膝 13左踝 14右眼 15左眼 16右耳 17左耳（人的右邊＝畫面左邊）
+const PS_LIMB=[[1,2],[1,5],[2,3],[3,4],[5,6],[6,7],[1,8],[8,9],[9,10],[1,11],[11,12],[12,13],[1,0],[0,14],[14,16],[0,15],[15,17]];
+const PS_COL=[[255,0,0],[255,85,0],[255,170,0],[255,255,0],[170,255,0],[85,255,0],[0,255,0],[0,255,85],[0,255,170],[0,255,255],[0,170,255],[0,85,255],[0,0,255],[85,0,255],[170,0,255],[255,0,255],[255,0,170],[255,0,85]];
+const PS_PAR=[1,-1,1,2,3,1,5,6,1,8,9,1,11,12,0,0,14,15];
+const PS_STAND=[[0,-155,10],[0,-140,0],[-20,-138,0],[-24,-110,0],[-26,-82,3],[20,-138,0],[24,-110,0],[26,-82,3],[-10,-90,0],[-11,-48,2],[-12,-6,0],[10,-90,0],[11,-48,2],[12,-6,0],[-3,-159,8],[3,-159,8],[-7,-157,0],[7,-157,0]];
+const PS_PRE={'🧍 站好':[],'🙋 揮手':[[5,[20,-138,0]],[6,[36,-160,0]],[7,[40,-188,4]]],'🙌 雙手舉高':[[3,[-26,-165,0]],[4,[-28,-192,0]],[6,[26,-165,0]],[7,[28,-192,0]]],
+ '💁 叉腰':[[3,[-38,-112,-4]],[4,[-14,-92,4]],[6,[38,-112,-4]],[7,[14,-92,4]]],'🚶 走路':[[3,[-26,-111,8]],[4,[-24,-84,16]],[6,[24,-111,-8]],[7,[22,-84,-14]],[9,[-11,-50,14]],[10,[-12,-8,4]],[12,[11,-49,-10]],[13,[12,-8,-22]]],
+ '🪑 坐著':[[8,[-10,-60,0]],[9,[-11,-60,40]],[10,[-12,-20,42]],[11,[10,-60,0]],[12,[11,-60,40]],[13,[12,-20,42]],[0,[0,-125,10]],[1,[0,-110,0]],[2,[-20,-108,0]],[3,[-24,-80,6]],[4,[-20,-62,26]],[5,[20,-108,0]],[6,[24,-80,6]],[7,[20,-62,26]],[14,[-3,-129,8]],[15,[3,-129,8]],[16,[-7,-127,0]],[17,[7,-127,0]]]};
+let PS={src:LS.get('psrc','m'),P:null,yaw:0,pitch:0,sel:-1};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen()});
+function psReset(k){PS.P=PS_STAND.map(p=>p.slice());for(const [i,v] of (PS_PRE[k]||[]))PS.P[i]=v.slice();PS.sel=-1}
+function psProj(p,W,H){const cy=Math.cos(PS.yaw),sy=Math.sin(PS.yaw),cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);
+  let x=p[0]*cy+p[2]*sy,z=-p[0]*sy+p[2]*cy,y=p[1]+85;const y2=y*cp-z*sp,z2=y*sp+z*cp;const f=600/(600-z2),k=Math.min(W,H)/215;return [W/2+x*f*k,H/2+y2*f*k,z2]}
+function psUnproj(sx,sy,zc,W,H){const k=Math.min(W,H)/215,f=600/(600-zc),x=(sx-W/2)/(f*k),y2=(sy-H/2)/(f*k);const cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);
+  const y=y2*cp+zc*sp,z=-y2*sp+zc*cp;const ca=Math.cos(PS.yaw),sa=Math.sin(PS.yaw);return [x*ca-z*sa,y-85,x*sa+z*ca]}
+function psKids(i){const o=[];for(let j=0;j<18;j++)if(PS_PAR[j]===i){o.push(j,...psKids(j))}return o}
+function psDraw(){const c=$('#psC');if(!c)return;const W=c.width,H=c.height,g=c.getContext('2d');g.clearRect(0,0,W,H);
+  const Q=PS.P.map(p=>psProj(p,W,H));const k=Math.min(W,H)/215;
+  g.fillStyle='rgba(255,255,255,.04)';g.beginPath();g.ellipse(W/2,psProj([0,0,0],W,H)[1],60*k,10*k,0,0,7);g.fill();
+  const B=[[1,2,7],[1,5,7],[2,3,6],[3,4,5],[5,6,6],[6,7,5],[1,8,9],[1,11,9],[8,11,9],[8,9,8],[9,10,7],[11,12,8],[12,13,7],[1,0,5]].map(([a,b,w])=>({a,b,w,z:(Q[a][2]+Q[b][2])/2})).sort((u,v)=>u.z-v.z);
+  for(const b of B){const A=Q[b.a],C=Q[b.b],sh=Math.max(.45,Math.min(1,.75+b.z/80));g.strokeStyle=`rgb(${Math.round(200*sh)},${Math.round(190*sh)},${Math.round(180*sh)})`;g.lineCap='round';g.lineWidth=b.w*k*1.6;g.beginPath();g.moveTo(A[0],A[1]);g.lineTo(C[0],C[1]);g.stroke()}
+  const h=Q[0],n=Q[1];g.fillStyle='rgb(215,205,195)';g.beginPath();g.arc(h[0]*.7+n[0]*.3,h[1]-6*k,12*k,0,7);g.fill();
+  Q.forEach((q,i)=>{if(i>13)return;g.fillStyle=i===PS.sel?'#ff3d7f':'rgba(139,92,246,.95)';g.beginPath();g.arc(q[0],q[1],(i===PS.sel?7:5)*k/1.6,0,7);g.fill()})}
+function psOpenPose(W,H){const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,W,H);
+  const Q=PS.P.map(p=>psProj(p,W,H)),sw=Math.max(3,W/180);
+  PS_LIMB.forEach(([a,b],i)=>{const A=Q[a],B=Q[b],mx=(A[0]+B[0])/2,my=(A[1]+B[1])/2,L=Math.hypot(A[0]-B[0],A[1]-B[1])/2,an=Math.atan2(A[1]-B[1],A[0]-B[0]);g.globalAlpha=.6;g.fillStyle=`rgb(${PS_COL[i].join()})`;g.beginPath();g.ellipse(mx,my,L,sw,an,0,7);g.fill()});
+  g.globalAlpha=1;Q.forEach((q,i)=>{g.fillStyle=`rgb(${PS_COL[i].join()})`;g.beginPath();g.arc(q[0],q[1],sw,0,7);g.fill()});return c}
+async function psUse(blob,how){toast('上傳姿勢圖…',2000);const r=await api('/api/gen_upload',await blob.arrayBuffer(),true);if(!r.ok)return toast('✖ 上傳失敗：'+(r.message||''),4000);
+  GREF=r.img;LS.set('gref',GREF);gRef();const g=$('#gp');const add='讓人物擺出參考圖裡骨架的姿勢，臉、髮型、衣服、背景都不變';if(g&&!/參考圖裡骨架/.test(g.value)){g.value=(g.value.trim()?g.value.trim()+'，':'')+add;g.dispatchEvent(new Event('input'))}
+  psClose();toast(`🦴 姿勢好了（${how}）：當成參考圖，按「開始」就照這個動作改`,5000)}
+function psClose(){const o=$('#psOv');if(o)o.remove()}
+function psOpen(){psClose();if(!PS.P)psReset('🧍 站好');const o=document.createElement('div');o.id='psOv';document.body.appendChild(o);psPaint()}
+function psPaint(){const o=$('#psOv');if(!o)return;const s=PS.src;
+  o.innerHTML=`<div class="pshd"><b>🦴 擺姿勢</b><select id="psS" class="gsel">${PS_SRC.map(([k,n])=>`<option value="${k}" ${k===s?'selected':''}>${n}</option>`).join('')}</select><button class="pill" id="psX">✕</button></div><div id="psB"></div>`;
+  $('#psX').onclick=psClose;$('#psS').onchange=e=>{PS.src=e.target.value;LS.set('psrc',PS.src);psPaint()};const B=$('#psB');
+  const up=`<button class="btn" id="psUp" style="margin-top:10px">📎 選剛存的姿勢圖</button><input type="file" id="psF" accept="image/*" style="display:none">`;
+  if(s==='m'){B.innerHTML=`<div class="mu" style="margin:4px 0 6px">拖紫色關節擺動作；下面拉桿轉身體看側面、俯視，轉過去再拖就是前後方向。</div><canvas id="psC" width="720" height="900" style="width:100%;max-height:58vh;object-fit:contain;background:radial-gradient(#1b2230,#0b0f14);border-radius:14px;touch-action:none"></canvas>
+    <div class="row" style="gap:8px;align-items:center;margin:8px 0"><span class="mu">轉身</span><input type="range" id="psYaw" min="-180" max="180" value="${Math.round(PS.yaw*57.3)}" style="flex:1"><span class="mu">俯視</span><input type="range" id="psPit" min="-40" max="40" value="${Math.round(PS.pitch*57.3)}" style="width:28%"></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${Object.keys(PS_PRE).map(k=>`<button class="pill" data-pp="${k}">${k}</button>`).join('')}<button class="pill" id="psDet" title="下一版：裝好 DWPose 後從原圖抓姿勢">🔍 偵測原圖姿勢（下一版）</button></div>
+    <button class="btn" id="psGo" style="margin-top:10px;width:100%">✔ 用這個姿勢</button>`;
+    const c=$('#psC');psDraw();
+    $('#psYaw').oninput=e=>{PS.yaw=e.target.value/57.3;psDraw()};$('#psPit').oninput=e=>{PS.pitch=e.target.value/57.3;psDraw()};
+    B.querySelectorAll('[data-pp]').forEach(b=>b.onclick=()=>{psReset(b.dataset.pp);psDraw()});
+    $('#psDet').onclick=()=>toast('下一版：先在「設定 → 🧩 裝節點」裝 DWPose，之後這顆可以從原圖抓姿勢',4500);
+    const pt=e=>{const r=c.getBoundingClientRect(),sc=Math.min(r.width/c.width,r.height/c.height),ox=(r.width-c.width*sc)/2,oy=(r.height-c.height*sc)/2;return [(e.clientX-r.left-ox)/sc,(e.clientY-r.top-oy)/sc]};
+    c.onpointerdown=e=>{const [x,y]=pt(e),Q=PS.P.map(p=>psProj(p,c.width,c.height));let bi=-1,bd=1e9;Q.forEach((q,i)=>{if(i>13)return;const d=Math.hypot(q[0]-x,q[1]-y);if(d<bd){bd=d;bi=i}});if(bd>60)return;PS.sel=bi;c.setPointerCapture(e.pointerId);psDraw()};
+    c.onpointermove=e=>{if(PS.sel<0||!c.hasPointerCapture(e.pointerId))return;const [x,y]=pt(e),i=PS.sel,q=psProj(PS.P[i],c.width,c.height);const t=psUnproj(x,y,q[2],c.width,c.height),pa=PS_PAR[i];
+      let np=t;if(pa>=0&&i!==8&&i!==11){const P0=PS.P[pa],L=Math.hypot(...PS.P[i].map((v,k)=>v-P0[k])),d=t.map((v,k)=>v-P0[k]),n=Math.hypot(...d)||1;np=P0.map((v,k)=>v+d[k]/n*L)}
+      const dl=np.map((v,k)=>v-PS.P[i][k]);const mv=i===1?[...Array(18).keys()]:[i,...psKids(i)];for(const j of mv)PS.P[j]=PS.P[j].map((v,k)=>v+dl[k]);psDraw()};
+    c.onpointerup=e=>{PS.sel=-1;psDraw()};
+    $('#psGo').onclick=()=>psOpenPose(768,1024).toBlob(b=>psUse(b,'手機 3D 人偶'),'image/png');return}
+  if(s==='ope'||s==='pg'){const u=s==='ope'?'https://zhuyu1997.github.io/open-pose-editor/':'https://posegeni.com/';
+    B.innerHTML=`<div class="snote" style="line-height:1.7">${s==='ope'?'3D 人偶，選關節用手指轉；擺好按它的「Generate」→ 存「OpenPose」那張圖到手機。':'挑一個現成姿勢（有 870 多個，可以換鏡頭角度）→ 下載骨架圖（OpenPose）到手機。'}<br>存好回來這裡，按下面「📎 選剛存的姿勢圖」。</div><a class="btn" href="${u}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:10px">打開 ${s==='ope'?'3D Openpose Editor':'Posegeni'} ↗</a>${up}`}
+  if(s==='pc'||s==='vn'){B.innerHTML=`<div class="snote" style="line-height:1.7">這個是 ComfyUI 的節點，3D 人偶要在<b>電腦上的 ComfyUI 畫面</b>裡擺（手機上太小不好用）。<br>① 先到「設定 → 🧩 裝節點」一鍵安裝（${s==='pc'?'PromptChain 3D Poser':'VNCCS Pose Studio'}）<br>② 在電腦的 ComfyUI 擺好、跑一次，把它輸出的骨架圖存起來<br>③ 回這裡按「📎 選剛存的姿勢圖」（或在「📎 參考圖」選）</div>${up}`}
+  const u2=$('#psUp');if(u2){u2.onclick=()=>$('#psF').click();$('#psF').onchange=async()=>{const f=$('#psF').files[0];if(!f)return;psUse(await shrink(f),PS_SRC.find(x=>x[0]===s)[1])}}}
 function show(){{const b=document.getElementById('igsb');if(b)b.style.display=CUR==='gen'?'':'none'}if(CUR!==SHOWN){if(SHOWN&&!NAVBK&&TSTACK[TSTACK.length-1]!==SHOWN){TSTACK.push(SHOWN);if(TSTACK.length>20)TSTACK.shift()}SHOWN=CUR}clearInterval(TIMER);if(CUR!=='hist'){HSEL=null;const b=$('#hsb');if(b)b.remove()}const t=TABS.find(x=>x[0]===CUR)||TABS[0];t[2]();TIMER=setInterval(()=>{if(!document.hidden)t[2](true)},2000)}
 
 // ================= 🎨 生圖：選照片 → 打提示詞 → （調參數）→ 開始；電腦上的 ComfyUI 跑完結果自動出現在下面
@@ -1054,7 +1121,7 @@ async function rGen(again){if(again)return gJobs();
   <div id="gpkx"></div>
   <div class="gtabs" id="gtabs"><button data-gt="pk">🏷 積木</button><button data-gt="pl">📚 範本</button><button data-gt="tool">🧰 工具箱</button><button data-gt="fav">⭐ 常用</button></div>
   <div class="gtp" data-gp="tool"><div class="gtool" id="gtool"></div></div><div class="gtp" data-gp="pk"><div id="gpk"></div></div><div class="gtp" data-gp="pl"><div id="gpl"></div></div><div class="gtp" data-gp="fav"><div class="gpls" id="gpls"></div></div>
-  <div class="gtcat" id="gvact"></div><div class="gref" id="gref"></div><input type="file" id="grf" accept="image/*" style="display:none"><div class="gppl" id="gppl"></div><div class="gtpl" id="gtpl"></div>
+  <div class="gtcat" id="gvact"></div><div class="gref" id="gref"></div><div id="gpose" style="margin:6px 0"><button class="pill" id="gposeb">🦴 擺姿勢（照骨架改動作）</button></div><input type="file" id="grf" accept="image/*" style="display:none"><div class="gppl" id="gppl"></div><div class="gtpl" id="gtpl"></div>
   <div class="mu" id="gh3" style="display:none"><a href="javascript:void(0)" id="gh3b">📝 插入 H3 提示詞格式</a>　分鏡＋對白＋聲音寫在一起；英文描述效果最好，對白可以用中文</div>
   <details id="gnd"><summary class="mu">＋ 負面提示詞</summary><textarea id="gn" rows="2"></textarea></details></section>
   <section class="gcard"><div class="ghd"><span class="gnum">3</span><b>流程與設定</b></div>
@@ -1904,6 +1971,8 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
 <textarea id="igckV" autocomplete="off" style="min-height:70px" placeholder="sessionid=…; csrftoken=…; ds_user_id=…（三個都貼最穩；只貼 sessionid 也可以）"></textarea><div class="igckR"><button class="btn" id="igckSave">儲存</button><button class="btn s" id="igckDel">刪掉</button></div></div></details></div>
      <div class="srow"><details class="igck" style="width:100%"><summary>🍪 其他網站登入（cookies.txt，選用）<small id="ytckS"></small></summary><div class="igckB"><p>YouTube、TikTok、FB…私人、要登入或年齡限制的才需要。在電腦 Chrome 裝「Get cookies.txt LOCALLY」擴充功能，到那個網站登入後匯出，整份貼到下面。只存在這台電腦。<b>建議用小號。</b></p><textarea id="ytckV" placeholder="# Netscape HTTP Cookie File …" style="min-height:90px"></textarea><div class="igckR"><button class="btn" id="ytckSave">儲存</button><button class="btn s" id="ytckDel">刪掉</button></div></div></details></div>
      <div class="srow"><b>📨 交辦給 TikLive 的事</b><div id="hoL" class="mu" style="width:100%;line-height:1.7">讀取中…</div><small>ComfyRemote 需要 TikLive 配合的事，會放在這台電腦的 AppHandshake\handoff\TikLive。TikLive 上傳 log 時帶上去，你叫 TikLive 的 Claude 讀 log 就會照做（TikLive 要先照「00_handoff」做一次，之後就自動）</small></div>
+     <div class="srow" style="padding-bottom:0"><b style="color:var(--accent)">🧩 裝節點（一鍵全自動）</b></div>
+     <div class="srow"><div id="ndL" style="width:100%">讀取中…</div><small>按「安裝」：下載 → 安裝 → 重開 ComfyUI → 確認，全部自動。原本有的會先備份。只裝信得過的節點（會把程式下載到電腦上跑）</small></div>
      <div class="srow" style="padding-bottom:0"><b style="color:var(--accent)">🚀 開關 ComfyUI</b></div>
      <div class="srow"><b>ComfyUI 程式位置</b><input id="scexe" class="gsel" style="width:100%" placeholder="空的＝自動找 Comfy Desktop；免安裝版填 run_nvidia_gpu.bat 的完整路徑" value="${esc(C.comfy_exe||'')}"><small>${C._cexe?'目前用：'+esc(C._cexe):'⚠ 還沒找到 ComfyUI 程式：填 Comfy Desktop.exe 或 run_nvidia_gpu.bat 的完整路徑'}</small></div>
      <div class="srow"><b>🚀 直接啟動 ComfyUI</b>${segH('comfy_direct',C.comfy_direct===false?0:1,[[1,'開'],[0,'關']])}<small>${C.comfy_cmd&&C.comfy_cmd.cmd?`已學到啟動指令：打開／重開時直接開 ComfyUI 本體，不會停在 Comfy Desktop 首頁要你再點「打開 ComfyUI」。<br><code style="font-size:11px;word-break:break-all">${esc(C.comfy_cmd.cmd.slice(0,260))}</code> <button class="pill" id="sccx">清掉重學</button>`:'還沒學到：ComfyUI 開著時（自己點一次「打開 ComfyUI」）這邊會自動記下它怎麼啟動的，之後就能直接開'}</small></div>
@@ -1919,7 +1988,7 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
      <div class="srow"><b>一張超過幾分鐘算失敗</b>${segH('gen_timeout_min',+C.gen_timeout_min,[[10,'10'],[30,'30'],[60,'60'],[120,'120'],[240,'240']])}</div></section>`;
     $('#cus').onclick=()=>setVal('comfy_url',$('#cu').value.trim());{const x=$('#scexe');if(x)x.onchange=()=>setVal('comfy_exe',x.value.trim())}{const f=()=>{LS.set('w1060',{u:$('#sw6u').value.trim(),pw:$('#sw6p').value});toast('1060 設定存好了')};if($('#sw6u')){$('#sw6u').onchange=f;$('#sw6p').onchange=f}}{if($('#igckSave')){igckPaint();$("#igckSave").onclick=async()=>{const v=$("#igckV").value.trim();if(!v){toast("先貼上 sessionid");return;}const j=await api("/api/igck",{v});toast((j&&j.ok?"":"✖ ")+((j&&j.message)||""),4000);if(j&&j.ok){$("#igckV").value="";igckPaint();}};
   $("#igckDel").onclick=async()=>{if(!confirm("刪掉存在電腦裡的 IG 登入 Cookie？"))return;const j=await api("/api/igck",{v:""});toast((j&&j.message)||"已刪掉");igckPaint();}}
-  const yp=()=>api('/api/ytck').then(j=>{const e=$('#ytckS');if(e)e.textContent=j&&j.has?'（'+j.msg+'）':''}).catch(()=>{});if($('#ytckSave')){yp();$('#ytckSave').onclick=async()=>{const v=$('#ytckV').value;if(!v.trim())return toast('先貼上 cookies.txt 的內容');const j=await api('/api/ytck',{v});toast((j.ok?'':'✖ ')+(j.message||''),4000);if(j.ok){$('#ytckV').value='';yp()}};$('#ytckDel').onclick=async()=>{if(!confirm('刪掉存在電腦裡的 cookies.txt？'))return;const j=await api('/api/ytck',{v:''});toast(j.message||'');yp()}}}if($('#hoL'))api('/api/handoff').then(j=>{const e=$('#hoL');if(!e)return;const L=(j&&j.items)||[];e.innerHTML=L.length?L.map(x=>`${{none:'⚪ 還沒收到',logged:'🟡 已進 TikLive 的 log',old:'🟠 收到舊版、新版還沒收到',done:'✅ 做好了'}[x.state]||x.state}　${esc(x.id)}${x.ver?'（TikLive V'+esc(x.ver)+'）':''}`).join('<br>'):'（電腦上還沒有交辦單：電腦版 ComfyRemote 開過一次就會放）'}).catch(()=>{});{const x=$('#sigauto');if(x)x.onchange=()=>{LS.set('igauto',x.checked);toast(x.checked?'IG 分享進來會自動開始':'IG 分享進來只放照片，不自動開始')}}{const x=$('#sccx');if(x)x.onclick=async()=>{await setVal('comfy_cmd',{});x.closest('small').textContent='清掉了：下次 ComfyUI 開著時會重新學'}}$('#hfs').onclick=()=>{const v=$('#hft').value.trim();if(!v)return toast('先貼上金鑰');setVal('hf_token',v);$('#hft').value=''};}
+  const yp=()=>api('/api/ytck').then(j=>{const e=$('#ytckS');if(e)e.textContent=j&&j.has?'（'+j.msg+'）':''}).catch(()=>{});if($('#ytckSave')){yp();$('#ytckSave').onclick=async()=>{const v=$('#ytckV').value;if(!v.trim())return toast('先貼上 cookies.txt 的內容');const j=await api('/api/ytck',{v});toast((j.ok?'':'✖ ')+(j.message||''),4000);if(j.ok){$('#ytckV').value='';yp()}};$('#ytckDel').onclick=async()=>{if(!confirm('刪掉存在電腦裡的 cookies.txt？'))return;const j=await api('/api/ytck',{v:''});toast(j.message||'');yp()}}}if($('#ndL'))ndPaint();if($('#hoL'))api('/api/handoff').then(j=>{const e=$('#hoL');if(!e)return;const L=(j&&j.items)||[];e.innerHTML=L.length?L.map(x=>`${{none:'⚪ 還沒收到',logged:'🟡 已進 TikLive 的 log',old:'🟠 收到舊版、新版還沒收到',done:'✅ 做好了'}[x.state]||x.state}　${esc(x.id)}${x.ver?'（TikLive V'+esc(x.ver)+'）':''}`).join('<br>'):'（電腦上還沒有交辦單：電腦版 ComfyRemote 開過一次就會放）'}).catch(()=>{});{const x=$('#sigauto');if(x)x.onchange=()=>{LS.set('igauto',x.checked);toast(x.checked?'IG 分享進來會自動開始':'IG 分享進來只放照片，不自動開始')}}{const x=$('#sccx');if(x)x.onclick=async()=>{await setVal('comfy_cmd',{});x.closest('small').textContent='清掉了：下次 ComfyUI 開著時會重新學'}}$('#hfs').onclick=()=>{const v=$('#hft').value.trim();if(!v)return toast('先貼上金鑰');setVal('hf_token',v);$('#hft').value=''};}
   else if(c==='look'){sb.innerHTML=`<h2 class="stt">🎨 外觀與通知</h2><section class="ssec"><div class="srow"><b>深色／淺色</b>${segH('_mode',LS.get('mode','dark'),[['dark','🌙 深色'],['light','☀ 淺色']])}</div>
      <div class="srow"><b>版面</b>${segH('_view',document.body.classList.contains('pc')?'pc':'m',[['m','📱 手機版'],['pc','🖥 網頁版（大螢幕）']])}<small>只影響這支手機／這個瀏覽器。</small></div></section>
      <section class="ssec"><h3>做好通知</h3><div class="srow"><label class="row"><input type="checkbox" id="ntv" ${LS.get('nt_vib',true)?'checked':''}> <b>📳 震動</b></label><small>做好一張震一下（iPhone 的瀏覽器不支援震動）</small></div>
