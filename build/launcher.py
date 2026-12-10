@@ -9,7 +9,7 @@ from pathlib import Path
 
 import _deps  # noqa: F401  (forces PyInstaller to bundle every runtime dependency)
 
-LAUNCHER_VERSION = 2          # V0.3.36 雲端自動更新：設環境變數 AK_LAUNCHER，程式才知道 EXE 要不要換；提示改成會自己關的（換 EXE 後自動打開不會卡住）
+LAUNCHER_VERSION = 3          # V0.3.91 EXE 換成手機的圖示＋MAIN；順便帶上 html 等模組（IG 下載要用）
 ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
 APP_DIR = ROOT / "app"
 UPDATE_DIR = ROOT / "UPDATE"

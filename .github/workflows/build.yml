@@ -52,7 +52,7 @@ jobs:
         run: >
           python -m PyInstaller --noconfirm --clean --onedir --windowed --name ComfyRemote
           --paths "${{ github.workspace }}\build" --distpath work/dist --workpath work/build --specpath work
-          --collect-data certifi --exclude-module tkinter
+          --collect-data certifi --exclude-module tkinter --icon "${{ github.workspace }}\app\icon.ico"
           --hidden-import _deps "${{ github.workspace }}\build\launcher.py"
       - name: 試一下 EXE（只檢查模組，不開主程式）
         shell: pwsh

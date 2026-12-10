@@ -224,8 +224,8 @@ def t_cloud():
         out = d / 'rel'; r = sp.run([sys.executable, str(KIT / 'tools' / 'make_release.py'), '--dist', str(dist), '--out', str(out), '--repo', 'tpc20001/ComfyRemote'], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
         I = json.loads((out / 'update.json').read_text(encoding='utf-8')); v = I['version']
-        assert I['app'] == 'ComfyRemote' and I['launcher'] == 2 and I['zip'].endswith(f'/v{v}/CR_V{v}.zip') and I['zip_sha256'] == hashlib.sha256((out / f'CR_V{v}.zip').read_bytes()).hexdigest()
-        assert (out / 'CR_Shell_L2.zip').exists() and (out / f'ComfyRemote_Full_V{v}.zip').exists()
+        assert I['app'] == 'ComfyRemote' and I['launcher'] == 3 and I['zip'].endswith(f'/v{v}/CR_V{v}.zip') and I['zip_sha256'] == hashlib.sha256((out / f'CR_V{v}.zip').read_bytes()).hexdigest()
+        assert (out / 'CR_Shell_L3.zip').exists() and (out / f'ComfyRemote_Full_V{v}.zip').exists()
         with zipfile.ZipFile(out / f'CR_V{v}.zip') as zf: assert json.loads(zf.read('manifest.json'))['version'] == v and 'app/cloudupd.py' in zf.namelist()
     finally: httpd.shutdown()
 
