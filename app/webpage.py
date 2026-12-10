@@ -2181,7 +2181,7 @@ let WAKE=null,OFFK='';
 function offline(kind){if(kind)OFFK=kind;kind=OFFK;const cr=kind==='crdown',c=W60(),last=LS.get('w60t',0),ago=last?Math.round((Date.now()-last)/60000):null;
   $('#tabs').innerHTML='';$('#v').innerHTML=`<div class="card" style="max-width:520px;margin:30px auto;text-align:center">
     <div style="font-size:40px">${cr?'🔌':'😴'}</div><h3 style="margin:6px 0">${cr?'3060 開著，但 ComfyRemote 沒開':'連不到 3060'}</h3><div class="mu">${cr?'電腦有回應（Tailscale 通），只是 ComfyRemote 程式關掉了。到 3060 打開它，或用下面「🔁 重開 3060」（透過 1060，ComfyRemote 會跟著開機自己起來）；之後 TikLive 支援「互相守護」就會自動幫你打開':'3060 沒開機或睡著了（或 Tailscale 沒開）'}</div>
-    ${c.u?`<div id="wks" class="mu" style="margin-top:12px;text-align:left;line-height:1.7">① 3060 有沒有開：？<br>② ComfyRemote：連不到</div><button class="pill" id="wkc" style="margin-top:8px">🔍 檢查 3060 有沒有開</button><button class="btn" id="wk" style="margin-top:14px">⏰ 喚醒 3060（透過 1060）</button><button class="pill" id="wkb" style="margin-top:8px;display:none">🔁 重開 3060（透過 1060）</button><div id="wkm" class="mu" style="margin-top:8px">${ago!=null?`上次喚醒：${ago<1?'剛剛':ago+' 分鐘前'}`:''}</div>`:''}
+    ${c.u?`<div id="wks" class="mu" style="margin-top:12px;text-align:left;line-height:1.7">① 3060 有沒有開：？<br>② ComfyRemote：連不到</div><button class="pill" id="wkc" style="margin-top:8px">🔍 檢查 3060 有沒有開</button><button class="btn" id="wk" style="margin-top:14px">⏰ 喚醒 3060（透過 1060）</button><button class="btn" id="wkl" style="margin-top:8px;display:none">▶ 打開 ComfyRemote（透過 1060）</button><button class="pill" id="wkb" style="margin-top:8px;display:none">🔁 重開 3060（透過 1060）</button><div id="wkm" class="mu" style="margin-top:8px">${ago!=null?`上次喚醒：${ago<1?'剛剛':ago+' 分鐘前'}`:''}</div>`:''}
     <details ${c.u?'':'open'} style="margin-top:14px;text-align:left"><summary class="mu">⚙ 1060 設定${c.u?'':'（要先填才能喚醒）'}</summary>
       <div class="mu" style="margin:8px 0 4px">1060 的網址（TikLive 視窗上的手機網址，用 https 的 ts.net 網址）</div><input id="w6u" class="gsel" style="width:100%" placeholder="https://xxx.tailxxxx.ts.net:8765" value="${esc(c.u)}">
       <div class="mu" style="margin:8px 0 4px">1060 的網頁密碼（TikLive「🔑 設定網頁密碼」那組，只存在這支手機）</div><input id="w6p" class="gsel" type="password" style="width:100%" value="${esc(c.pw)}">
@@ -2189,17 +2189,18 @@ function offline(kind){if(kind)OFFK=kind;kind=OFFK;const cr=kind==='crdown',c=W6
     <button class="pill" id="wkr" style="margin-top:14px">🔄 再連一次</button></div>`;
   $('#w6s').onclick=()=>{LS.set('w1060',{u:$('#w6u').value.trim(),pw:$('#w6p').value});toast('存好了');offline()};
   $('#wkr').onclick=()=>{$('#v').innerHTML='<div class="empty">連線中…</div>';boot()};
+  if(cr&&$('#wkl'))$('#wkl').style.display='';
   if(cr&&$('#wkb')){$('#wkb').style.display='';$('#wk').style.display='none';const e=$('#wks');if(e)e.innerHTML='① 3060：✔ 開著（Tailscale 有回應）<br>② ComfyRemote：✖ 沒開'}
-  if($('#wk'))$('#wk').onclick=()=>wakeGo('wake');if($('#wkc'))$('#wkc').onclick=w60Check;if($('#wkb'))$('#wkb').onclick=()=>{if(confirm('3060 開著但 ComfyRemote 沒回應：請 1060 叫 3060 重新開機？（ComfyRemote 設成開機自動執行，重開後會自己起來）'))wakeGo('reboot')};if(WAKE)wakeShow()}
+  if($('#wk'))$('#wk').onclick=()=>wakeGo('wake');if($('#wkc'))$('#wkc').onclick=w60Check;if($('#wkl'))$('#wkl').onclick=()=>wakeGo('launch');if($('#wkb'))$('#wkb').onclick=()=>{if(confirm('3060 開著但 ComfyRemote 沒回應：請 1060 叫 3060 重新開機？（ComfyRemote 設成開機自動執行，重開後會自己起來）'))wakeGo('reboot')};if(WAKE)wakeShow()}
 async function w60Check(){const e=$('#wks'),b=$('#wkc');if(b)b.disabled=true;e.innerHTML='① 3060 有沒有開：問 1060 中…<br>② ComfyRemote：連不到';const j=await w60('/api/pc/helper/live');if(b)b.disabled=false;
   if(!j.ok)return e.innerHTML='① 3060 有沒有開：✖ '+esc(j.message||'問不到')+'<br>② ComfyRemote：連不到';
   if(j.set===false)return e.innerHTML='① 1060 還沒設定幫手電腦：TikLive → 工具 → 🤝 幫手電腦';
-  if(j.awake){e.innerHTML='① 3060：✔ 開著'+(j.info&&j.info.gpu_use?`（顯示卡 ${j.info.gpu_use[0]}%）`:'')+'<br>② ComfyRemote：✖ 沒回應（可能沒開或當掉）→ 到 3060 打開 ComfyRemote，或按下面「重開 3060」';$('#wkb').style.display='';$('#wk').style.display='none'}
+  if(j.awake){e.innerHTML='① 3060：✔ 開著'+(j.info&&j.info.gpu_use?`（顯示卡 ${j.info.gpu_use[0]}%）`:'')+'<br>② ComfyRemote：✖ 沒回應（可能沒開或當掉）→ 按「▶ 打開 ComfyRemote」，不行再「重開 3060」';$('#wkb').style.display='';$('#wkl').style.display='';$('#wk').style.display='none'}
   else{e.innerHTML='① 3060：😴 睡著或沒開機<br>② ComfyRemote：跟著 3060 一起睡 → 按「⏰ 喚醒 3060」';$('#wkb').style.display='none';$('#wk').style.display=''}}
-function wakeShow(){const b=WAKE&&WAKE.rb?$('#wkb'):$('#wk'),m=$('#wkm');if(!b||!WAKE)return;const s=Math.round((Date.now()-WAKE.t0)/1000);b.disabled=true;b.textContent=`${WAKE.rb?'重開中':'喚醒中'}… ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;if(m)m.textContent=WAKE.msg||''}
-async function wakeGo(k){if(WAKE)return;k=k||'wake';const r=await w60('/api/pc/helper/'+k,{pw:W60().pw});const m=$('#wkm');
-  if(!r.ok){if(m)m.textContent='✖ '+(r.nf&&k==='reboot'?'1060 的 TikLive 還沒有「重開幫手電腦」的功能（要請 TikLive 加）':(r.message||'叫不起來'));return}
-  LS.set('w60t',Date.now());WAKE={t0:Date.now(),msg:r.message||(k==='reboot'?'叫 3060 重開機了':'喚醒封包送出去了'),awake:k==='reboot'?false:false,rb:k==='reboot'};wakeShow();
+function wakeShow(){const b=WAKE&&WAKE.rb?$('#wkb'):WAKE&&WAKE.ln?$('#wkl'):$('#wk'),m=$('#wkm');if(!b||!WAKE)return;const s=Math.round((Date.now()-WAKE.t0)/1000);b.disabled=true;b.textContent=`${WAKE.rb?'重開中':WAKE.ln?'打開中':'喚醒中'}… ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;if(m)m.textContent=WAKE.msg||''}
+async function wakeGo(k){if(WAKE)return;k=k||'wake';const r=await w60('/api/pc/helper/'+k,k==='launch'?{pw:W60().pw,app:'ComfyRemote'}:{pw:W60().pw});const m=$('#wkm');
+  if(!r.ok){if(m)m.textContent='✖ '+(r.nf&&k!=='wake'?`1060 的 TikLive 還沒有「${k==='launch'?'打開幫手電腦的程式':'重開幫手電腦'}」的功能（要請 TikLive 加）`:(r.message||'叫不起來'));return}
+  LS.set('w60t',Date.now());WAKE={t0:Date.now(),msg:r.message||(k==='reboot'?'叫 3060 重開機了':k==='launch'?'叫 3060 打開 ComfyRemote 了':'喚醒封包送出去了'),awake:k==='launch',rb:k==='reboot',ln:k==='launch'};wakeShow();
   const tk=setInterval(wakeShow,1000);
   WAKE.iv=setInterval(async()=>{const w=WAKE;if(!w)return;
     if(Date.now()-w.t0>(w.rb?300000:180000)){clearInterval(w.iv);clearInterval(tk);WAKE=null;offline();const m=$('#wkm');if(m)m.textContent='叫不醒：3060 可能關機了（不是睡眠）、沒插網路線，或 BIOS 的網路喚醒沒開';return}
