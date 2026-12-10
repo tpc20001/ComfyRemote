@@ -31,6 +31,27 @@ def t_compile():
                 assert any(isinstance(t, _ast.Try) and any(n is y for y in _ast.walk(t)) for t in _ast.walk(_ast.parse(f.read_text(encoding='utf-8')))) or False, f'{f.name} 用到 {x}，但 build/_deps.py 沒列（EXE 裡可能沒有）'
 
 
+def t_buddy():
+    """V0.3.89 互相守護：別人沒在跑（檔案太舊、pid 不在、不是使用者關的）才幫它開；10 分鐘內不重複."""
+    import buddy, tempfile, json as _j
+    td = tempfile.mkdtemp(); old = os.environ.get('LOCALAPPDATA'); os.environ['LOCALAPPDATA'] = td
+    try:
+        buddy.write(); d = _j.loads((buddy.folder() / 'ComfyRemote.launch.json').read_text(encoding='utf-8')); assert d['proto'] == 'buddy/1' and d['keep'] and d['pid'] == os.getpid()
+        O = []; buddy._open = lambda d: (O.append(d['app']), True)[1]; now = time.time()
+        def put(**k): (buddy.folder() / 'TikLive.launch.json').write_text(_j.dumps({'proto': 'buddy/1', 'app': 'TikLive', 'exe': 'x.exe', 'args': [], 'pid': 999999, 'keep': True, **k}), encoding='utf-8')
+        put(t=now - 60); assert buddy.check(now) == []                                 # 剛有消息：不動
+        put(t=now - 600, pid=os.getpid()); assert buddy.check(now) == []                # 舊但還在跑：不動
+        put(t=now - 600, keep=False); assert buddy.check(now) == []                     # 使用者自己關的：不動
+        put(t=now - 600); assert buddy.check(now) == ['TikLive'] and O == ['TikLive']     # 沒在跑：幫它開
+        assert buddy.check(now + 60) == []                                              # 10 分鐘內不重複
+        buddy._S['on'] = lambda: False; buddy._S['opened'].clear(); assert buddy.check(now) == []   # 設定關掉
+        buddy._S['on'] = lambda: True
+    finally:
+        if old is None: os.environ.pop('LOCALAPPDATA', None)
+        else: os.environ['LOCALAPPDATA'] = old
+        shutil.rmtree(td, ignore_errors=True)
+
+
 def t_engine():
     sys.path.insert(0, str(APP)); import core
     assert core.next_version('0.1.99') == '0.2.01' and core.next_version('0.1.01') == '0.1.02'
@@ -772,5 +793,5 @@ print('UI_OK')
 
 if __name__ == '__main__':
     print('檢查中…')
-    for n, f in (('編譯所有 .py', t_compile), ('引擎：背景工作、暫停、熱更新交接', t_engine), ('手機網頁：登入、API、頁面', t_web), ('手機網頁 JavaScript 文法', t_js), ('手機網頁壓縮（gzip）', t_gzip), ('平板看圖（網址帶登入碼）', t_imgk), ('📸 IG 下載', t_ig), ('☁ 雲端更新', t_cloud), ('🤝 握手（規則第 3 版）', t_hs), ('🎨 生圖：假 ComfyUI 跑完整流程', t_gen), ('畫面：主視窗＋熱更新', t_ui)): step(n, f)
+    for n, f in (('編譯所有 .py', t_compile), ('引擎：背景工作、暫停、熱更新交接', t_engine), ('手機網頁：登入、API、頁面', t_web), ('手機網頁 JavaScript 文法', t_js), ('手機網頁壓縮（gzip）', t_gzip), ('平板看圖（網址帶登入碼）', t_imgk), ('📸 IG 下載', t_ig), ('☁ 雲端更新', t_cloud), ('🤝 互相守護', t_buddy), ('🤝 握手（規則第 3 版）', t_hs), ('🎨 生圖：假 ComfyUI 跑完整流程', t_gen), ('畫面：主視窗＋熱更新', t_ui)): step(n, f)
     print('全部通過 ✔' if all(OK) else '有沒過的 ✖（上面紅字）'); sys.exit(0 if all(OK) else 1)

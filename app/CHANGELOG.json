@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.3.89",
+  "date": "2026-12-10",
+  "items": [
+   "🤝 跟 TikLive 互相守護：同一台電腦上 ComfyRemote／TikLive 誰沒在跑（又不是你自己按結束的），另一個就幫它打開；只看本機檔案、2 分鐘一次，剛開機／剛睡醒先等 3 分鐘；設定可以關。TikLive 那邊照「TIKLIVE_互相守護協定.md」做好就能反過來幫 ComfyRemote"
+  ]
+ },
+ {
   "version": "0.3.88",
   "date": "2026-12-10",
   "items": [

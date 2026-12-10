@@ -17,13 +17,14 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QMenu, QSystemTrayIcon, QFormLayout, QGroupBox,
                                QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QStyledItemDelegate, QStyle, QSlider, QInputDialog)
 
-APP_VERSION = '0.3.88'
+APP_VERSION = '0.3.89'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import core  # noqa: E402
 import web  # noqa: E402
 import cloudupd  # noqa: E402
 import hslink  # noqa: E402
+import buddy  # noqa: E402
 from core import fmt_t, fmt_b, BRAND  # noqa: E402
 
 APP_TITLE = BRAND['title']
@@ -2351,6 +2352,8 @@ class Main(QMainWindow):
                 if d: out.append(f'⬇ 正在下載模型 {d} 個')
             except Exception: pass
             return out
+        try: buddy.start(log=ENG.log.w, on=lambda: ENG.cfg.get('buddy_on') is not False)   # V0.3.89 跟同一台電腦的 TikLive 互相守護（對方沒在跑就幫它打開）
+        except Exception: pass
         cloudupd.bind(eng=ENG, ver=APP_VERSION, brand=BRAND, busy=busy, notify=lambda m: ui(lambda m=m: self._cloud_bar(m)),
                       apply_zip=lambda p: ui(lambda p=p: self._cloud_apply(p)), swap=lambda z: ui(lambda z=z: self._cloud_swap(z)))
         try:                                                                    # V0.3.37 V0.3.36 把 EXE 外殼放在 UPDATE → 啟動器每次開都說「套用失敗」：移到 Data\\cloud
@@ -2533,12 +2536,14 @@ class Main(QMainWindow):
         mark_clean_exit()
         try: hslink.stop()
         except Exception: pass
+        try: buddy.stop(user_quit=getattr(self, '_user_quit', False))         # 使用者自己按「結束」才算，別的程式就不會幫我打開
+        except Exception: pass
         ENG.shutdown(); e.accept(); QApplication.instance().quit()
 
     def really_quit(self):
         busy = sum(ENG.bg_running(k) for k, _i, _n in ENG.BG_KINDS)
         if busy and QMessageBox.question(self, '結束', f'還有 {busy} 個工作在做（下次打開會接著做）。確定結束？') != QMessageBox.Yes: return
-        self.quitting = True; self.close()
+        self.quitting = True; self._user_quit = True; self.close()
 
     def restart(self):
         self.quitting = True; mark_clean_exit()

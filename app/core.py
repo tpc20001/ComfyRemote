@@ -47,6 +47,7 @@ DEFAULTS = {
     # 🎨 ComfyUI 生圖
     'comfy_cmd': {},                             # V0.3.74 學到的 ComfyUI 啟動指令（自動記）
     'comfy_direct': True,                        # V0.3.74 有學到就直接啟動，不經過 Comfy Desktop 首頁
+    'buddy_on': True,                            # V0.3.89 互相守護：同一台電腦的程式（例如 TikLive）沒在跑就幫它打開
     'comfy_restart_h': 24,                       # V0.3.72 每幾小時趁空檔重開 ComfyUI（0＝不要）
     'comfy_restart_stall': True,                 # V0.3.72 卡住第二次：先重開 ComfyUI 再試
     'comfy_url': '',                             # 空的＝自動找（Desktop 8000、免安裝版 8188）
