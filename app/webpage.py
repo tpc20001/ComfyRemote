@@ -518,16 +518,17 @@ const PS_PRE={'🧍 站好':[],'🙋 揮手':[[5,[20,-138,0]],[6,[36,-160,0]],[7
  '💁 叉腰':[[3,[-38,-112,-4]],[4,[-14,-92,4]],[6,[38,-112,-4]],[7,[14,-92,4]]],'🚶 走路':[[3,[-26,-111,8]],[4,[-24,-84,16]],[6,[24,-111,-8]],[7,[22,-84,-14]],[9,[-11,-50,14]],[10,[-12,-8,4]],[12,[11,-49,-10]],[13,[12,-8,-22]]],
  '🪑 坐著':[[8,[-10,-60,0]],[9,[-11,-60,40]],[10,[-12,-20,42]],[11,[10,-60,0]],[12,[11,-60,40]],[13,[12,-20,42]],[0,[0,-125,10]],[1,[0,-110,0]],[2,[-20,-108,0]],[3,[-24,-80,6]],[4,[-20,-62,26]],[5,[20,-108,0]],[6,[24,-80,6]],[7,[20,-62,26]],[14,[-3,-129,8]],[15,[3,-129,8]],[16,[-7,-127,0]],[17,[7,-127,0]]]};
 if(LS.get('scat','')==='cloud')LS.set('scat','diag');
-let PS={src:LS.get('psrc','m'),P:null,yaw:0,pitch:0,sel:-1};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen()});
-function psReset(k){PS.P=PS_STAND.map(p=>p.slice());for(const [i,v] of (PS_PRE[k]||[]))PS.P[i]=v.slice();PS.sel=-1}
-function psProj(p,W,H){const cy=Math.cos(PS.yaw),sy=Math.sin(PS.yaw),cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);
-  let x=p[0]*cy+p[2]*sy,z=-p[0]*sy+p[2]*cy,y=p[1]+85;const y2=y*cp-z*sp,z2=y*sp+z*cp;const f=600/(600-z2),k=Math.min(W,H)/215;return [W/2+x*f*k,H/2+y2*f*k,z2]}
-function psUnproj(sx,sy,zc,W,H){const k=Math.min(W,H)/215,f=600/(600-zc),x=(sx-W/2)/(f*k),y2=(sy-H/2)/(f*k);const cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);
+let PS={src:LS.get('psrc','m'),P:null,yaw:0,pitch:0,sel:-1,vz:1,vx:0,vy:0,gnd:LS.get('psgnd','1')!=='0',ptr:new Map()};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen()});
+function psGround(){if(!PS.gnd||!PS.P)return;const m=Math.max(...PS.P.slice(0,14).map(p=>p[1]));if(Math.abs(m)>.01)PS.P=PS.P.map(p=>[p[0],p[1]-m,p[2]])}   // V0.4.02 腳踩地板：最低的關節貼地（坐著不會飛在空中）
+function psReset(k){PS.P=PS_STAND.map(p=>p.slice());for(const [i,v] of (PS_PRE[k]||[]))PS.P[i]=v.slice();PS.sel=-1;psGround()}
+function psProj(p,W,H,v){v=v||{vz:1,vx:0,vy:0};const cy=Math.cos(PS.yaw),sy=Math.sin(PS.yaw),cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);
+  let x=p[0]*cy+p[2]*sy,z=-p[0]*sy+p[2]*cy,y=p[1]+85;const y2=y*cp-z*sp,z2=y*sp+z*cp;const f=600/(600-z2),k=Math.min(W,H)/215*v.vz;return [W/2+v.vx+x*f*k,H/2+v.vy+y2*f*k,z2]}
+function psUnproj(sx,sy,zc,W,H){const k=Math.min(W,H)/215*PS.vz,f=600/(600-zc),x=(sx-W/2-PS.vx)/(f*k),y2=(sy-H/2-PS.vy)/(f*k);const cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);
   const y=y2*cp+zc*sp,z=-y2*sp+zc*cp;const ca=Math.cos(PS.yaw),sa=Math.sin(PS.yaw);return [x*ca-z*sa,y-85,x*sa+z*ca]}
 function psKids(i){const o=[];for(let j=0;j<18;j++)if(PS_PAR[j]===i){o.push(j,...psKids(j))}return o}
 function psDraw(){const c=$('#psC');if(!c)return;const W=c.width,H=c.height,g=c.getContext('2d');g.clearRect(0,0,W,H);
-  const Q=PS.P.map(p=>psProj(p,W,H));const k=Math.min(W,H)/215;
-  g.fillStyle='rgba(255,255,255,.04)';g.beginPath();g.ellipse(W/2,psProj([0,0,0],W,H)[1],60*k,10*k,0,0,7);g.fill();
+  const Q=PS.P.map(p=>psProj(p,W,H,PS));const k=Math.min(W,H)/215*PS.vz;
+  {const F=[];for(let a=0;a<40;a++){const t=a/40*6.283;F.push(psProj([Math.cos(t)*55,0,Math.sin(t)*55],W,H,PS))}g.fillStyle='rgba(255,255,255,.06)';g.beginPath();F.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.fill()}   // V0.4.02 地板跟著轉
   const B=[[1,2,7],[1,5,7],[2,3,6],[3,4,5],[5,6,6],[6,7,5],[1,8,9],[1,11,9],[8,11,9],[8,9,8],[9,10,7],[11,12,8],[12,13,7],[1,0,5]].map(([a,b,w])=>({a,b,w,z:(Q[a][2]+Q[b][2])/2})).sort((u,v)=>u.z-v.z);
   for(const b of B){const A=Q[b.a],C=Q[b.b],sh=Math.max(.45,Math.min(1,.75+b.z/80));g.strokeStyle=`rgb(${Math.round(200*sh)},${Math.round(190*sh)},${Math.round(180*sh)})`;g.lineCap='round';g.lineWidth=b.w*k*1.6;g.beginPath();g.moveTo(A[0],A[1]);g.lineTo(C[0],C[1]);g.stroke()}
   const h=Q[0],n=Q[1];g.fillStyle='rgb(215,205,195)';g.beginPath();g.arc(h[0]*.7+n[0]*.3,h[1]-6*k,12*k,0,7);g.fill();
@@ -545,21 +546,39 @@ function psPaint(){const o=$('#psOv');if(!o)return;const s=PS.src;
   o.innerHTML=`<div class="pshd"><b>🦴 擺姿勢</b><select id="psS" class="gsel">${PS_SRC.map(([k,n])=>`<option value="${k}" ${k===s?'selected':''}>${n}</option>`).join('')}</select><button class="pill" id="psX">✕</button></div><div id="psB"></div>`;
   $('#psX').onclick=psClose;$('#psS').onchange=e=>{PS.src=e.target.value;LS.set('psrc',PS.src);psPaint()};const B=$('#psB');
   const up=`<button class="btn" id="psUp" style="margin-top:10px">📎 選剛存的姿勢圖</button><input type="file" id="psF" accept="image/*" style="display:none">`;
-  if(s==='m'){B.innerHTML=`<div class="mu" style="margin:4px 0 6px">拖紫色關節擺動作；<b>按住空白處拖＝轉人偶</b>（左右轉身、上下俯視），轉到側面再拖關節就是前後方向。</div><canvas id="psC" width="720" height="900" style="width:100%;max-height:58vh;object-fit:contain;background:radial-gradient(#1b2230,#0b0f14);border-radius:14px;touch-action:none"></canvas>
+  if(s==='m'){B.innerHTML=`<div class="mu" style="margin:4px 0 6px">拖紫色關節擺動作。<b>手機</b>：單指拖空白＝移動畫面、雙指捏＝放大縮小、雙指扭轉＝轉身（雙指上下＝俯視）。<b>電腦</b>：左鍵拖空白＝轉、右鍵拖＝移動、滾輪＝縮放。轉到側面再拖關節就是前後方向。（放大移動只是方便看，輸出的骨架圖不受影響）</div><canvas id="psC" width="720" height="900" style="width:100%;max-height:58vh;object-fit:contain;background:radial-gradient(#1b2230,#0b0f14);border-radius:14px;touch-action:none"></canvas>
     <div class="row" style="gap:8px;align-items:center;margin:8px 0"><span class="mu">轉身</span><input type="range" id="psYaw" min="-180" max="180" value="${Math.round(PS.yaw*57.3)}" style="flex:1"><span class="mu">俯視</span><input type="range" id="psPit" min="-40" max="40" value="${Math.round(PS.pitch*57.3)}" style="width:28%"></div>
-    <div class="row" style="gap:6px;flex-wrap:wrap">${Object.keys(PS_PRE).map(k=>`<button class="pill" data-pp="${k}">${k}</button>`).join('')}<button class="pill" id="psDet" title="下一版：裝好 DWPose 後從原圖抓姿勢">🔍 偵測原圖姿勢（下一版）</button></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${Object.keys(PS_PRE).map(k=>`<button class="pill" data-pp="${k}">${k}</button>`).join('')}<button class="pill" id="psZ0" title="放大、移動回原位">⟲ 畫面歸位</button><label class="pill" style="white-space:nowrap"><input type="checkbox" id="psGd" ${PS.gnd?'checked':''}> 🦶 腳貼地</label><button class="pill" id="psDet" title="下一版：裝好 DWPose 後從原圖抓姿勢">🔍 偵測原圖姿勢（下一版）</button></div>
     <button class="btn" id="psGo" style="margin-top:10px;width:100%">✔ 用這個姿勢</button>`;
     const c=$('#psC');psDraw();
     $('#psYaw').oninput=e=>{PS.yaw=e.target.value/57.3;psDraw()};$('#psPit').oninput=e=>{PS.pitch=e.target.value/57.3;psDraw()};
     B.querySelectorAll('[data-pp]').forEach(b=>b.onclick=()=>{psReset(b.dataset.pp);psDraw()});
     $('#psDet').onclick=()=>toast('下一版：先在「設定 → 🧩 裝節點」裝 DWPose，之後這顆可以從原圖抓姿勢',4500);
     const pt=e=>{const r=c.getBoundingClientRect(),sc=Math.min(r.width/c.width,r.height/c.height),ox=(r.width-c.width*sc)/2,oy=(r.height-c.height*sc)/2;return [(e.clientX-r.left-ox)/sc,(e.clientY-r.top-oy)/sc]};
-    c.onpointerdown=e=>{const [x,y]=pt(e),Q=PS.P.map(p=>psProj(p,c.width,c.height));let bi=-1,bd=1e9;Q.forEach((q,i)=>{if(i>13)return;const d=Math.hypot(q[0]-x,q[1]-y);if(d<bd){bd=d;bi=i}});c.setPointerCapture(e.pointerId);if(bd>60){PS.orb={x:e.clientX,y:e.clientY,yaw:PS.yaw,pit:PS.pitch};return}PS.sel=bi;psDraw()};   // V0.3.99 按在空白處拖＝轉人偶
-    c.onpointermove=e=>{if(PS.orb&&c.hasPointerCapture(e.pointerId)){const o=PS.orb;PS.yaw=o.yaw+(e.clientX-o.x)/150;PS.pitch=Math.max(-.7,Math.min(.7,o.pit+(e.clientY-o.y)/200));if(PS.yaw>Math.PI)PS.yaw-=2*Math.PI;if(PS.yaw<-Math.PI)PS.yaw+=2*Math.PI;$('#psYaw').value=Math.round(PS.yaw*57.3);$('#psPit').value=Math.max(-40,Math.min(40,Math.round(PS.pitch*57.3)));psDraw();return}
-      if(PS.sel<0||!c.hasPointerCapture(e.pointerId))return;const [x,y]=pt(e),i=PS.sel,q=psProj(PS.P[i],c.width,c.height);const t=psUnproj(x,y,q[2],c.width,c.height),pa=PS_PAR[i];
+    const syncS=()=>{$('#psYaw').value=Math.round(PS.yaw*57.3);$('#psPit').value=Math.max(-40,Math.min(40,Math.round(PS.pitch*57.3)))},wrap=y=>y>Math.PI?y-2*Math.PI:y<-Math.PI?y+2*Math.PI:y;
+    const two=()=>{const [A,B]=[...PS.ptr.values()];return {d:Math.hypot(A.x-B.x,A.y-B.y)||1,a:Math.atan2(B.y-A.y,B.x-A.x),mx:(A.x+B.x)/2,my:(A.y+B.y)/2}};
+    const sc=()=>{const r=c.getBoundingClientRect();return Math.max(c.width/r.width,c.height/r.height)};
+    // V0.4.02 手勢：手機＝單指拖空白平移、雙指捏合縮放＋扭轉轉身（雙指上下＝俯視）；電腦＝左鍵拖空白轉、右鍵/中鍵拖平移、滾輪縮放
+    c.oncontextmenu=e=>e.preventDefault();
+    c.onwheel=e=>{e.preventDefault();PS.vz=Math.max(.4,Math.min(4,PS.vz*Math.exp(-e.deltaY/400)));psDraw()};
+    c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);PS.ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      if(PS.ptr.size===2){if(PS.sel>=0)psGround();PS.sel=-1;PS.orb=null;PS.pan=null;PS.g2={...two(),vz:PS.vz,yaw:PS.yaw,pit:PS.pitch,vx:PS.vx,vy:PS.vy};return}
+      if(PS.ptr.size>2)return;
+      const [x,y]=pt(e),Q=PS.P.map(p=>psProj(p,c.width,c.height,PS));let bi=-1,bd=1e9;Q.forEach((q,i)=>{if(i>13)return;const d=Math.hypot(q[0]-x,q[1]-y);if(d<bd){bd=d;bi=i}});
+      const mouse=e.pointerType==='mouse';
+      if(mouse&&e.button!==0||(bd>60&&!mouse)){PS.pan={x:e.clientX,y:e.clientY,vx:PS.vx,vy:PS.vy};return}
+      if(bd>60){PS.orb={x:e.clientX,y:e.clientY,yaw:PS.yaw,pit:PS.pitch};return}
+      PS.sel=bi;psDraw()};
+    c.onpointermove=e=>{if(!PS.ptr.has(e.pointerId))return;PS.ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      if(PS.g2&&PS.ptr.size===2){const g=PS.g2,t=two(),k=sc();PS.vz=Math.max(.4,Math.min(4,g.vz*t.d/g.d));PS.yaw=wrap(g.yaw+(t.a-g.a));PS.pitch=Math.max(-.7,Math.min(.7,g.pit+(t.my-g.my)/250));syncS();psDraw();return}
+      if(PS.pan){const k=sc();PS.vx=PS.pan.vx+(e.clientX-PS.pan.x)*k;PS.vy=PS.pan.vy+(e.clientY-PS.pan.y)*k;psDraw();return}
+      if(PS.orb){const o=PS.orb;PS.yaw=wrap(o.yaw+(e.clientX-o.x)/150);PS.pitch=Math.max(-.7,Math.min(.7,o.pit+(e.clientY-o.y)/200));syncS();psDraw();return}
+      if(PS.sel<0)return;const [x,y]=pt(e),i=PS.sel,q=psProj(PS.P[i],c.width,c.height,PS);const t=psUnproj(x,y,q[2],c.width,c.height),pa=PS_PAR[i];
       let np=t;if(pa>=0&&i!==8&&i!==11){const P0=PS.P[pa],L=Math.hypot(...PS.P[i].map((v,k)=>v-P0[k])),d=t.map((v,k)=>v-P0[k]),n=Math.hypot(...d)||1;np=P0.map((v,k)=>v+d[k]/n*L)}
       const dl=np.map((v,k)=>v-PS.P[i][k]);const mv=i===1?[...Array(18).keys()]:[i,...psKids(i)];for(const j of mv)PS.P[j]=PS.P[j].map((v,k)=>v+dl[k]);psDraw()};
-    c.onpointerup=c.onpointercancel=e=>{PS.sel=-1;PS.orb=null;psDraw()};
+    c.onpointerup=c.onpointercancel=e=>{PS.ptr.delete(e.pointerId);if(PS.sel>=0)psGround();PS.sel=-1;PS.orb=null;PS.pan=null;if(PS.ptr.size<2)PS.g2=null;psDraw()};
+    $('#psZ0').onclick=()=>{PS.vz=1;PS.vx=0;PS.vy=0;psDraw()};
+    $('#psGd').onchange=e=>{PS.gnd=e.target.checked;LS.set('psgnd',PS.gnd?'1':'0');psGround();psDraw()};
     $('#psGo').onclick=()=>psOpenPose(768,1024).toBlob(b=>psUse(b,'手機 3D 人偶'),'image/png');return}
   if(s==='ope'||s==='pg'){const u=s==='ope'?'https://zhuyu1997.github.io/open-pose-editor/':'https://posegeni.com/';
     B.innerHTML=`<div class="snote" style="line-height:1.7">${s==='ope'?'3D 人偶，選關節用手指轉；擺好按它的「Generate」→ 存「OpenPose」那張圖到手機。':'挑一個現成姿勢（有 870 多個，可以換鏡頭角度）→ 下載骨架圖（OpenPose）到手機。'}<br>存好回來這裡，按下面「📎 選剛存的姿勢圖」。</div><a class="btn" href="${u}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:10px">打開 ${s==='ope'?'3D Openpose Editor':'Posegeni'} ↗</a>${up}`}
