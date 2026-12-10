@@ -354,7 +354,7 @@ class WebServer:
         return jresp({'ok': True, 'ctl': E.bg_view()})
 
     SETTABLE = {'ui_theme': str, 'cpu_guard': bool, 'cpu_max': int, 'bg_ramp_sec': int, 'demo_n': int, 'close_to_tray': bool, 'auto_restart': bool,
-                'comfy_url': str, 'gen_mp': float, 'gen_timeout_min': int, 'keep_awake': bool, 'hf_token': str, 'gen_free_idle': bool, 'gen_auto_retry': bool, 'comfy_restart_h': int, 'comfy_restart_stall': bool, 'comfy_exe': str, 'comfy_direct': bool, 'comfy_autostart': bool, 'buddy_on': bool, 'comfy_cmd': dict}   # 手機可以改的設定（新功能的設定加在這裡）
+                'comfy_url': str, 'gen_mp': float, 'gen_timeout_min': int, 'keep_awake': bool, 'hf_token': str, 'gen_free_idle': bool, 'gen_auto_retry': bool, 'comfy_restart_h': int, 'comfy_restart_stall': bool, 'comfy_exe': str, 'comfy_direct': bool, 'comfy_autostart': bool, 'buddy_on': bool, 'dl_to_gen': bool, 'comfy_cmd': dict}   # 手機可以改的設定（新功能的設定加在這裡）
 
     def api_settings(self, req):
         E = self.E()
@@ -483,7 +483,7 @@ class WebServer:
     def api_gen(self, req):
         """狀態：ComfyUI 連線、工作清單；full=1 再加流程清單和設定."""
         E = self.E(); out = {'ok': True, 'comfy': E.comfy_status_bg(), 'jobs': E.gen_jobs(int(req.q('n', '20') or 20)), 'info': E.info(), 'paused': E.bg_hold('gen'),
-                             'now': time.time(), 'wait': getattr(E, 'gen_wait', ''), 'wait_t': getattr(E, 'gen_wait_t', 0), 'cexe': E.comfy_can(), 'cauto': bool(E.cfg.get('comfy_autostart')), 'crh': E.cfg.get('comfy_restart_h'), 'crs': bool(getattr(E, '_comfy_rs_busy', False)), 'qsum': E.gen_qsum(), 'cdown': bool(E.comfy_st.get('t') and not E.comfy_st.get('url'))}
+                             'now': time.time(), 'wait': getattr(E, 'gen_wait', ''), 'wait_t': getattr(E, 'gen_wait_t', 0), 'cexe': E.comfy_can(), 'cauto': bool(E.cfg.get('comfy_autostart')), 'crh': E.cfg.get('comfy_restart_h'), 'crs': bool(getattr(E, '_comfy_rs_busy', False)), 'qsum': E.gen_qsum(), 'cdown': bool(E.comfy_st.get('t') and not E.comfy_st.get('url')), 'feed': E.igdl().feed(int(req.q('fs') or 0)) if req.q('fs') else None}
         if req.q('full'): out.update(wfs=E.gen_workflows(), wf=E.cfg.get('gen_wf'), mp=E.cfg.get('gen_mp'), spd={k: round(v[0]) for k, v in E._wf_speed().items()}, stars={r[0]: [round(r[1], 1), r[2]] for r in E.db.q('SELECT wf, AVG(vote), COUNT(*) FROM gen_jobs WHERE vote>0 AND deleted=0 GROUP BY wf')}, lineup={n: {'steps': st, 'lic': lic, 'note': note} for n, _t, st, lic, note in E.LINEUP})
         return jresp(out)
 
@@ -739,13 +739,28 @@ class WebServer:
 
     def api_iginfo(self, req): return jresp(self.E().igdl().info())
 
+    def api_ytck(self, req):
+        """V0.3.90 ⬇ 下載用的 cookies.txt（私人、要登入的網站用）：GET 看有沒有、POST {v} 存（空的＝刪掉）。只存在這台電腦，不回傳內容."""
+        g = self.E().igdl(); p = g._cookies_txt()
+        if req.method == 'POST':
+            v = str((req.json() or {}).get('v', ''))
+            if not v.strip():
+                try: p.unlink()
+                except Exception: pass
+                return jresp({'ok': True, 'message': '刪掉了'})
+            if 'Netscape' not in v[:200] and '\t' not in v: return jresp({'ok': False, 'message': '這不像 cookies.txt（要用「Get cookies.txt LOCALLY」之類的擴充功能匯出）'})
+            p.write_text(v, encoding='utf-8'); n = sum(1 for l in v.splitlines() if l.count('\t') >= 6)
+            return jresp({'ok': True, 'message': f'存好了（{n} 筆）'})
+        ok = p.is_file()
+        return jresp({'ok': True, 'has': ok, 'msg': f'已存（{time.strftime("%m/%d", time.localtime(p.stat().st_mtime))}）' if ok else '沒有'})
+
     def api_igshare(self, req):
         """V0.3.85 IG 分享進來：POST {text} 開始下載 → GET ?u=網址|網址&t=開始時間 問好了沒；好了把照片放進生圖的照片（回傳檔名）."""
         E = self.E(); g = E.igdl()
         if req.method == 'POST':
             text = str((req.json() or {}).get('text', ''))
             urls = g.split(text)
-            if not urls: return jresp({'ok': False, 'message': '分享進來的不是 IG 貼文／Reels 網址'})
+            if not urls: return jresp({'ok': False, 'message': '分享進來的東西裡沒有網址'})
             t = time.time(); r = g.add(text)
             return jresp({**r, 'urls': urls, 't': t})
         urls = [u for u in (req.q('u') or '').split('|') if u]; t0 = float(req.q('t') or 0) - 2
@@ -753,21 +768,11 @@ class WebServer:
         for r in g.st['done']:
             if r.get('url') in urls and r.get('t', 0) >= t0: done[r['url']] = r
         if len(done) < len(urls): return jresp({'ok': True, 'done': False, 'prog': g.st.get('prog'), 'n_done': len(done), 'n': len(urls)})
-        cache = g.st.setdefault('to_gen', {}); imgs, vids, bad = [], 0, []
+        imgs, vids, bad = [], 0, []
         for u in urls:
             r = done[u]
             if not r.get('ok'): bad.append(r.get('message') or '下載失敗'); continue
-            key = (u, r.get('t'))
-            if key not in cache:
-                L = []
-                for f in r.get('files') or []:
-                    p = g.file(f)
-                    if not p: continue
-                    if p.suffix.lower() == '.mp4': vids += 1; continue
-                    try: L.append(E.gen_save_input(p.read_bytes(), 'IG 分享'))
-                    except Exception as ex: bad.append(str(ex))
-                cache[key] = (L, vids)
-            imgs += cache[key][0]; vids = max(vids, cache[key][1])
+            imgs += r.get('gen_imgs') or []; vids += r.get('vids') or 0
         return jresp({'ok': True, 'done': True, 'imgs': imgs, 'vids': vids, 'message': '；'.join(bad)})
 
     def api_iglist(self, req): return jresp(self.E().igdl().list())

@@ -462,7 +462,7 @@ function showLogin(){$('#tabs').innerHTML='';$('#v').innerHTML=`<div id="login">
   $('#go').onclick=go;$('#pin').onkeydown=e=>{if(e.key==='Enter')go()};setTimeout(()=>$('#pin').focus(),100)}
 
 // ---- 分頁：生圖／歷史紀錄／設定（效能、背景、排隊在上面正中間的浮動按鈕）
-const TABS=[['gen','🎨 生圖',rGen,''],['cmp','🧪 比較',rCmp,''],['hist','歷史紀錄',rHist,''],['ig','📸 IG',rIg,''],['set','設定',rSet,'tset']];
+const TABS=[['gen','🎨 生圖',rGen,''],['cmp','🧪 比較',rCmp,''],['hist','歷史紀錄',rHist,''],['ig','⬇ 下載',rIg,''],['set','設定',rSet,'tset']];
 let CUR=new URLSearchParams(location.search).get('tab')||LS.get('tab','gen'),TIMER=null;if(!TABS.find(x=>x[0]===CUR))CUR='gen';
 function tabs(){$('#tabs').innerHTML=TABS.map(([k,n,_f,c])=>`<button data-t="${k}" class="${k===CUR?'on':''} ${c}">${n}${k==='gen'?'<em id="nrun" hidden></em>':''}</button>`).join('');
   $$('#tabs button').forEach(b=>b.onclick=()=>{CUR=b.dataset.t;LS.set('tab',CUR);tabs();show();scrollTo(0,0)});hh();if(typeof cuBadge==='function'&&CUI)cuBadge()}
@@ -496,7 +496,7 @@ addEventListener('popstate',()=>{
   if(prev&&prev!==CUR){NAVBK=true;CUR=prev;LS.set('tab',CUR);tabs();show();scrollTo(0,0);NAVBK=false;return navArm()}
   if(Date.now()-EXITT<2500){LEAVING=true;history.back();return}       // 首頁連按兩次：真的離開
   EXITT=Date.now();toast('再按一次「返回」就離開',2000);navArm()});
-function show(){if(CUR!==SHOWN){if(SHOWN&&!NAVBK&&TSTACK[TSTACK.length-1]!==SHOWN){TSTACK.push(SHOWN);if(TSTACK.length>20)TSTACK.shift()}SHOWN=CUR}clearInterval(TIMER);if(CUR!=='hist'){HSEL=null;const b=$('#hsb');if(b)b.remove()}const t=TABS.find(x=>x[0]===CUR)||TABS[0];t[2]();TIMER=setInterval(()=>{if(!document.hidden)t[2](true)},2000)}
+function show(){{const b=document.getElementById('igsb');if(b)b.style.display=CUR==='gen'?'':'none'}if(CUR!==SHOWN){if(SHOWN&&!NAVBK&&TSTACK[TSTACK.length-1]!==SHOWN){TSTACK.push(SHOWN);if(TSTACK.length>20)TSTACK.shift()}SHOWN=CUR}clearInterval(TIMER);if(CUR!=='hist'){HSEL=null;const b=$('#hsb');if(b)b.remove()}const t=TABS.find(x=>x[0]===CUR)||TABS[0];t[2]();TIMER=setInterval(()=>{if(!document.hidden)t[2](true)},2000)}
 
 // ================= 🎨 生圖：選照片 → 打提示詞 → （調參數）→ 開始；電腦上的 ComfyUI 跑完結果自動出現在下面
 let GLINE={},GSI=LS.get('gslots',[]),GSF=[],GACT=null,GIMGS=LS.get('gimgs',LS.get('gimg','')?[LS.get('gimg','')]:[]),GFILES=[],GWFS=[],GLAST='',GMP=2,GDEF=[],GOFF=0,GJ=[];
@@ -1015,7 +1015,7 @@ function gWaitBan(j){const e=$('#gwaitb');if(!e)return;const st=(j.jobs||[]).fil
   if($('#gwR'))$('#gwR').onclick=async()=>{const r=await api('/api/gen_act',{a:'recheck',id:0});toast(r.message||'',4000);gJobs()};
   if($('#gwP'))$('#gwP').onclick=async()=>{const r=await api('/api/bgctl',{a:'pause',k:'gen'}).catch(()=>null);toast(r&&r.ok!==false?'⏸ 生圖暫停了（上面「背景」可以繼續）':'到上面「背景」按暫停',4000);gJobs()}}
 async function gCRestart(){if(!confirm('重開電腦上的 ComfyUI？\n（先關掉、再打開，大約 1～2 分鐘；正在做的會放回排隊，好了自動接著做。只重開，不更新）'))return;const r=await api('/api/gen_act',{a:'crestart',id:0});toast(r.message||'',6000);gJobs()}   // V0.3.72
-async function gJobs(){const j=await api('/api/gen');if(j.ok)fbSet(j);if(!j.ok||!$('#gj'))return;{const b=$('#gcrs');if(b){b.style.display=j.cexe&&((j.jobs||[]).some(x=>x.state==='run'||x.state==='wait')||j.wait)?'':'none';b.disabled=!!j.crs;b.textContent=j.crs?'🔄 重開中…':'🔄 重開 ComfyUI';b.onclick=gCRestart}}GJ=j.jobs||[];GQS=j.qsum||{n:0,b:{}};GBSEEN=new Set();gWaitBan(j);GOFF=(j.now||Date.now()/1000)-Date.now()/1000;const c=j.comfy||{};
+async function gJobs(){const fs=LS.get('feedid',null);const j=await api(U('/api/gen',{fs:fs==null?1:fs}));if(j.ok)fbSet(j);if(j.ok&&j.feed){if(fs!=null&&j.feed.items.length){const n0=GIMGS.length;for(const x of j.feed.items)if(!GIMGS.includes(x))GIMGS.push(x);const add=GIMGS.length-n0;if(add){LS.set('gimgs',GIMGS);if(CUR==='gen')gPrev();toast(`📥 下載好 ${add} 張照片，加進生圖了（共 ${GIMGS.length} 張）`,5000)}}LS.set('feedid',j.feed.last)}if(!j.ok||!$('#gj'))return;{const b=$('#gcrs');if(b){b.style.display=j.cexe&&((j.jobs||[]).some(x=>x.state==='run'||x.state==='wait')||j.wait)?'':'none';b.disabled=!!j.crs;b.textContent=j.crs?'🔄 重開中…':'🔄 重開 ComfyUI';b.onclick=gCRestart}}GJ=j.jobs||[];GQS=j.qsum||{n:0,b:{}};GBSEEN=new Set();gWaitBan(j);GOFF=(j.now||Date.now()/1000)-Date.now()/1000;const c=j.comfy||{};
   const gpu=String(c.gpu||'').replace(/^cuda:\d+\s*/,'').replace(/\s*:\s*cuda\w*$/i,'').replace(/^NVIDIA\s+/,'').replace(/^GeForce\s+/,'');
   $('#gst').innerHTML=c.ok?`<span class="ok"><i></i>ComfyUI ${esc(c.ver||'')}</span>${gpu?`<span title="${esc(c.gpu)}">🎮 ${esc(gpu)}</span>`:''}${c.vram&&c.vram[1]?`<span>VRAM 剩 ${fmtB(c.vram[0])}</span>`:''}`:`<span class="bad"><i></i>連不到 ComfyUI</span>`;
   $('#gerr').innerHTML=(c.ok?'':`<div class="mu" style="color:var(--orange)">電腦上的 ComfyUI 要開著；工作會先排隊，ComfyUI 一開就自動接著跑</div>`)+(j.paused?'<div style="color:var(--orange)">⏸ 生圖在「後台」被暫停了</div>':'');
@@ -1780,19 +1780,14 @@ async function tkdPendTick(d){if(tkdPendBusy)return;let P=tkdPend();if(!P.length
 if(!window.__tkdPendIv){window.__tkdPendIv=setInterval(()=>{if(document.hidden||!tkdPend().length)return;tkdPendTick();},15000);document.addEventListener("visibilitychange",()=>{if(!document.hidden&&tkdPend().length)setTimeout(()=>tkdPendTick(),1500);});}
 async function igckPaint(){const e=$("#igckS");if(!e)return;let j=null;try{j=await api("/api/igck");}catch(x){}e.textContent=j&&j.set?"（✔ 已存）":"（沒存）";}
 async function rIg(again){if(again)return;
-  $('#v').innerHTML=`<div class="gcard igdA"><b style="color:var(--strong)">📸 IG 下載</b><p class="mu" style="font-size:13px;margin:6px 0 10px">在 IG 按「分享 → 複製連結」，貼上後送出（可一次貼很多個）。照片存 JPG、影片存 MP4，下載到電腦的 IG 資料夾；只抓公開貼文。</p>
-<textarea id="igt" placeholder="https://www.instagram.com/p/… 或 https://www.instagram.com/reel/…"></textarea><button class="btn" id="igb">送出</button><button class="btn s" id="igp">📋 從剪貼簿貼上並送出</button><div id="igm"></div>
+  $('#v').innerHTML=`<div class="gcard igdA"><b style="color:var(--strong)">⬇ 下載</b><p class="mu" style="font-size:13px;margin:6px 0 10px">貼任何網址（IG、YouTube、TikTok、FB、X、Threads、小紅書…，可以一次貼很多個），電腦會自己判斷用什麼抓。<b>照片會自動加進「🎨 生圖」的照片</b>（累加，不洗掉）；影片存在下面的資料夾。也可以在 App 裡按「分享」直接選 ComfyRemote。登入、cookies 在「設定 → ⬇ 下載」。</p>
+<textarea id="igt" placeholder="https://www.instagram.com/p/…、https://youtu.be/…、https://www.tiktok.com/…"></textarea><button class="btn" id="igb">送出</button><button class="btn s" id="igp">📋 從剪貼簿貼上並送出</button><div id="igm"></div>
 <label class="tkdSyncL"><input type="checkbox" id="tkdSync"> 📲 電腦下載好，也自動存一份到這支手機（下載資料夾）</label>
-<details class="igck" id="igck"><summary>🔐 IG 登入（選用）：IG 擋沒登入的下載時用 <small id="igckS"></small></summary>
-<div class="igckB"><p>IG 最近常擋「沒登入」的下載。可以把你<b>自己的 IG 登入 Cookie（sessionid）</b>貼在這裡，下載時就用它。<b>不需要也不要給任何人密碼</b>；Cookie 只存在這台電腦，網頁不會讀回來。建議用<b>小帳</b>，下載太多 IG 可能暫時限制那個帳號。</p>
-<ol><li>在<b>電腦的 Chrome</b> 打開 instagram.com，用你的帳號登入</li><li>按 <b>F12</b> → 上面選「<b>Application</b>（應用程式）」→ 左邊 <b>Cookies → https://www.instagram.com</b></li><li>找名稱 <b>sessionid</b>，點兩下右邊的值 → 全選複製</li><li>貼到下面按「儲存」（之後要停用就按「刪掉」）</li></ol>
-<input id="igckV" type="password" autocomplete="off" placeholder="貼上 sessionid 的值"><div class="igckR"><button class="btn" id="igckSave">儲存</button><button class="btn s" id="igckDel">刪掉</button></div></div></details>
+
 <div class="igdDir">📁 <span id="igdD"></span><button id="igdC">改資料夾</button></div></div><div class="gcard" id="igd" style="margin-top:10px"></div>`;
-  igckPaint();api("/api/igdir").then(j=>{const e=$("#igdD");if(e&&j)e.textContent=j.dir||""}).catch(()=>{});
+  api("/api/igdir").then(j=>{const e=$("#igdD");if(e&&j)e.textContent=j.dir||""}).catch(()=>{});
   $("#igdC").onclick=async()=>{const cur=$("#igdD").textContent;const v=prompt("IG 下載到電腦的哪個資料夾？（完整路徑，例如 E:\\IGDownloader；清空＝預設）",cur);if(v===null)return;const j=await api("/api/igdir",{dir:v});toast((j&&j.message)||"",4000);if(j&&j.ok){$("#igdD").textContent=j.dir;tkdLoad();}};
   const sy=$("#tkdSync");sy.checked=tkdSyncOn();sy.onchange=()=>{try{localStorage.setItem("tkd_sync",sy.checked?"1":"0");}catch(e){}};
-  $("#igckSave").onclick=async()=>{const v=$("#igckV").value.trim();if(!v){toast("先貼上 sessionid");return;}const j=await api("/api/igck",{v});toast((j&&j.ok?"":"✖ ")+((j&&j.message)||""),4000);if(j&&j.ok){$("#igckV").value="";igckPaint();}};
-  $("#igckDel").onclick=async()=>{if(!confirm("刪掉存在電腦裡的 IG 登入 Cookie？"))return;const j=await api("/api/igck",{v:""});toast((j&&j.message)||"已刪掉");igckPaint();};
   const show=(ok,t)=>{const m=$("#igm");if(!m)return;m.style.display="block";m.style.whiteSpace="pre-line";m.className=ok?"ok":"err";m.textContent=t;};
   const send=async v=>{if(!v.trim())return show(false,"請先貼上網址");show(true,"送出中…");let j=null;try{j=await api("/api/igadd",v,true);}catch(e){return show(false,"✖ 連不到電腦");}
     show(!!(j&&j.ok),((j&&j.ok)?"✔ ":"✖ ")+((j&&j.message)||""));if(!j||!j.ok)return;$("#igt").value="";
@@ -1898,6 +1893,13 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
      <div class="srow"><b>📥 IG 分享進來自動開始</b><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="sigauto" ${LS.get('igauto',false)?'checked':''}> 照片加好後倒數 3 秒，用上面的提示詞開始（預設關：照片加進去就停，自己按開始）</label><small>IG 貼文按 ✈ 分享 → 選「__NAME__」。這支手機才有效；要先把 App 從主畫面移除再重新「加到主畫面」一次，分享選單才會出現</small></div>
      <div class="srow"><b>⏰ 喚醒 3060（透過 1060）</b><input id="sw6u" class="gsel" style="width:100%" placeholder="1060 的網址：https://xxx.tailxxxx.ts.net:8765" value="${esc(W60().u)}"><input id="sw6p" class="gsel" type="password" style="width:100%;margin-top:6px" placeholder="1060 的網頁密碼" value="${esc(W60().pw)}"><small>3060 睡著、這頁連不到時，會出現「⏰ 喚醒 3060」按鈕，請 1060 的 TikLive 叫醒它。只有按按鈕才會叫，不會自己叫。網址密碼只存在這支手機</small></div>
      <div class="srow"><b>🤝 跟 TikLive 互相守護</b>${segH('buddy_on',C.buddy_on===false?0:1,[[1,'開'],[0,'關']])}<small>同一台電腦上，ComfyRemote 和 TikLive 誰沒在跑（而且不是你自己按結束的），另一個就幫它打開。只看本機檔案、2 分鐘看一次。TikLive 那邊也要支援才會反過來幫 ComfyRemote</small></div>
+     <div class="srow" style="padding-bottom:0"><b style="color:var(--accent)">⬇ 下載</b></div>
+     <div class="srow"><b>下載好的照片自動加進生圖</b>${segH('dl_to_gen',C.dl_to_gen===false?0:1,[[1,'開'],[0,'關']])}<small>「⬇ 下載」頁或「分享」進來的照片，加在生圖照片的後面（不洗掉原本的），累積好再一起按開始</small></div>
+     <div class="srow"><details class="igck" id="igck" style="width:100%"><summary>🔐 IG 登入（選用）：IG 擋沒登入的下載時用 <small id="igckS"></small></summary>
+<div class="igckB"><p>IG 最近常擋「沒登入」的下載。可以把你<b>自己的 IG 登入 Cookie（sessionid）</b>貼在這裡，下載時就用它。<b>不需要也不要給任何人密碼</b>；Cookie 只存在這台電腦，網頁不會讀回來。建議用<b>小帳</b>，下載太多 IG 可能暫時限制那個帳號。</p>
+<ol><li>在<b>電腦的 Chrome</b> 打開 instagram.com，用你的帳號登入</li><li>按 <b>F12</b> → 上面選「<b>Application</b>（應用程式）」→ 左邊 <b>Cookies → https://www.instagram.com</b></li><li>找名稱 <b>sessionid</b>，點兩下右邊的值 → 全選複製</li><li>貼到下面按「儲存」（之後要停用就按「刪掉」）</li></ol>
+<input id="igckV" type="password" autocomplete="off" placeholder="貼上 sessionid 的值"><div class="igckR"><button class="btn" id="igckSave">儲存</button><button class="btn s" id="igckDel">刪掉</button></div></div></details></div>
+     <div class="srow"><details class="igck" style="width:100%"><summary>🍪 其他網站登入（cookies.txt，選用）<small id="ytckS"></small></summary><div class="igckB"><p>YouTube、TikTok、FB…私人、要登入或年齡限制的才需要。在電腦 Chrome 裝「Get cookies.txt LOCALLY」擴充功能，到那個網站登入後匯出，整份貼到下面。只存在這台電腦。<b>建議用小號。</b></p><textarea id="ytckV" placeholder="# Netscape HTTP Cookie File …" style="min-height:90px"></textarea><div class="igckR"><button class="btn" id="ytckSave">儲存</button><button class="btn s" id="ytckDel">刪掉</button></div></div></details></div>
      <div class="srow" style="padding-bottom:0"><b style="color:var(--accent)">🚀 開關 ComfyUI</b></div>
      <div class="srow"><b>ComfyUI 程式位置</b><input id="scexe" class="gsel" style="width:100%" placeholder="空的＝自動找 Comfy Desktop；免安裝版填 run_nvidia_gpu.bat 的完整路徑" value="${esc(C.comfy_exe||'')}"><small>${C._cexe?'目前用：'+esc(C._cexe):'⚠ 還沒找到 ComfyUI 程式：填 Comfy Desktop.exe 或 run_nvidia_gpu.bat 的完整路徑'}</small></div>
      <div class="srow"><b>🚀 直接啟動 ComfyUI</b>${segH('comfy_direct',C.comfy_direct===false?0:1,[[1,'開'],[0,'關']])}<small>${C.comfy_cmd&&C.comfy_cmd.cmd?`已學到啟動指令：打開／重開時直接開 ComfyUI 本體，不會停在 Comfy Desktop 首頁要你再點「打開 ComfyUI」。<br><code style="font-size:11px;word-break:break-all">${esc(C.comfy_cmd.cmd.slice(0,260))}</code> <button class="pill" id="sccx">清掉重學</button>`:'還沒學到：ComfyUI 開著時（自己點一次「打開 ComfyUI」）這邊會自動記下它怎麼啟動的，之後就能直接開'}</small></div>
@@ -1910,7 +1912,9 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
      <div class="srow"><b>全部做完後清 ComfyUI 記憶體</b>${segH('gen_free_idle',C.gen_free_idle===false?0:1,[[1,'開'],[0,'關']])}<small>排隊的都做完 1 分鐘，叫 ComfyUI 把模型從顯示卡和記憶體清掉（整晚跑完電腦比較輕）。你同時在 ComfyUI 自己玩的話可以關。</small></div>
      <div class="srow"><b>記憶體不夠失敗時自動再試一次</b>${segH('gen_auto_retry',C.gen_auto_retry===false?0:1,[[1,'開'],[0,'關']])}<small>清乾淨記憶體再跑一次，整晚排隊不會因為偶爾一次就少一張。</small></div>
      <div class="srow"><b>一張超過幾分鐘算失敗</b>${segH('gen_timeout_min',+C.gen_timeout_min,[[10,'10'],[30,'30'],[60,'60'],[120,'120'],[240,'240']])}</div></section>`;
-    $('#cus').onclick=()=>setVal('comfy_url',$('#cu').value.trim());{const x=$('#scexe');if(x)x.onchange=()=>setVal('comfy_exe',x.value.trim())}{const f=()=>{LS.set('w1060',{u:$('#sw6u').value.trim(),pw:$('#sw6p').value});toast('1060 設定存好了')};if($('#sw6u')){$('#sw6u').onchange=f;$('#sw6p').onchange=f}}{const x=$('#sigauto');if(x)x.onchange=()=>{LS.set('igauto',x.checked);toast(x.checked?'IG 分享進來會自動開始':'IG 分享進來只放照片，不自動開始')}}{const x=$('#sccx');if(x)x.onclick=async()=>{await setVal('comfy_cmd',{});x.closest('small').textContent='清掉了：下次 ComfyUI 開著時會重新學'}}$('#hfs').onclick=()=>{const v=$('#hft').value.trim();if(!v)return toast('先貼上金鑰');setVal('hf_token',v);$('#hft').value=''};}
+    $('#cus').onclick=()=>setVal('comfy_url',$('#cu').value.trim());{const x=$('#scexe');if(x)x.onchange=()=>setVal('comfy_exe',x.value.trim())}{const f=()=>{LS.set('w1060',{u:$('#sw6u').value.trim(),pw:$('#sw6p').value});toast('1060 設定存好了')};if($('#sw6u')){$('#sw6u').onchange=f;$('#sw6p').onchange=f}}{if($('#igckSave')){igckPaint();$("#igckSave").onclick=async()=>{const v=$("#igckV").value.trim();if(!v){toast("先貼上 sessionid");return;}const j=await api("/api/igck",{v});toast((j&&j.ok?"":"✖ ")+((j&&j.message)||""),4000);if(j&&j.ok){$("#igckV").value="";igckPaint();}};
+  $("#igckDel").onclick=async()=>{if(!confirm("刪掉存在電腦裡的 IG 登入 Cookie？"))return;const j=await api("/api/igck",{v:""});toast((j&&j.message)||"已刪掉");igckPaint();}}
+  const yp=()=>api('/api/ytck').then(j=>{const e=$('#ytckS');if(e)e.textContent=j&&j.has?'（'+j.msg+'）':''}).catch(()=>{});if($('#ytckSave')){yp();$('#ytckSave').onclick=async()=>{const v=$('#ytckV').value;if(!v.trim())return toast('先貼上 cookies.txt 的內容');const j=await api('/api/ytck',{v});toast((j.ok?'':'✖ ')+(j.message||''),4000);if(j.ok){$('#ytckV').value='';yp()}};$('#ytckDel').onclick=async()=>{if(!confirm('刪掉存在電腦裡的 cookies.txt？'))return;const j=await api('/api/ytck',{v:''});toast(j.message||'');yp()}}}{const x=$('#sigauto');if(x)x.onchange=()=>{LS.set('igauto',x.checked);toast(x.checked?'IG 分享進來會自動開始':'IG 分享進來只放照片，不自動開始')}}{const x=$('#sccx');if(x)x.onclick=async()=>{await setVal('comfy_cmd',{});x.closest('small').textContent='清掉了：下次 ComfyUI 開著時會重新學'}}$('#hfs').onclick=()=>{const v=$('#hft').value.trim();if(!v)return toast('先貼上金鑰');setVal('hf_token',v);$('#hft').value=''};}
   else if(c==='look'){sb.innerHTML=`<h2 class="stt">🎨 外觀與通知</h2><section class="ssec"><div class="srow"><b>深色／淺色</b>${segH('_mode',LS.get('mode','dark'),[['dark','🌙 深色'],['light','☀ 淺色']])}</div>
      <div class="srow"><b>版面</b>${segH('_view',document.body.classList.contains('pc')?'pc':'m',[['m','📱 手機版'],['pc','🖥 網頁版（大螢幕）']])}<small>只影響這支手機／這個瀏覽器。</small></div></section>
      <section class="ssec"><h3>做好通知</h3><div class="srow"><label class="row"><input type="checkbox" id="ntv" ${LS.get('nt_vib',true)?'checked':''}> <b>📳 震動</b></label><small>做好一張震一下（iPhone 的瀏覽器不支援震動）</small></div>
@@ -2137,20 +2141,21 @@ async function rbLoad(){const L=$('#rbList');if(!L)return;let j;try{j=await api(
 (()=>{const q=new URLSearchParams(location.search),t=[q.get('shu'),q.get('shx'),q.get('sht')].filter(Boolean).join(' ');
   if(t){LS.set('pshare',{t,at:Date.now()});try{history.replaceState(history.state,'',location.pathname)}catch(e){}}})();
 let IGSH=null;
-function igsBan(html,cls){let b=$('#igsb');if(!b){b=document.createElement('div');b.id='igsb';document.body.appendChild(b)}b.className=cls||'';b.innerHTML=html+'<button class="pill" id="igsx">✕</button>';$('#igsx').onclick=igsStop}
+function igsBan(html,cls){let b=$('#igsb');if(!b){b=document.createElement('div');b.id='igsb';document.body.appendChild(b)}b.className=cls||'';b.innerHTML=html+'<button class="pill" id="igsx">✕</button>';$('#igsx').onclick=igsStop;
+  clearTimeout(b._t);if(cls==='ok'&&!/秒後開始/.test(html))b._t=setTimeout(()=>{if(!IGSH||!IGSH.cd)igsStop()},10000)}   // V0.3.90 好了的提示 10 秒自己收掉（之前一直蓋在上面，設定頁的按鈕按不到）
 function igsStop(){if(IGSH){clearInterval(IGSH.iv);clearInterval(IGSH.cd)}IGSH=null;const b=$('#igsb');if(b)b.remove()}
-async function igShare(text){igsStop();IGSH={};igsBan('📥 IG 分享：叫電腦下載中…');
+async function igShare(text){igsStop();IGSH={};igsBan('📥 分享進來：叫電腦下載中…');
   let r;try{r=await api('/api/igshare',{text})}catch(e){return igsBan('✖ 連不到電腦','bad')}
   if(!r.ok)return igsBan('✖ '+esc(r.message||'下載不了'),'bad');const me=IGSH;if(!me)return;let n=0;
-  me.iv=setInterval(async()=>{if(IGSH!==me)return;if(++n>90){clearInterval(me.iv);return igsBan('✖ 下載超過 3 分鐘還沒好，到「📸 IG」看看','bad')}
+  me.iv=setInterval(async()=>{if(IGSH!==me)return;if(++n>90){clearInterval(me.iv);return igsBan('下載比較久（影片？），好了照片會自己加進生圖；進度在「⬇ 下載」','bad')}
     let j;try{j=await api(U('/api/igshare',{u:r.urls.join('|'),t:r.t}))}catch(e){return}
-    if(IGSH!==me)return;if(!j.done){const p=j.prog||{};return igsBan(`📥 IG 分享：下載中…${p.i&&p.n?`（${p.i}/${p.n}）`:''}`)}
+    if(IGSH!==me)return;if(!j.done){const p=j.prog||{};return igsBan(`📥 分享進來：下載中…${p.i&&p.n?`（${p.i}/${p.n}）`:''}`)}
     clearInterval(me.iv);
-    if(!j.imgs||!j.imgs.length)return igsBan(j.vids?'這篇只有影片（存在「📸 IG」），沒有照片可以放進生圖':'✖ '+esc(j.message||'沒下載到照片'),'bad');
+    if(!j.imgs||!j.imgs.length)return igsBan(j.vids?'這個只有影片（存在「⬇ 下載」），沒有照片可以放進生圖':'✖ '+esc(j.message||'沒下載到照片'),'bad');
     if(CUR!=='gen'){CUR='gen';LS.set('tab','gen');tabs();show()}
     const n0=GIMGS.length;for(const x of j.imgs)if(!GIMGS.includes(x))GIMGS.push(x);const add=GIMGS.length-n0;LS.set('gimgs',GIMGS);gPrev();scrollTo(0,0);   // V0.3.88 加在後面，不洗掉原本的
     const p=(($('#gp')||{}).value||'').trim();
-    if(!LS.get('igauto',false)||!p)return igsBan(`✔ 加了 ${add} 張（現在共 ${GIMGS.length} 張）${p?'：確認好按「開始」':'：打好提示詞，按「開始」'}${j.vids?`（另有 ${j.vids} 部影片在「📸 IG」）`:''}`,'ok');
+    if(!LS.get('igauto',false)||!p)return igsBan(`✔ 加了 ${add} 張（現在共 ${GIMGS.length} 張）${p?'：確認好按「開始」':'：打好提示詞，按「開始」'}${j.vids?`（另有 ${j.vids} 部影片在「⬇ 下載」）`:''}`,'ok');
     let c=3;const tick=()=>{if(IGSH!==me)return;if(c<=0){clearInterval(me.cd);igsStop();toast('▶ 開始');GNOASK=true;return gGo().finally(()=>{GNOASK=false})}
       igsBan(`✔ 加了 ${add} 張（共 ${GIMGS.length} 張） · <b>${c}</b> 秒後開始：「${esc(p.length>24?p.slice(0,24)+'…':p)}」 <button class="pill acc" id="igsnow">現在開始</button>`,'ok');$('#igsnow').onclick=()=>{c=0;tick()};c--};
     tick();me.cd=setInterval(tick,1000)},2000)}

@@ -70,9 +70,71 @@ class IGDL:
 
     def _ytdlp_paths(self):
         y = shutil.which('yt-dlp') or ''
-        for c in (self.E.root / ('yt-dlp.exe' if IS_WIN else 'yt-dlp'),):
+        nm = 'yt-dlp.exe' if IS_WIN else 'yt-dlp'
+        for c in (self.E.root / nm, self.E.data / 'tools' / nm):
             if c.is_file(): y = str(c)
         return (Path(y) if y else None), None
+
+    def _ytdlp_get(self):
+        """V0.3.90 ⬇ 下載：沒有 yt-dlp 就從 GitHub 抓官方的 yt-dlp.exe 放到 Data\\tools（第一次大約 18MB）；超過 7 天的順便更新（網站常改，舊版會抓不到）."""
+        y, _ = self._ytdlp_paths(); dst = self.E.data / 'tools' / ('yt-dlp.exe' if IS_WIN else 'yt-dlp')
+        if y is not None and (Path(y) != dst or time.time() - dst.stat().st_mtime < 7 * 86400): return y
+        if not IS_WIN: return y
+        try:
+            import cloudupd
+            self.st['prog'] = {'msg': '第一次用：下載 yt-dlp（約 18MB）…' if y is None else '更新 yt-dlp…'}
+            dst.parent.mkdir(parents=True, exist_ok=True); tmp = dst.with_suffix('.part')
+            with cloudupd._open('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', timeout=60) as r, open(tmp, 'wb') as f: shutil.copyfileobj(r, f, 1 << 20)
+            if tmp.stat().st_size < 5_000_000: raise RuntimeError('下載到的檔案太小')
+            os.replace(tmp, dst); self.E.log.w(f'下載：yt-dlp 準備好了 {dst}')
+            return dst
+        except Exception as ex:
+            try: self.E.log.w(f'下載：抓 yt-dlp 失敗：{ex}')
+            except Exception: pass
+            if y is not None: os.utime(y) if Path(y) == dst else None
+            return y
+        finally: self.st['prog'] = None
+
+    _SITES = (('youtube', ('youtube.com', 'youtu.be')), ('tiktok', ('tiktok.com',)), ('facebook', ('facebook.com', 'fb.watch')), ('x', ('x.com', 'twitter.com')),
+              ('threads', ('threads.net', 'threads.com')), ('xhs', ('xiaohongshu.com', 'xhslink.com')), ('bilibili', ('bilibili.com', 'b23.tv')), ('douyin', ('douyin.com',)), ('vimeo', ('vimeo.com',)))
+
+    def _site(self, url):
+        import urllib.parse
+        h = (urllib.parse.urlsplit(url).hostname or '').lower()
+        for k, L in self._SITES:
+            if any(h == d or h.endswith('.' + d) for d in L): return k
+        return re.sub(r'[^a-z0-9]+', '', h.replace('www.', '').split('.')[0]) or 'web'
+
+    def _cookies_txt(self): return self.E.data / 'cookies.txt'
+
+    def _ytdlp_one(self, url):
+        """不是 IG 的網址：交給 yt-dlp（YouTube、TikTok、FB、X、Threads、小紅書、B 站…都認得）。影片存 MP4、照片存原本的格式."""
+        y = self._ytdlp_get()
+        if y is None: return {'ok': False, 'url': url, 'message': '沒有 yt-dlp（自動下載失敗，電腦連得到 GitHub 嗎？）'}
+        d = self._igdl_dir(); d.mkdir(parents=True, exist_ok=True); site = self._site(url)
+        stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        tpl = str(d / f'{site}_%(uploader_id,uploader,channel_id,id)s_{stamp}_%(autonumber)s.%(ext)s')
+        a = [str(y), '--no-playlist', '--no-progress', '--no-warnings', '--restrict-filenames', '--trim-filenames', '120', '-o', tpl, '--print', 'after_move:filepath',
+             '-f', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b', '--merge-output-format', 'mp4', '--remux-video', 'mp4']
+        ff = self._experiment_ffmpeg()
+        if ff: a += ['--ffmpeg-location', str(ff)]
+        ck = self._cookies_txt()
+        if ck.is_file() and ck.stat().st_size > 20: a += ['--cookies', str(ck)]
+        a.append(url)
+        self.st['prog'] = {'msg': f'{site}：下載中…'}
+        try: r = subprocess.run(a, capture_output=True, timeout=1800, **_no_window_kwargs(low_priority=True))
+        except subprocess.TimeoutExpired: return {'ok': False, 'url': url, 'message': f'{site}：下載超過 30 分鐘，停掉了'}
+        finally: self.st['prog'] = None
+        out = r.stdout.decode('utf-8', 'ignore'); err = r.stderr.decode('utf-8', 'ignore')
+        files = []
+        for l in out.splitlines():
+            p = Path(l.strip())
+            if l.strip() and p.is_file() and p.parent == d: files.append(p.name)
+        if not files:
+            e = (err.strip().splitlines() or ['不知道為什麼'])[-1][:300]
+            hint = '（私人、要登入或年齡限制的，到「設定 → ⬇ 下載」貼 cookies.txt）' if re.search(r'login|sign in|cookies|private|age', e, re.I) else ''
+            return {'ok': False, 'url': url, 'message': f'{site}：抓不到：{e}{hint}'}
+        return {'ok': True, 'url': url, 'file': files[0], 'files': files, 'message': f'✔ {site}：下載好 {len(files)} 個檔'}
 
     @staticmethod
     def _ig_items(media):
@@ -285,8 +347,11 @@ class IGDL:
                 'message': f'✔ IG @{user}：' + '、'.join(x for x in [f'{nj} 張照片' if nj else '', f'{nv} 部影片' if nv else ''] if x) + f'（{mb:.1f} MB）→ {d}' + (f'（另有 {bad} 個沒下載成功）' if bad else '')}
 
     # ---- 網址 → 排隊下載（跟 TikLive 一樣：一次一個，做完的留 50 筆給手機看）
+    _ANY_RE = re.compile(r'https?://[^\s<>"\'，。、）)]+')
+
     def split(self, text):
-        urls = [m.group(0) for m in self._IGDL_RE.finditer(text or '')]
+        """V0.3.90 任何網址都收（IG 走原本的方法，其他交給 yt-dlp）."""
+        urls = [m.group(0).rstrip('.,;!?') for m in self._ANY_RE.finditer(text or '')]
         out = []
         for u in urls:
             if u not in out: out.append(u)
@@ -294,14 +359,14 @@ class IGDL:
 
     def add(self, text):
         urls = self.split(text)
-        if not urls: return {'ok': False, 'message': '看不到 IG 貼文／Reels 網址（instagram.com/p/… 或 /reel/…）'}
+        if not urls: return {'ok': False, 'message': '看不到網址（要 https:// 開頭）'}
         st = self.st; now = time.time()
         with st['lock']:
             for u in urls:
                 if not any(x['url'] == u for x in st['q']): st['q'].append({'url': u, 't': now})
             run = st['run']; st['run'] = True
         if not run: threading.Thread(target=self._worker, name='IGDL', daemon=True).start()
-        return {'ok': True, 'ttdl': True, 'n': len(urls), 'message': f'開始下載 {len(urls)} 個 IG 貼文（照片存 JPG、影片存 MP4）'}
+        return {'ok': True, 'ttdl': True, 'n': len(urls), 'message': f'開始下載 {len(urls)} 個（照片、影片存到電腦的下載資料夾；照片會自動加進生圖）'}
 
     def info(self):
         st = self.st
@@ -315,16 +380,37 @@ class IGDL:
                     if not st['q']: st['run'] = False; return
                     job = st['q'][0]
                 job['msg'] = '下載中'
-                try: r = self._igdl_one(job['url'])
+                ig = bool(self._IGDL_RE.search(job['url']))
+                try: r = self._igdl_one(job['url']) if ig else self._ytdlp_one(job['url'])
                 except Exception as ex: r = {'ok': False, 'url': job['url'], 'message': f'下載失敗：{ex}'}
-                r['t'] = time.time(); r['src'] = 'ig'
+                r['t'] = time.time(); r['src'] = 'ig' if ig else self._site(job['url'])
                 if r.get('ok') and not r.get('files') and r.get('file'): r['files'] = [r['file']]
+                if r.get('ok'): self._to_gen(r)
                 with st['lock']:
                     st['q'] = [x for x in st['q'] if x is not job]; st['done'] = (st['done'] + [r])[-50:]
-                try: self.E.log.w('IG 下載：' + r.get('message', ''))
+                try: self.E.log.w('下載：' + r.get('message', ''))
                 except Exception: pass
         finally:
             st['run'] = False
+
+    def _to_gen(self, r):
+        """V0.3.90 下載好的照片複製進生圖的照片（每支手機下次問狀態時自動加到照片格，累加不洗掉）."""
+        names, vids = [], 0
+        for f in r.get('files') or []:
+            p = self.file(f)
+            if not p: continue
+            if p.suffix.lower() == '.mp4': vids += 1; continue
+            try: names.append(self.E.gen_save_input(p.read_bytes(), '下載'))
+            except Exception: pass
+        r['gen_imgs'] = names; r['vids'] = vids
+        if names and self.E.cfg.get('dl_to_gen') is not False:
+            fd = self.st.setdefault('feed', []); n0 = fd[-1]['id'] if fd else int(time.time())
+            for i, nm in enumerate(names): fd.append({'id': n0 + i + 1, 'name': nm, 't': time.time()})
+            del fd[:-200]
+
+    def feed(self, since):
+        fd = self.st.get('feed') or []
+        return {'last': fd[-1]['id'] if fd else 0, 'items': [x['name'] for x in fd if x['id'] > since]}
 
     # ---- 資料夾清單／縮圖／檔案（手機頁用）
     def file(self, name):

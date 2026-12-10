@@ -131,7 +131,19 @@ def t_ig():
         try: r = urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{pt}{u}', data=body, headers=h), timeout=10); return r.status, r.read(), r.headers
         except urllib.error.HTTPError as e: return e.code, e.read(), e.headers
     try:
-        st, b, _ = call('/api/igadd', '你好 https://www.tiktok.com/@a/video/1', raw=True); assert not json.loads(b)['ok']
+        st, b, _ = call('/api/igadd', '你好，沒有網址', raw=True); assert not json.loads(b)['ok']
+        # V0.3.90 不是 IG 的交給 yt-dlp（這裡用假的 yt-dlp：寫一個檔、印出路徑）
+        G._ytdlp_get = lambda: pathlib.Path('/bin/true')
+        def fake_run(a, **k):
+            o = [x for x in a][a.index('-o') + 1].replace('%(uploader_id,uploader,channel_id,id)s', 'chan').replace('%(autonumber)s', '00001').replace('%(ext)s', 'mp4')
+            pathlib.Path(o).parent.mkdir(parents=True, exist_ok=True); pathlib.Path(o).write_bytes(b'0' * 100)
+            return types.SimpleNamespace(stdout=(o + '\n').encode(), stderr=b'')
+        import igdl as _ig; old_run = _ig.subprocess.run; _ig.subprocess.run = fake_run
+        try: r = G._ytdlp_one('https://www.tiktok.com/@a/video/1')
+        finally: _ig.subprocess.run = old_run
+        assert r['ok'] and r['files'][0].startswith('tiktok_chan_') and r['files'][0].endswith('.mp4'), r
+        assert G._site('https://youtu.be/x') == 'youtube' and G._site('https://www.xiaohongshu.com/x') == 'xhs'
+        assert G.split('看 https://youtu.be/abc，跟 https://www.instagram.com/p/XYZ_12345/。') == ['https://youtu.be/abc', 'https://www.instagram.com/p/XYZ_12345/']
         G._igdl_one = lambda u: {'ok': True, 'url': u, 'file': 'acc_20261101_120000.jpg', 'files': ['acc_20261101_120000.jpg'], 'message': '✔ IG @acc：1 張照片'}
         st, b, _ = call('/api/igadd', '看 https://www.instagram.com/reel/ABCdef123/?igsh=1 跟 https://www.instagram.com/p/XYZ_12345/', raw=True); j = json.loads(b); assert j['ok'] and j['n'] == 2, j
         for _ in range(50):
@@ -140,7 +152,7 @@ def t_ig():
             time.sleep(0.1)
         assert len(I['done']) == 2 and all(x['src'] == 'ig' and x['files'] for x in I['done']), I
         dd = G._igdl_dir(); dd.mkdir(parents=True, exist_ok=True); (dd / 'acc_20261101_120000.jpg').write_bytes(b'\xff\xd8\xff' + b'0' * 99); (dd / 'secret.txt').write_text('x')
-        L = json.loads(call('/api/iglist')[1]); assert [x['f'] for x in L['items']] == ['acc_20261101_120000.jpg'] and L['items'][0]['u'] == 'acc' and L['items'][0]['k'] == 'i', L
+        L = json.loads(call('/api/iglist')[1]); L['items'] = [x for x in L['items'] if x['k'] == 'i']; assert [x['f'] for x in L['items']] == ['acc_20261101_120000.jpg'] and L['items'][0]['u'] == 'acc' and L['items'][0]['k'] == 'i', L
         q = urllib.parse.quote('acc_20261101_120000.jpg')
         assert urllib.request.urlopen(f'http://127.0.0.1:{pt}/api/igfile?f={q}&k=tok123&dl=1', timeout=10).status == 200
         assert call('/api/igfile?f=secret.txt')[0] == 404 and call('/api/igfile?f=..%2Facc_20261101_120000.jpg')[0] == 404
