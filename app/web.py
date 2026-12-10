@@ -739,6 +739,13 @@ class WebServer:
 
     def api_iginfo(self, req): return jresp(self.E().igdl().info())
 
+    def api_handoff(self, req):
+        """V0.3.92 交辦給 TikLive 的事情處理到哪（設定頁看）."""
+        try:
+            import buddy
+            return jresp({'ok': True, 'items': buddy.handoff_status()})
+        except Exception as ex: return jresp({'ok': False, 'message': str(ex), 'items': []})
+
     def api_ytck(self, req):
         """V0.3.90 ⬇ 下載用的 cookies.txt（私人、要登入的網站用）：GET 看有沒有、POST {v} 存（空的＝刪掉）。只存在這台電腦，不回傳內容."""
         g = self.E().igdl(); p = g._cookies_txt()

@@ -46,6 +46,12 @@ def t_buddy():
         assert buddy.check(now + 60) == []                                              # 10 分鐘內不重複
         buddy._S['on'] = lambda: False; buddy._S['opened'].clear(); assert buddy.check(now) == []   # 設定關掉
         buddy._S['on'] = lambda: True
+        # V0.3.92 交辦單：放到 handoff\TikLive、index.json、對方寫 ack 後看得到狀態
+        r = buddy.handoff_sync(APP, '0.0.1'); assert any(x['to'] == 'TikLive' and x['id'] == '00_handoff' for x in r), r
+        idx = _j.loads((buddy.folder() / 'handoff' / 'TikLive' / 'index.json').read_text(encoding='utf-8')); assert all((buddy.folder() / 'handoff' / 'TikLive' / x['file']).is_file() for x in idx)
+        assert {x['state'] for x in buddy.handoff_status()} == {'none'}
+        sha = next(x['sha'] for x in idx if x['id'] == '01_wake'); (buddy.folder() / 'handoff' / 'TikLive' / '01_wake.ack').write_text(_j.dumps({'sha': sha, 'state': 'done', 'ver': '1.4.00'}), encoding='utf-8')
+        assert next(x for x in buddy.handoff_status() if x['id'] == '01_wake')['state'] == 'done'
     finally:
         if old is None: os.environ.pop('LOCALAPPDATA', None)
         else: os.environ['LOCALAPPDATA'] = old

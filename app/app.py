@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QMenu, QSystemTrayIcon, QFormLayout, QGroupBox,
                                QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QStyledItemDelegate, QStyle, QSlider, QInputDialog)
 
-APP_VERSION = '0.3.91'
+APP_VERSION = '0.3.92'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import core  # noqa: E402
@@ -2352,6 +2352,8 @@ class Main(QMainWindow):
                 if d: out.append(f'⬇ 正在下載模型 {d} 個')
             except Exception: pass
             return out
+        try: n_ = buddy.handoff_sync(HERE, APP_VERSION); n_ and ENG.log.w(f'📨 交辦單：{len(n_)} 份放到 AppHandshake\\handoff（' + '、'.join(f"{x['to']}:{x['id']}" for x in n_) + '）')
+        except Exception: pass
         try: buddy.start(log=ENG.log.w, on=lambda: ENG.cfg.get('buddy_on') is not False)   # V0.3.89 跟同一台電腦的 TikLive 互相守護（對方沒在跑就幫它打開）
         except Exception: pass
         cloudupd.bind(eng=ENG, ver=APP_VERSION, brand=BRAND, busy=busy, notify=lambda m: ui(lambda m=m: self._cloud_bar(m)),
@@ -2791,6 +2793,23 @@ def _pid_gone(pid):
     except Exception: return True
 
 
+def _peer_show(app, srv):
+    """又點了一次程式（已經開著）：把視窗叫到最前面（從右下角叫回來）."""
+    while srv.hasPendingConnections():
+        c = srv.nextPendingConnection()
+        try: c.waitForReadyRead(300); data = bytes(c.readAll())
+        except Exception: data = b''
+        c.disconnectFromServer()
+        if b'show' not in data: continue
+        w = getattr(app, '_ak_main', None)
+        if w is None: continue
+        try:
+            if hasattr(w, 'from_tray'): w.from_tray()
+            else: w.showNormal()
+            w.show(); w.raise_(); w.activateWindow()
+        except Exception: pass
+
+
 def main():
     global BUS, ENG
     t_boot = time.time()
@@ -2805,9 +2824,13 @@ def main():
             if not s.waitForConnected(300): break
             s.abort()
             if opid and time.time() <= t_end and _pid_gone(opid): time.sleep(0.5); continue
-            if time.time() > t_end: QMessageBox.information(None, BRAND['name'], f'{BRAND["name"]} 已經開著了（看右下角的圖示）。'); return 0
+            if time.time() > t_end:                                             # V0.3.92 已經開著：不跳提示，直接叫那個視窗出來
+                s2 = QLocalSocket(); s2.connectToServer(SINGLE)
+                if s2.waitForConnected(500): s2.write(b'show\n'); s2.flush(); s2.waitForBytesWritten(500); s2.disconnectFromServer()
+                return 0
             time.sleep(0.5)
         srv = QLocalServer(); QLocalServer.removeServer(SINGLE); srv.listen(SINGLE); app._ak_srv = srv
+        srv.newConnection.connect(lambda: _peer_show(app, srv))
     BUS = Bus(); ENG = core.Engine(ROOT, version=APP_VERSION); app._ak_eng = ENG
     _install_guards(app)
     try: arm_watchdog()

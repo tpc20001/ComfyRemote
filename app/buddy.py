@@ -117,3 +117,47 @@ def stop(user_quit=True):
     """正常關掉：keep=false（使用者自己關的，別人不要幫我打開）."""
     _S['stop'] = True
     write(keep=not user_quit)
+
+
+# ================= handoff/1 交辦單：app\HANDOFF_to_<程式>_<id>.md → %LOCALAPPDATA%\AppHandshake\handoff\<程式>\（V0.3.92）
+def handoff_sync(src_dir, ver):
+    """把這版帶的交辦單放到大家看得到的地方；對方讀了寫 <id>.ack。回傳 [{to,id,file,sha}]."""
+    import hashlib, re as _re
+    out = []; by = {}
+    for f in sorted(Path(src_dir).glob('HANDOFF_to_*.md')):
+        m = _re.match(r'HANDOFF_to_([A-Za-z0-9]+)_(.+)\.md$', f.name)
+        if not m: continue
+        to, hid = m.group(1), m.group(2); b = f.read_bytes(); sha = hashlib.sha256(b).hexdigest()[:16]
+        d = folder() / 'handoff' / to
+        try:
+            d.mkdir(parents=True, exist_ok=True); p = d / f.name
+            if not p.is_file() or p.read_bytes() != b: tmp = p.with_suffix('.mdtmp'); tmp.write_bytes(b); os.replace(tmp, p)
+        except Exception: continue
+        by.setdefault(to, []).append({'id': hid, 'file': f.name, 'from': APP, 'ver': ver, 'sha': sha, 't': int(f.stat().st_mtime)}); out.append({'to': to, 'id': hid, 'file': f.name, 'sha': sha})
+    for to, L in by.items():
+        p = folder() / 'handoff' / to / 'index.json'
+        try:
+            old = json.loads(p.read_text(encoding='utf-8')) if p.is_file() else []
+            keep = [x for x in old if x.get('from') != APP]                       # 別的程式給它的交辦留著
+            new = keep + L
+            if new != old: tmp = p.with_suffix('.jtmp'); tmp.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding='utf-8'); os.replace(tmp, p)
+        except Exception: pass
+    return out
+
+
+def handoff_status():
+    """每份交辦對方處理到哪：none（還沒收到）／logged（進 log 了）／done（做好了）."""
+    res = []
+    for to_dir in (folder() / 'handoff').glob('*') if (folder() / 'handoff').is_dir() else []:
+        try: L = json.loads((to_dir / 'index.json').read_text(encoding='utf-8'))
+        except Exception: continue
+        for x in L:
+            if x.get('from') != APP: continue
+            st = 'none'; info = {}
+            try:
+                info = json.loads((to_dir / f"{x['id']}.ack").read_text(encoding='utf-8'))
+                st = info.get('state') or 'logged'
+                if info.get('sha') and info.get('sha') != x.get('sha'): st = 'old'
+            except Exception: pass
+            res.append({'to': to_dir.name, 'id': x['id'], 'file': x['file'], 'state': st, 'ver': info.get('ver', ''), 't': info.get('t', 0)})
+    return res
