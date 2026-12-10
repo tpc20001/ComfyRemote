@@ -1895,7 +1895,7 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
   if(c==='comfy'){const [s,g]=await Promise.all([api('/api/settings'),api('/api/gen')]);const C=s.cfg||{},k=g.comfy||{};
     sb.innerHTML=`<h2 class="stt">🎨 ComfyUI</h2><section class="ssec"><div class="srow"><b>連線</b>${k.ok?`<span style="color:var(--green);font-weight:800">● 已連上</span> ${esc(k.url)}<small>ComfyUI ${esc(k.ver)} · ${esc(k.gpu)}${k.vram&&k.vram[1]?' · VRAM 剩 '+fmtB(k.vram[0])+'／'+fmtB(k.vram[1]):''}</small>`:`<span style="color:var(--red);font-weight:800">● 連不到</span><small>${esc(k.err||'')}</small>`}</div>
      <div class="srow"><b>ComfyUI 網址</b><div class="row"><input id="cu" class="gsel" value="${esc(C.comfy_url||'')}" placeholder="自動（Desktop 8000、免安裝版 8188）"><button class="pill acc" id="cus">儲存</button></div><small>空白＝自動找。ComfyUI 跟這個程式在同一台電腦，用 http://127.0.0.1:埠號。</small></div>
-     <div class="srow"><b>📥 IG 分享進來自動開始</b><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="sigauto" ${LS.get('igauto',true)?'checked':''}> 照片放好後倒數 3 秒，用上面的提示詞開始</label><small>IG 貼文按 ✈ 分享 → 選「__NAME__」。這支手機才有效；要先把 App 從主畫面移除再重新「加到主畫面」一次，分享選單才會出現</small></div>
+     <div class="srow"><b>📥 IG 分享進來自動開始</b><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="sigauto" ${LS.get('igauto',false)?'checked':''}> 照片加好後倒數 3 秒，用上面的提示詞開始（預設關：照片加進去就停，自己按開始）</label><small>IG 貼文按 ✈ 分享 → 選「__NAME__」。這支手機才有效；要先把 App 從主畫面移除再重新「加到主畫面」一次，分享選單才會出現</small></div>
      <div class="srow"><b>⏰ 喚醒 3060（透過 1060）</b><input id="sw6u" class="gsel" style="width:100%" placeholder="1060 的網址：https://xxx.tailxxxx.ts.net:8765" value="${esc(W60().u)}"><input id="sw6p" class="gsel" type="password" style="width:100%;margin-top:6px" placeholder="1060 的網頁密碼" value="${esc(W60().pw)}"><small>3060 睡著、這頁連不到時，會出現「⏰ 喚醒 3060」按鈕，請 1060 的 TikLive 叫醒它。只有按按鈕才會叫，不會自己叫。網址密碼只存在這支手機</small></div>
      <div class="srow" style="padding-bottom:0"><b style="color:var(--accent)">🚀 開關 ComfyUI</b></div>
      <div class="srow"><b>ComfyUI 程式位置</b><input id="scexe" class="gsel" style="width:100%" placeholder="空的＝自動找 Comfy Desktop；免安裝版填 run_nvidia_gpu.bat 的完整路徑" value="${esc(C.comfy_exe||'')}"><small>${C._cexe?'目前用：'+esc(C._cexe):'⚠ 還沒找到 ComfyUI 程式：填 Comfy Desktop.exe 或 run_nvidia_gpu.bat 的完整路徑'}</small></div>
@@ -2147,11 +2147,11 @@ async function igShare(text){igsStop();IGSH={};igsBan('📥 IG 分享：叫電�
     clearInterval(me.iv);
     if(!j.imgs||!j.imgs.length)return igsBan(j.vids?'這篇只有影片（存在「📸 IG」），沒有照片可以放進生圖':'✖ '+esc(j.message||'沒下載到照片'),'bad');
     if(CUR!=='gen'){CUR='gen';LS.set('tab','gen');tabs();show()}
-    GIMGS=j.imgs.slice();GFILES=[];LS.set('gimgs',GIMGS);gPrev();scrollTo(0,0);
+    const n0=GIMGS.length;for(const x of j.imgs)if(!GIMGS.includes(x))GIMGS.push(x);const add=GIMGS.length-n0;LS.set('gimgs',GIMGS);gPrev();scrollTo(0,0);   // V0.3.88 加在後面，不洗掉原本的
     const p=(($('#gp')||{}).value||'').trim();
-    if(!LS.get('igauto',true)||!p)return igsBan(`✔ ${GIMGS.length} 張照片放好了${p?'':'：打好提示詞，按「開始」'}${j.vids?`（另有 ${j.vids} 部影片在「📸 IG」）`:''}`,'ok');
+    if(!LS.get('igauto',false)||!p)return igsBan(`✔ 加了 ${add} 張（現在共 ${GIMGS.length} 張）${p?'：確認好按「開始」':'：打好提示詞，按「開始」'}${j.vids?`（另有 ${j.vids} 部影片在「📸 IG」）`:''}`,'ok');
     let c=3;const tick=()=>{if(IGSH!==me)return;if(c<=0){clearInterval(me.cd);igsStop();toast('▶ 開始');GNOASK=true;return gGo().finally(()=>{GNOASK=false})}
-      igsBan(`✔ ${GIMGS.length} 張照片放好了 · <b>${c}</b> 秒後開始：「${esc(p.length>24?p.slice(0,24)+'…':p)}」 <button class="pill acc" id="igsnow">現在開始</button>`,'ok');$('#igsnow').onclick=()=>{c=0;tick()};c--};
+      igsBan(`✔ 加了 ${add} 張（共 ${GIMGS.length} 張） · <b>${c}</b> 秒後開始：「${esc(p.length>24?p.slice(0,24)+'…':p)}」 <button class="pill acc" id="igsnow">現在開始</button>`,'ok');$('#igsnow').onclick=()=>{c=0;tick()};c--};
     tick();me.cd=setInterval(tick,1000)},2000)}
 // ================= V0.3.86 ⏰ 喚醒 3060：3060 睡著時這頁是從手機的快取打開的，按按鈕請 1060（TikLive 主程式）送網路喚醒封包
 // 規則：只有按按鈕才喚醒（不自動、不定時）；1060 的網址密碼只存在這支手機；查 1060 最快 5 秒一次、只在按了喚醒後的 3 分鐘內

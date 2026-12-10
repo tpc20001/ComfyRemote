@@ -30,6 +30,18 @@ def ffmpeg_info(ff, path, timeout=60):
     return w, h, codec, dur
 
 
+
+def _unesc(t):
+    """網頁裡的 &amp; 之類換回來。V0.3.88：打包好的 EXE 裡沒有 html 模組（IG 分享出現「No module named html」），能用就用，不能用自己換."""
+    try:
+        import html
+        return html.unescape(t)
+    except ImportError:
+        import re as _re
+        t = _re.sub(r'&#x([0-9a-fA-F]+);', lambda m: chr(int(m.group(1), 16)), t)
+        t = _re.sub(r'&#(\d+);', lambda m: chr(int(m.group(1))), t)
+        return t.replace('&quot;', '"').replace('&#39;', "'").replace('&lt;', '<').replace('&gt;', '>').replace('&amp;', '&')
+
 class IGDL:
     IGDL_DIR = 'IGDownloader'
     _IGDL_RE = re.compile(r'https?://(?:www\.|m\.)?instagram\.com/(?:[A-Za-z0-9._]+/)?(p|reels?|tv)/([A-Za-z0-9_-]{5,})[^\s]*')
@@ -126,7 +138,7 @@ class IGDL:
         return {'ok': True, 'set': bool(v), 't': t_}
 
     def _igdl_one(self, url):
-        import urllib.request, urllib.parse, http.cookiejar, html as _html
+        import urllib.request, urllib.parse, http.cookiejar
         m = self._IGDL_RE.search(url or '')
         if not m: return {'ok': False, 'url': url, 'message': '✖ 看不懂這個 IG 網址'}
         code = m.group(2); base = self._IG_BASE
@@ -201,7 +213,7 @@ class IGDL:
                         except Exception: media = None
                     if not media:
                         vids = [json.loads('"' + v + '"') for v in re.findall(r'"video_url"\s*:\s*"((?:\\.|[^"\\])*)"', pg)]
-                        imgs = [_html.unescape(u) for u in re.findall(r'class="EmbeddedMediaImage"[^>]*src="([^"]+)"', pg)]
+                        imgs = [_unesc(u) for u in re.findall(r'class="EmbeddedMediaImage"[^>]*src="([^"]+)"', pg)]
                         us = re.search(r'class="UsernameText"[^>]*>([^<]+)<', pg)
                         if vids or imgs: media = {'_flat': [(True, v) for v in vids] + [(False, i) for i in imgs], 'owner': {'username': (us.group(1).strip() if us else '')}}
                     if not media and not why: why = '嵌入頁也找不到照片／影片'

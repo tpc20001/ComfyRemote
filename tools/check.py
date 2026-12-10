@@ -16,6 +16,19 @@ def step(name, fn):
 
 def t_compile():
     for f in APP.glob('*.py'): py_compile.compile(str(f), doraise=True)
+    # V0.3.88 打包好的 EXE 只有 build/_deps.py 列的模組（加上它們自己會帶進來的）：app 用到沒列的 → 熱更新後才報錯（例如 IG 的 No module named html）
+    import ast as _ast
+    dep = set()
+    for n in _ast.walk(_ast.parse((APP.parent / 'build' / '_deps.py').read_text(encoding='utf-8'))):
+        if isinstance(n, _ast.Import): dep |= {a.name for a in n.names}
+    local = {f.stem for f in APP.glob('*.py')}; ok = {'builtins', 'faulthandler', 'PySide6', 'runpy', '_deps'}
+    for f in APP.glob('*.py'):
+        for n in _ast.walk(_ast.parse(f.read_text(encoding='utf-8'))):
+            for x in ([a.name for a in n.names] if isinstance(n, _ast.Import) else [n.module] if isinstance(n, _ast.ImportFrom) and n.module and not n.level else []):
+                if x.split('.')[0] in local | ok: continue
+                if x in dep or x.split('.')[0] in dep: continue
+                # 包在 try 裡的（有備案）可以
+                assert any(isinstance(t, _ast.Try) and any(n is y for y in _ast.walk(t)) for t in _ast.walk(_ast.parse(f.read_text(encoding='utf-8')))) or False, f'{f.name} 用到 {x}，但 build/_deps.py 沒列（EXE 裡可能沒有）'
 
 
 def t_engine():
