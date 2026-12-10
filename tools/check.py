@@ -178,6 +178,22 @@ def t_ig():
         import posedet; r = posedet.parse([{'canvas_width': 512, 'canvas_height': 1024, 'people': [{'pose_keypoints_2d': [10, 20, 1] * 5 + [0, 0, 0] * 13}, {'pose_keypoints_2d': [0, 0, 1, 500, 1000, 1, 5, 5, 1, 9, 9, 1]}]}])
         assert r['ok'] and len(r['kps']) == 18 and r['kps'][1] == [500, 1000, 1] and r['w'] == 512, r
         assert not posedet.parse({'people': []})['ok']
+        class _FC:   # V0.4.08 存骨架節點只寫檔、不回傳 → 要從 /view 讀到
+            def __init__(s, u): s.pr = None
+            def object_info(s, c): return {'input': {'required': {'image': ['IMAGE'], 'detect_body': [['enable', 'disable']], 'resolution': ['INT', {'default': 512}]}}}
+            def upload(s, n, b): return n
+            def queue_prompt(s, pr, cid): s.pr = pr; return 'pid'
+            def history(s, pid): return {'status': {'status_str': 'success', 'completed': True}, 'outputs': {'3': {}}}
+            def view(s, f, sub, t):
+                tag = s.pr['3']['inputs']['filename_prefix'].split('/')[1]
+                assert f == tag + '_00001.json' and sub == 'ComfyRemote_pose' and s.pr['2']['inputs']['resolution'] == 512
+                return json.dumps([{'canvas_width': 100, 'canvas_height': 200, 'people': [{'pose_keypoints_2d': [5, 6, 1] * 18}]}]).encode()
+        _oc, _os = posedet.comfy.Comfy, E.comfy_status; posedet.comfy.Comfy = _FC; E.comfy_status = lambda *a, **k: {'url': 'http://x'}
+        (E.data / 'inputs').mkdir(exist_ok=True); (E.data / 'inputs' / 'pz.jpg').write_bytes(b'x')
+        _sl = posedet.time.sleep; posedet.time.sleep = lambda *a: None
+        try: r = posedet.detect(E, 'pz.jpg')
+        finally: posedet.comfy.Comfy, E.comfy_status, posedet.time.sleep = _oc, _os, _sl
+        assert r['ok'] and r['w'] == 100 and r['kps'][0] == [5, 6, 1], r
         P = [[0, -i * 5, 0] for i in range(18)]; j = json.loads(call('/api/poses', {'op': 'save', 'P': P, 'name': '坐', 'cat': '坐', 'th': 'javascript:x'})[1]); assert j['ok'] and j['items'][0]['th'] == '' and j['items'][0]['cat'] == '坐', j   # V0.4.06 骨架庫
         assert not json.loads(call('/api/poses', {'op': 'save', 'P': [[1, 2]]})[1])['ok']
         pid = j['items'][0]['id']; json.loads(call('/api/poses', {'op': 'edit', 'id': pid, 'cat': '站'})[1]); assert json.loads(call('/api/poses')[1])['items'][0]['cat'] == '站'

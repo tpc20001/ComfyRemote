@@ -40,12 +40,13 @@ def detect(E, img_name, timeout=180):
     try: sinfo = C.object_info(SAVE)
     except Exception: sinfo = None
     if not sinfo: return {'ok': False, 'need': 'cnaux', 'message': 'ControlNet 前處理的版本太舊（少了存骨架的節點），到「設定 → 🧩 裝節點」重裝一次'}
+    tag = 'p' + uuid.uuid4().hex[:12]   # V0.4.08 每次一個獨一無二的檔名：存骨架的節點只寫檔、不回傳，要自己去讀檔
     up = C.upload(f'crpose_{uuid.uuid4().hex[:8]}{p.suffix}', p.read_bytes())
     name = up.get('name') if isinstance(up, dict) else up
     dinp = _inputs(info, {'image': ['1', 0], 'detect_body': 'enable', 'detect_hand': 'disable', 'detect_face': 'disable'})
     pr = {'1': {'class_type': 'LoadImage', 'inputs': {'image': name}},
           '2': {'class_type': det, 'inputs': dinp},
-          '3': {'class_type': SAVE, 'inputs': _inputs(sinfo, {'pose_kps': ['2', 1], 'filename_prefix': 'ComfyRemote_pose'})}}
+          '3': {'class_type': SAVE, 'inputs': _inputs(sinfo, {'pose_kps': ['2', 1], 'filename_prefix': f'ComfyRemote_pose/{tag}'})}}
     pid = C.queue_prompt(pr, 'cr-pose-' + uuid.uuid4().hex[:6])
     t0 = time.time()
     while time.time() - t0 < timeout:
@@ -59,12 +60,12 @@ def detect(E, img_name, timeout=180):
             for m in s.get('messages') or []:
                 if isinstance(m, list) and len(m) > 1 and m[0] == 'execution_error': msg = str((m[1] or {}).get('exception_message') or '')[:300]
             return {'ok': False, 'message': '抓骨架失敗：' + (msg or 'ComfyUI 回報錯誤')}
-        o = (h.get('outputs') or {}).get('3') or {}
-        js = o.get('openpose_json') or o.get('text') or []
-        if not js:
-            if s.get('completed'): return {'ok': False, 'message': '抓骨架跑完了，但沒拿到結果（節點版本不同？）'}
-            continue
-        return parse(js[0] if isinstance(js, list) else js)
+        js = _from_outputs(h.get('outputs') or {})
+        if js is not None: return parse(js)
+        if not s.get('completed') and s.get('status_str') != 'success': continue
+        js = _from_file(E, C, tag)
+        if js is not None: return parse(js)
+        return {'ok': False, 'message': '抓骨架跑完了，但讀不到存下來的骨架檔（ComfyUI 的 output 資料夾找不到 ComfyRemote_pose）'}
     return {'ok': False, 'message': '抓骨架太久（ComfyUI 在忙別的？）'}
 
 
@@ -85,3 +86,40 @@ def parse(j):
     while len(best) < 18: best.append([0, 0, 0])
     if best and max(q[0] for q in best) <= 1.5 and W: best = [[q[0] * W, q[1] * H, q[2]] for q in best]   # 有的版本是 0～1
     return {'ok': True, 'w': W, 'h': H, 'kps': [[round(float(q[0]), 1), round(float(q[1]), 1), float(q[2])] for q in best[:18]]}
+
+
+def _from_outputs(outs):
+    """有的版本把骨架放在回傳裡：每個欄位都找一遍."""
+    for o in outs.values():
+        if not isinstance(o, dict): continue
+        for k, v in o.items():
+            if k in ('images', 'gifs', 'animated'): continue
+            for x in (v if isinstance(v, list) else [v]):
+                if isinstance(x, str):
+                    if 'pose_keypoints_2d' in x:
+                        try: return json.loads(x)
+                        except ValueError: pass
+                elif isinstance(x, (dict, list)) and 'pose_keypoints_2d' in json.dumps(x)[:200000]: return x
+    return None
+
+
+def _from_file(E, C, tag):
+    """SavePoseKpsAsJsonFile 只把 JSON 寫進 ComfyUI 的 output/ComfyRemote_pose/：先用 /view 拿，拿不到就直接讀資料夾（同一台電腦）."""
+    for n in (1, 0, 2):
+        try:
+            b = C.view(f'{tag}_{n:05}.json', 'ComfyRemote_pose', 'output')
+            if b: return json.loads(b.decode('utf-8', 'ignore'))
+        except Exception: pass
+    try:
+        import nodes as _nodes
+        from pathlib import Path
+        cn, _py = _nodes.comfy_paths(E)
+        st = E.comfy_status(cached=True) or {}
+        argv = (((st.get('stats') or {}).get('system') or {}).get('argv')) or []
+        outs = [argv[i + 1] for i, a in enumerate(argv) if a == '--output-directory' and i + 1 < len(argv)]
+        if cn: outs.append(str(Path(cn).parent / 'output'))
+        for od in outs:
+            for f in sorted((Path(od) / 'ComfyRemote_pose').glob(f'{tag}_*.json')):
+                return json.loads(f.read_text(encoding='utf-8', errors='ignore'))
+    except Exception: pass
+    return None
