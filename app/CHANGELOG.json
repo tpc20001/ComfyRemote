@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.3.87",
+  "date": "2026-12-10",
+  "items": [
+   "連不到時分兩步檢查：① 3060 有沒有開（按「🔍 檢查」問 1060）② ComfyRemote 有沒有回應；3060 開著但 ComfyRemote 沒回應 → 「🔁 重開 3060（透過 1060）」（要 TikLive 加重開功能）。電腦和 ComfyRemote 都在、只是 ComfyUI 沒開時，沒排隊也會顯示「⚠ ComfyUI 沒開」＋🚀 打開"
+  ]
+ },
+ {
   "version": "0.3.86",
   "date": "2026-12-10",
   "items": [

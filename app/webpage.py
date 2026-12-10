@@ -1002,7 +1002,10 @@ function gCard(j,hist){const [nm,col]=GST[j.state]||[j.state,'var(--sub)'];let s
   ${busy||hist==='trash'?'':`<button class="pill" data-g="fill" data-id="${j.id}">✎ 用這組設定</button>`}${!busy&&j.state==='done'&&!j.cmp&&gOther(j.wf)?`<button class="pill acc" data-g="other" data-id="${j.id}">${gOther(j.wf)[1]} 換 ${/GROK|INT8/.test(gOther(j.wf)[0])?'GROK':'Qwen'}</button>`:''}${!busy&&!hist?`<button class="pill" data-g="hide" data-id="${j.id}">收起</button>`:''}${hist&&hist!=='trash'&&!busy&&j.img&&!ISV(j.img)&&!j.cmp?`<button class="pill" data-g="tocmp" data-id="${j.id}">🧪 拿去比較</button>`:''}${hist&&!busy?hBtns(hist):''}</div></div>`}
 /* V0.3.45 連不到 ComfyUI／卡住：最上面一條提醒（等了多久、可能原因、再試一次、暫停） */
 function gWaitBan(j){const e=$('#gwaitb');if(!e)return;const st=(j.jobs||[]).filter(x=>x.state==='run'&&x.stall);
-  if(!j.wait&&!st.length){e.innerHTML='';return}const m=j.wait&&j.wait_t?Math.max(1,Math.round((j.now-j.wait_t)/60)):0;
+  const dn=!j.wait&&!st.length&&j.cdown;   // V0.3.87 沒排隊也看得到「ComfyUI 沒開」＋🚀 打開
+  if(dn){e.innerHTML=`<div class="gfin" style="border-color:var(--orange);margin-bottom:10px"><div class="h"><b>⚠ ComfyUI 沒開（電腦開著，ComfyRemote 也在，只是連不到 ComfyUI）</b></div><div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">${j.cexe?'<button class="pill acc" id="gwL">🚀 打開 ComfyUI</button>':'<span class="mu">找不到 ComfyUI 程式：到「設定 → 🚀 開關 ComfyUI」填位置</span>'}<button class="pill" id="gwR">🔄 再連一次</button></div></div>`}
+  else if(!j.wait&&!st.length){e.innerHTML='';return}const m=j.wait&&j.wait_t?Math.max(1,Math.round((j.now-j.wait_t)/60)):0;
+  if(!dn)
   e.innerHTML=`<div class="gfin" style="border-color:var(--orange);margin-bottom:10px"><div class="h"><b>⚠ ${j.wait?`連不到 ComfyUI${m?' 已 '+m+' 分鐘':''}：排隊 ${(j.qsum||{}).n||0} 張在等`:`ComfyUI 卡住沒進度（#${st.map(x=>x.id).join('、#')}）`}</b></div>
   <div class="mu" style="font-size:13px;margin-top:4px">${j.wait?'可能是：①電腦上的 ComfyUI 沒開／正在更新或重開 ②開著但記憶體不夠，在用硬碟當記憶體，慢到回不了話（工作管理員看「記憶體」和「專用 GPU 記憶體」）。連上後會自動接著做；等的時候不會跟 SortCut／GoPro 要效能。':'多半是顯示卡記憶體或 RAM 不夠：已請 SortCut／GoPro 先放掉顯示卡；可以按卡片上的「🔄 中斷重來」，20 分鐘會自動重來一次。'}</div>
   <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">${j.wait?'<button class="pill" id="gwR">🔄 再連一次</button>':''}${j.wait&&j.cexe?'<button class="pill acc" id="gwL">🚀 打開 ComfyUI</button>':''}${j.cexe?'<button class="pill acc" id="gwX">🔄 重開 ComfyUI</button>':''}${j.wait&&j.cexe?`<label class="mu" style="font-size:12.5px;display:flex;gap:4px;align-items:center"><input type="checkbox" id="gwA" ${j.cauto?'checked':''}> 連不到就自動打開／重開</label>`:''}${j.wait&&!j.cexe?`<div style="flex-basis:100%;display:flex;gap:6px"><input id="gwE" class="gsel" style="flex:1;min-width:0" placeholder="找不到 ComfyUI 程式：貼上 Comfy Desktop.exe 或 .bat 的完整路徑"><button class="pill acc" id="gwES">儲存</button></div>`:''}<button class="pill" id="gwP">⏸ 先暫停生圖</button></div></div>`;
@@ -1010,7 +1013,7 @@ function gWaitBan(j){const e=$('#gwaitb');if(!e)return;const st=(j.jobs||[]).fil
   if($('#gwX'))$('#gwX').onclick=()=>gCRestart();
   if($('#gwES'))$('#gwES').onclick=async()=>{const v=$('#gwE').value.trim().replace(/^"|"$/g,'');if(!v)return;await setVal('comfy_exe',v);const r=await api('/api/gen_act',{a:'launch',id:0});toast(r.message||'',5000);gJobs()};   // V0.3.73
   if($('#gwR'))$('#gwR').onclick=async()=>{const r=await api('/api/gen_act',{a:'recheck',id:0});toast(r.message||'',4000);gJobs()};
-  $('#gwP').onclick=async()=>{const r=await api('/api/bgctl',{a:'pause',k:'gen'}).catch(()=>null);toast(r&&r.ok!==false?'⏸ 生圖暫停了（上面「背景」可以繼續）':'到上面「背景」按暫停',4000);gJobs()}}
+  if($('#gwP'))$('#gwP').onclick=async()=>{const r=await api('/api/bgctl',{a:'pause',k:'gen'}).catch(()=>null);toast(r&&r.ok!==false?'⏸ 生圖暫停了（上面「背景」可以繼續）':'到上面「背景」按暫停',4000);gJobs()}}
 async function gCRestart(){if(!confirm('重開電腦上的 ComfyUI？\n（先關掉、再打開，大約 1～2 分鐘；正在做的會放回排隊，好了自動接著做。只重開，不更新）'))return;const r=await api('/api/gen_act',{a:'crestart',id:0});toast(r.message||'',6000);gJobs()}   // V0.3.72
 async function gJobs(){const j=await api('/api/gen');if(j.ok)fbSet(j);if(!j.ok||!$('#gj'))return;{const b=$('#gcrs');if(b){b.style.display=j.cexe&&((j.jobs||[]).some(x=>x.state==='run'||x.state==='wait')||j.wait)?'':'none';b.disabled=!!j.crs;b.textContent=j.crs?'🔄 重開中…':'🔄 重開 ComfyUI';b.onclick=gCRestart}}GJ=j.jobs||[];GQS=j.qsum||{n:0,b:{}};GBSEEN=new Set();gWaitBan(j);GOFF=(j.now||Date.now()/1000)-Date.now()/1000;const c=j.comfy||{};
   const gpu=String(c.gpu||'').replace(/^cuda:\d+\s*/,'').replace(/\s*:\s*cuda\w*$/i,'').replace(/^NVIDIA\s+/,'').replace(/^GeForce\s+/,'');
@@ -2159,6 +2162,7 @@ async function w60(path,body){const c=W60(),u=c.u.replace(/\/+$/,'');const ac=ne
     if(r.status===401&&path!=='/login'){const L=await fetch(u+'/login',{method:'POST',credentials:'include',signal:ac.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({pw:c.pw})});
       if(!L.ok){const j=await L.json().catch(()=>({}));return {ok:false,message:L.status===429?'1060 密碼錯太多次，5 分鐘後再試':(j.message||'1060 的網頁密碼不對')}}
       r=await fetch(u+path,o)}
+    if(r.status===404)return {ok:false,nf:true,message:'1060 沒有這個功能（TikLive 版本太舊？）'};
     return await r.json().catch(()=>({ok:false,message:'1060 回的不是預期的資料（網址對嗎？）'}))}
   catch(e){return {ok:false,net:true,message:/^http:/i.test(u)&&location.protocol==='https:'?'1060 的網址要用 https（Tailscale 的 ts.net 網址），http 會被手機瀏覽器擋掉':'1060 也連不到（Tailscale 沒開？1060 的 TikLive 沒開？或 TikLive 還沒開放這個網頁呼叫它）'}}
   finally{clearTimeout(t)}}
@@ -2166,7 +2170,7 @@ let WAKE=null;
 function offline(){const c=W60(),last=LS.get('w60t',0),ago=last?Math.round((Date.now()-last)/60000):null;
   $('#tabs').innerHTML='';$('#v').innerHTML=`<div class="card" style="max-width:520px;margin:30px auto;text-align:center">
     <div style="font-size:40px">😴</div><h3 style="margin:6px 0">連不到 3060</h3><div class="mu">3060 沒開機或睡著了（或 Tailscale 沒開）</div>
-    ${c.u?`<button class="btn" id="wk" style="margin-top:14px">⏰ 喚醒 3060（透過 1060）</button><div id="wkm" class="mu" style="margin-top:8px">${ago!=null?`上次喚醒：${ago<1?'剛剛':ago+' 分鐘前'}`:''}</div>`:''}
+    ${c.u?`<div id="wks" class="mu" style="margin-top:12px;text-align:left;line-height:1.7">① 3060 有沒有開：？<br>② ComfyRemote：連不到</div><button class="pill" id="wkc" style="margin-top:8px">🔍 檢查 3060 有沒有開</button><button class="btn" id="wk" style="margin-top:14px">⏰ 喚醒 3060（透過 1060）</button><button class="pill" id="wkb" style="margin-top:8px;display:none">🔁 重開 3060（透過 1060）</button><div id="wkm" class="mu" style="margin-top:8px">${ago!=null?`上次喚醒：${ago<1?'剛剛':ago+' 分鐘前'}`:''}</div>`:''}
     <details ${c.u?'':'open'} style="margin-top:14px;text-align:left"><summary class="mu">⚙ 1060 設定${c.u?'':'（要先填才能喚醒）'}</summary>
       <div class="mu" style="margin:8px 0 4px">1060 的網址（TikLive 視窗上的手機網址，用 https 的 ts.net 網址）</div><input id="w6u" class="gsel" style="width:100%" placeholder="https://xxx.tailxxxx.ts.net:8765" value="${esc(c.u)}">
       <div class="mu" style="margin:8px 0 4px">1060 的網頁密碼（TikLive「🔑 設定網頁密碼」那組，只存在這支手機）</div><input id="w6p" class="gsel" type="password" style="width:100%" value="${esc(c.pw)}">
@@ -2174,14 +2178,19 @@ function offline(){const c=W60(),last=LS.get('w60t',0),ago=last?Math.round((Date
     <button class="pill" id="wkr" style="margin-top:14px">🔄 再連一次</button></div>`;
   $('#w6s').onclick=()=>{LS.set('w1060',{u:$('#w6u').value.trim(),pw:$('#w6p').value});toast('存好了');offline()};
   $('#wkr').onclick=()=>{$('#v').innerHTML='<div class="empty">連線中…</div>';boot()};
-  if($('#wk'))$('#wk').onclick=wakeGo;if(WAKE)wakeShow()}
-function wakeShow(){const b=$('#wk'),m=$('#wkm');if(!b||!WAKE)return;const s=Math.round((Date.now()-WAKE.t0)/1000);b.disabled=true;b.textContent=`喚醒中… ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;if(m)m.textContent=WAKE.msg||''}
-async function wakeGo(){if(WAKE)return;const r=await w60('/api/pc/helper/wake',{pw:W60().pw});const m=$('#wkm');
-  if(!r.ok){if(m)m.textContent='✖ '+(r.message||'叫不起來');return}
-  LS.set('w60t',Date.now());WAKE={t0:Date.now(),msg:r.message||'喚醒封包送出去了',awake:false};wakeShow();
+  if($('#wk'))$('#wk').onclick=()=>wakeGo('wake');if($('#wkc'))$('#wkc').onclick=w60Check;if($('#wkb'))$('#wkb').onclick=()=>{if(confirm('3060 開著但 ComfyRemote 沒回應：請 1060 叫 3060 重新開機？（ComfyRemote 設成開機自動執行，重開後會自己起來）'))wakeGo('reboot')};if(WAKE)wakeShow()}
+async function w60Check(){const e=$('#wks'),b=$('#wkc');if(b)b.disabled=true;e.innerHTML='① 3060 有沒有開：問 1060 中…<br>② ComfyRemote：連不到';const j=await w60('/api/pc/helper/live');if(b)b.disabled=false;
+  if(!j.ok)return e.innerHTML='① 3060 有沒有開：✖ '+esc(j.message||'問不到')+'<br>② ComfyRemote：連不到';
+  if(j.set===false)return e.innerHTML='① 1060 還沒設定幫手電腦：TikLive → 工具 → 🤝 幫手電腦';
+  if(j.awake){e.innerHTML='① 3060：✔ 開著'+(j.info&&j.info.gpu_use?`（顯示卡 ${j.info.gpu_use[0]}%）`:'')+'<br>② ComfyRemote：✖ 沒回應（可能沒開或當掉）→ 到 3060 打開 ComfyRemote，或按下面「重開 3060」';$('#wkb').style.display='';$('#wk').style.display='none'}
+  else{e.innerHTML='① 3060：😴 睡著或沒開機<br>② ComfyRemote：跟著 3060 一起睡 → 按「⏰ 喚醒 3060」';$('#wkb').style.display='none';$('#wk').style.display=''}}
+function wakeShow(){const b=WAKE&&WAKE.rb?$('#wkb'):$('#wk'),m=$('#wkm');if(!b||!WAKE)return;const s=Math.round((Date.now()-WAKE.t0)/1000);b.disabled=true;b.textContent=`${WAKE.rb?'重開中':'喚醒中'}… ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;if(m)m.textContent=WAKE.msg||''}
+async function wakeGo(k){if(WAKE)return;k=k||'wake';const r=await w60('/api/pc/helper/'+k,{pw:W60().pw});const m=$('#wkm');
+  if(!r.ok){if(m)m.textContent='✖ '+(r.nf&&k==='reboot'?'1060 的 TikLive 還沒有「重開幫手電腦」的功能（要請 TikLive 加）':(r.message||'叫不起來'));return}
+  LS.set('w60t',Date.now());WAKE={t0:Date.now(),msg:r.message||(k==='reboot'?'叫 3060 重開機了':'喚醒封包送出去了'),awake:k==='reboot'?false:false,rb:k==='reboot'};wakeShow();
   const tk=setInterval(wakeShow,1000);
   WAKE.iv=setInterval(async()=>{const w=WAKE;if(!w)return;
-    if(Date.now()-w.t0>180000){clearInterval(w.iv);clearInterval(tk);WAKE=null;offline();const m=$('#wkm');if(m)m.textContent='叫不醒：3060 可能關機了（不是睡眠）、沒插網路線，或 BIOS 的網路喚醒沒開';return}
+    if(Date.now()-w.t0>(w.rb?300000:180000)){clearInterval(w.iv);clearInterval(tk);WAKE=null;offline();const m=$('#wkm');if(m)m.textContent='叫不醒：3060 可能關機了（不是睡眠）、沒插網路線，或 BIOS 的網路喚醒沒開';return}
     if(!w.awake){const j=await w60('/api/pc/helper/live');if(j&&j.set===false){w.msg='1060 還沒設定幫手電腦：TikLive → 工具 → 🤝 幫手電腦'}else if(j&&j.awake){w.awake=true;w.msg='3060 醒了，等 ComfyRemote 起來…'}else w.msg=(j&&j.net)?j.message:'還在睡…（開機大約 30 秒～2 分鐘）';return}
     try{const h=await (await fetch('/api/hello',{headers:{'x-app-token':TOK}})).json();if(h&&h.ver){clearInterval(w.iv);clearInterval(tk);WAKE=null;toast('✔ 3060 醒了');boot()}}catch(e){}},5000)}
 async function boot(){let h={};try{const ac=new AbortController();setTimeout(()=>ac.abort(),9000);h=await (await fetch('/api/hello',{headers:{'x-app-token':TOK},signal:ac.signal})).json()}catch(e){return offline()}
