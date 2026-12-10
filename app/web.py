@@ -8,7 +8,7 @@
 伺服器是自己寫的小型 HTTP（只用 socket／threading，啟動器 EXE 裡一定有），每個連線一條背景執行緒；
 碰到畫面的動作一律交給畫面執行緒（ui）。新功能的 API：寫一個 api_<名字>(self, req) 方法就好（登入檢查已經做好）。
 """
-import os, re, json, time, socket, threading, hashlib, struct, zlib, subprocess, shutil, traceback, urllib.parse
+import os, re, json, time, socket, threading, hashlib, struct, zlib, subprocess, shutil, traceback, urllib.parse, uuid
 from pathlib import Path
 
 MAX_BODY = 640 * 1024 * 1024                 # 影片（手機錄的 mp4）可能幾百 MB
@@ -739,6 +739,31 @@ class WebServer:
         return jresp(self.E().igdl().add(req.body.decode('utf-8', 'ignore')))
 
     def api_iginfo(self, req): return jresp(self.E().igdl().info())
+
+    def api_poses(self, req):   # V0.4.06 🦴 骨架庫：存在電腦 Data\poses.json，每支手機都看得到
+        E = self.E(); f = E.data / 'poses.json'
+        try: L = json.loads(f.read_text(encoding='utf-8'))
+        except Exception: L = []
+        if req.method != 'POST': return jresp({'ok': True, 'items': L})
+        d = req.json() or {}; op = d.get('op')
+        if op == 'save':
+            P = d.get('P')
+            if not (isinstance(P, list) and len(P) == 18 and all(isinstance(q, list) and len(q) == 3 for q in P)): return jresp({'ok': False, 'message': '骨架資料不對'})
+            th = str(d.get('th') or '')
+            if not th.startswith('data:image/') or len(th) > 200_000: th = ''
+            it = {'id': uuid.uuid4().hex[:10], 'name': str(d.get('name') or '姿勢')[:40], 'cat': str(d.get('cat') or '其他')[:20], 'P': [[round(float(v), 1) for v in q] for q in P],
+                  'cw': int(d.get('cw') or 720), 'ch': int(d.get('ch') or 900), 'th': th, 't': time.time()}
+            L.insert(0, it); msg = f'💾 存進骨架庫「{it["cat"]}」'
+        elif op == 'del': L = [x for x in L if x.get('id') != d.get('id')]; msg = '刪掉了'
+        elif op == 'edit':
+            for x in L:
+                if x.get('id') == d.get('id'):
+                    if d.get('name'): x['name'] = str(d['name'])[:40]
+                    if d.get('cat'): x['cat'] = str(d['cat'])[:20]
+            msg = '改好了'
+        else: return jresp({'ok': False, 'message': '不知道要做什麼'})
+        tmp = f.with_suffix('.tmp'); tmp.write_text(json.dumps(L, ensure_ascii=False), encoding='utf-8'); os.replace(tmp, f)
+        return jresp({'ok': True, 'message': msg, 'items': L})
 
     def api_posedet(self, req):   # V0.4.05 🔍 偵測原圖姿勢（ComfyUI 的 DWPose）
         import posedet

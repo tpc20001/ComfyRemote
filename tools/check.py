@@ -178,6 +178,10 @@ def t_ig():
         import posedet; r = posedet.parse([{'canvas_width': 512, 'canvas_height': 1024, 'people': [{'pose_keypoints_2d': [10, 20, 1] * 5 + [0, 0, 0] * 13}, {'pose_keypoints_2d': [0, 0, 1, 500, 1000, 1, 5, 5, 1, 9, 9, 1]}]}])
         assert r['ok'] and len(r['kps']) == 18 and r['kps'][1] == [500, 1000, 1] and r['w'] == 512, r
         assert not posedet.parse({'people': []})['ok']
+        P = [[0, -i * 5, 0] for i in range(18)]; j = json.loads(call('/api/poses', {'op': 'save', 'P': P, 'name': '坐', 'cat': '坐', 'th': 'javascript:x'})[1]); assert j['ok'] and j['items'][0]['th'] == '' and j['items'][0]['cat'] == '坐', j   # V0.4.06 骨架庫
+        assert not json.loads(call('/api/poses', {'op': 'save', 'P': [[1, 2]]})[1])['ok']
+        pid = j['items'][0]['id']; json.loads(call('/api/poses', {'op': 'edit', 'id': pid, 'cat': '站'})[1]); assert json.loads(call('/api/poses')[1])['items'][0]['cat'] == '站'
+        assert json.loads(call('/api/poses', {'op': 'del', 'id': pid})[1])['items'] == []
         nd = os.path.join(d, 'IGx'); j = json.loads(call('/api/igdir', {'dir': nd})[1]); assert j['ok'] and str(G._igdl_dir()) == nd, j
     finally: S.close()
 

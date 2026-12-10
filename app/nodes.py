@@ -9,12 +9,8 @@ import io, json, os, re, shutil, subprocess, threading, time, zipfile
 from pathlib import Path
 
 CATALOG = [
-    {'id': 'promptchain', 'name': '🦴 PromptChain 3D Poser（3D 人偶擺姿勢）', 'repo': 'mobcat40/ComfyUI-PromptChain', 'classes': ['PromptChain_PoseStudio'],
-     'note': '在 ComfyUI 畫面上擺 3D 人偶、手指一根根調，輸出骨架／深度控制圖。作者說還是測試版'},
     {'id': 'cnaux', 'name': '🦴 ControlNet 前處理（DWPose 抓骨架）', 'repo': 'Fannovel16/comfyui_controlnet_aux', 'classes': ['DWPreprocessor'],
      'note': '從照片抓出人物骨架（調姿勢的「偵測原圖姿勢」要用）、深度圖、線稿…'},
-    {'id': 'dockr', 'name': '🦴 OpenPose Editor（DocKr，DWPose 可手調）', 'repo': 'DocWorkBox/ComfyUI-OpenPose-Editor-DocKr', 'classes': ['Nui.OpenPoseEditor'],
-     'note': '在 ComfyUI 畫面上拖骨架關節（可以疊原圖、抓 DWPose 後再手調），你之前用的「QWEN 2511 手動姿勢控制」流程就是這個。要配「ControlNet 前處理」一起裝'},
 ]
 _S = {'job': None, 'log': [], 'busy': False}
 

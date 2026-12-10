@@ -508,7 +508,7 @@ async function ndPaint(){const e=$('#ndL');if(!e)return;let j;try{j=await api('/
   const g=$('#ndRG');if(g)g.onclick=async()=>{const v=$('#ndR').value.trim();if(!v)return;if(!confirm(`安裝 ${v}？\n\n⚠ 只裝你信得過的節點：它的程式會在電腦上執行。`))return;const r=await api('/api/nodes',{id:'custom',repo:v});toast(r.message||'',5000);ndPaint()};
   clearTimeout(ndPaint._t);if(busy&&CUR==='set')ndPaint._t=setTimeout(ndPaint,3000)}
 // ================= V0.3.98 🦴 擺姿勢（雛形）：選一種工具擺好姿勢 → 骨架圖當「參考圖」→ GROK 照這個動作改
-const PS_SRC=[['m','📱 手機 3D 人偶（內建）'],['ope','🌐 3D Openpose Editor'],['pg','🌐 Posegeni（870 個現成姿勢）'],['pc','🖥 PromptChain 3D Poser（電腦）'],['vn','🖥 VNCCS Pose Studio（電腦）'],['dk','🖥 OpenPose Editor DocKr（電腦）']];
+const PS_SRC=[['m','📱 手機人偶＋📚 骨架庫'],['ope','🌐 3D Openpose Editor']];   // V0.4.06 手機不能直接用的（Posegeni、PromptChain、VNCCS、DocKr）拿掉
 // OpenPose 18 點：0鼻 1脖 2右肩 3右肘 4右腕 5左肩 6左肘 7左腕 8右髖 9右膝 10右踝 11左髖 12左膝 13左踝 14右眼 15左眼 16右耳 17左耳（人的右邊＝畫面左邊）
 const PS_LIMB=[[1,2],[1,5],[2,3],[3,4],[5,6],[6,7],[1,8],[8,9],[9,10],[1,11],[11,12],[12,13],[1,0],[0,14],[14,16],[0,15],[15,17]];
 const PS_COL=[[255,0,0],[255,85,0],[255,170,0],[255,255,0],[170,255,0],[85,255,0],[0,255,0],[0,255,85],[0,255,170],[0,255,255],[0,170,255],[0,85,255],[0,0,255],[85,0,255],[170,0,255],[255,0,255],[255,0,170],[255,0,85]];
@@ -518,7 +518,7 @@ const PS_PRE={'🧍 站好':[],'🙋 揮手':[[5,[20,-138,0]],[6,[36,-160,0]],[7
  '💁 叉腰':[[3,[-38,-112,-4]],[4,[-14,-92,4]],[6,[38,-112,-4]],[7,[14,-92,4]]],'🚶 走路':[[3,[-26,-111,8]],[4,[-24,-84,16]],[6,[24,-111,-8]],[7,[22,-84,-14]],[9,[-11,-50,14]],[10,[-12,-8,4]],[12,[11,-49,-10]],[13,[12,-8,-22]]],
  '🪑 坐著':[[8,[-10,-60,0]],[9,[-11,-60,40]],[10,[-12,-20,42]],[11,[10,-60,0]],[12,[11,-60,40]],[13,[12,-20,42]],[0,[0,-125,10]],[1,[0,-110,0]],[2,[-20,-108,0]],[3,[-24,-80,6]],[4,[-20,-62,26]],[5,[20,-108,0]],[6,[24,-80,6]],[7,[20,-62,26]],[14,[-3,-129,8]],[15,[3,-129,8]],[16,[-7,-127,0]],[17,[7,-127,0]]]};
 if(LS.get('scat','')==='cloud')LS.set('scat','diag');
-let PS={src:LS.get('psrc','m'),P:null,yaw:0,pitch:0,sel:-1,vz:1,vx:0,vy:0,gnd:LS.get('psgnd','1')!=='0',ptr:new Map()};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen()});
+let PS={src:['m','ope'].includes(LS.get('psrc','m'))?LS.get('psrc','m'):'m',P:null,yaw:0,pitch:0,sel:-1,vz:1,vx:0,vy:0,gnd:LS.get('psgnd','1')!=='0',ptr:new Map()};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen()});
 function psGround(){if(!PS.gnd||!PS.P)return;const m=Math.max(...PS.P.slice(0,14).map(p=>p[1]));if(Math.abs(m)>.01)PS.P=PS.P.map(p=>[p[0],p[1]-m,p[2]])}   // V0.4.02 腳踩地板：最低的關節貼地（坐著不會飛在空中）
 function psReset(k){PS.P=PS_STAND.map(p=>p.slice());for(const [i,v] of (PS_PRE[k]||[]))PS.P[i]=v.slice();PS.sel=-1;psGround()}
 function psProj(p,W,H,v){v=v||{vz:1,vx:0,vy:0};const cy=Math.cos(PS.yaw),sy=Math.sin(PS.yaw),cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);
@@ -541,16 +541,38 @@ function psOpenPose(W,H){const c=document.createElement('canvas');c.width=W;c.he
 async function psUse(blob,how){toast('上傳姿勢圖…',2000);const r=await api('/api/gen_upload',await blob.arrayBuffer(),true);if(!r.ok)return toast('✖ 上傳失敗：'+(r.message||''),4000);
   GREF=r.img;LS.set('gref',GREF);gRef();const g=$('#gp');if(g&&!g.value.trim()){g.value='讓人物擺出參考圖姿勢';g.dispatchEvent(new Event('input'))}   // V0.4.04 只有提示詞是空的才填，而且只填這一句
   psClose();toast(`🦴 姿勢好了（${how}）：當成參考圖，按「開始」就照這個動作改`,5000)}
+function psFromKps(j){const w=j.w||1,h=j.h||1,cw=720,ch=Math.max(480,Math.min(1280,Math.round(720*h/w)));const sv=[PS.yaw,PS.pitch,PS.vz,PS.vx,PS.vy];PS.yaw=0;PS.pitch=0;PS.vz=1;PS.vx=0;PS.vy=0;
+  const sx=cw/w,sy=ch/h,P=PS_STAND.map(p=>p.slice()),done=[];(j.kps||[]).forEach((q,i)=>{if(q[2]>0){const m=psUnproj(q[0]*sx,q[1]*sy,0,cw,ch);P[i]=[m[0],m[1],0];done[i]=1}});
+  const fill=i=>{if(done[i])return;const pa=PS_PAR[i];if(pa>=0){fill(pa);P[i]=P[pa].map((v,k)=>v+PS_STAND[i][k]-PS_STAND[pa][k])}done[i]=1};for(let i=0;i<18;i++)fill(i);[PS.yaw,PS.pitch,PS.vz,PS.vx,PS.vy]=sv;return {P,cw,ch}}
+// ---- V0.4.06 📚 骨架庫：自己的「Posegeni」——真實照片反偵測出骨架 → 分類存起來 → 之後點一下就用（存在電腦，每支手機都看得到）
+const PS_CATS=['站','坐','躺','蹲跪','走跑跳','手勢','其他'];
+function psThumb(P,cw,ch){const sv=PS.P;PS.P=P;const c=psOpenPose(Math.round(160*cw/Math.max(cw,ch)),Math.round(160*ch/Math.max(cw,ch)));PS.P=sv;return c.toDataURL('image/png')}
+async function psSave(P,cw,ch,name,cat){return api('/api/poses',{op:'save',P,cw,ch,name,cat,th:psThumb(P,cw,ch)})}
+function psCatPick(def){const v=prompt('存到哪個分類？（'+PS_CATS.join('、')+'，或自己打新的）',def||LS.get('pscat','站'));if(v===null)return null;const c=v.trim()||'其他';LS.set('pscat',c);return c}
+async function psLib(){const B=$('#psB');if(!B)return;B.innerHTML='<div class="mu" style="padding:10px">讀取骨架庫…</div>';const j=await api('/api/poses');const L=(j&&j.items)||[];
+  const cats=[...new Set([...PS_CATS,...L.map(x=>x.cat)])].filter(c=>L.some(x=>x.cat===c));const cur=PS.lcat&&cats.includes(PS.lcat)?PS.lcat:'';
+  B.innerHTML=`<div class="row" style="gap:6px;align-items:center;margin-bottom:8px"><button class="pill" id="plBack">‹ 回人偶</button><b style="flex:1">📚 骨架庫 <span class="mu">${L.length} 個</span></b><button class="pill acc" id="plAdd">📷 用照片建</button></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="pill ${cur?'':'acc'}" data-lc="">全部</button>${cats.map(c=>`<button class="pill ${c===cur?'acc':''}" data-lc="${esc(c)}">${esc(c)} <small>${L.filter(x=>x.cat===c).length}</small></button>`).join('')}</div>
+    <div id="plG" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px">${L.filter(x=>!cur||x.cat===cur).map(x=>`<div class="plI" data-id="${x.id}" style="position:relative;background:#000;border-radius:10px;overflow:hidden;cursor:pointer;aspect-ratio:3/4;display:flex;align-items:center;justify-content:center">${x.th?`<img src="${x.th}" style="max-width:100%;max-height:100%">`:'🦴'}<small style="position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);padding:2px 4px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.name)}</small><button data-del="${x.id}" style="position:absolute;top:2px;right:2px;border:0;background:rgba(0,0,0,.55);color:#fff;border-radius:50%;width:24px;height:24px">✕</button><button data-ed="${x.id}" style="position:absolute;top:2px;left:2px;border:0;background:rgba(0,0,0,.55);color:#fff;border-radius:50%;width:24px;height:24px">✎</button></div>`).join('')||'<div class="mu" style="grid-column:1/-1;padding:16px;line-height:1.7">還沒有骨架。按「📷 用照片建」選幾張真人照片（可以一次選很多張），電腦會用 DWPose 抓出動作存進來；或在人偶擺好按「💾 存進骨架庫」。</div>'}</div>
+    <input type="file" id="plF" accept="image/*" multiple style="display:none"><div id="plM" class="mu" style="margin-top:8px;white-space:pre-line"></div>`;
+  $('#plBack').onclick=psPaint;B.querySelectorAll('[data-lc]').forEach(b=>b.onclick=()=>{PS.lcat=b.dataset.lc;psLib()});
+  $('#plG').onclick=async e=>{const d=e.target.closest('[data-del]'),ed=e.target.closest('[data-ed]');
+    if(d){e.stopPropagation();if(!confirm('從骨架庫刪掉這個？'))return;await api('/api/poses',{op:'del',id:d.dataset.del});return psLib()}
+    if(ed){e.stopPropagation();const x=L.find(y=>y.id===ed.dataset.ed);const n=prompt('名字',x.name);if(n===null)return;const c=psCatPick(x.cat);if(c===null)return;await api('/api/poses',{op:'edit',id:x.id,name:n.trim()||x.name,cat:c});return psLib()}
+    const it=e.target.closest('.plI');if(!it)return;const x=L.find(y=>y.id===it.dataset.id);if(!x)return;PS.P=x.P.map(q=>q.slice());PS.bg={cw:x.cw,ch:x.ch};PS.bgOn=false;PS.yaw=0;PS.pitch=0;PS.vz=1;PS.vx=0;PS.vy=0;PS.gnd=false;PS.sel=-1;psPaint();toast(`🦴 用「${x.name}」：可以再拖關節調，好了按「✔ 用這個姿勢」`,4000)};
+  $('#plAdd').onclick=()=>$('#plF').click();
+  $('#plF').onchange=async()=>{const fs=[...$('#plF').files];if(!fs.length)return;const cat=psCatPick();if(cat===null)return;const M=$('#plM');let ok=0,bad=[];
+    for(let i=0;i<fs.length;i++){const f=fs[i];if(M)M.textContent=`🔍 ${i+1}／${fs.length}：${f.name} 抓骨架中…（ComfyUI）`;
+      try{const bl=await shrink(f),r=await api('/api/gen_upload',await bl.arrayBuffer(),true);if(!r.ok)throw new Error(r.message||'上傳失敗');
+        const j=await api(U('/api/posedet',{img:r.img}));if(!j.ok){if(j.need){bad.push(j.message);break}throw new Error(j.message)}
+        const F=psFromKps(j);await psSave(F.P,F.cw,F.ch,f.name.replace(/\.[^.]+$/,'').slice(0,30),cat);ok++}catch(e){bad.push(f.name+'：'+e.message)}}
+    toast(`📚 存進「${cat}」${ok} 個${bad.length?'，失敗 '+bad.length+' 個':''}`,5000);await psLib();const M2=$('#plM');if(M2&&bad.length)M2.textContent='✖ '+bad.join('\n')}}
 async function psDetect(){const nm=(GIMGS||[]).find(x=>typeof x==='string'&&x);if(!nm)return toast('先在「🎨 生圖」放一張照片，再按偵測',4000);
   const b=$('#psDet');if(b){b.disabled=true;b.textContent='🔍 抓骨架中…（ComfyUI）'}let j=null;try{j=await api(U('/api/posedet',{img:nm}))}catch(e){}
   if(b){b.disabled=false;b.textContent='🔍 偵測原圖姿勢'}
   if(!j||!j.ok){toast('✖ '+((j&&j.message)||'連不到電腦'),6000);if(j&&j.need){setTimeout(()=>{if(confirm('要現在到「設定 → 🧩 裝節點」安裝嗎？')){psClose();S.stab='set';S.scat='nodes';LS.set('stab','set');LS.set('scat','nodes');CUR='set';LS.set('tab','set');tabs();show()}},300)}return}
-  const w=j.w||1,h=j.h||1,cw=720,ch=Math.max(480,Math.min(1280,Math.round(720*h/w)));const im=new Image();im.src=IMGT('inputs/'+nm);PS.bg={cw,ch,im,nm};PS.bgOn=true;im.onload=()=>psDraw();
-  PS.yaw=0;PS.pitch=0;PS.vz=1;PS.vx=0;PS.vy=0;PS.gnd=false;
-  const sx=cw/w,sy=ch/h,K=j.kps,P=PS_STAND.map(p=>p.slice()),done=[];
-  K.forEach((q,i)=>{if(q[2]>0){const m=psUnproj(q[0]*sx,q[1]*sy,0,cw,ch);P[i]=[m[0],m[1],0];done[i]=1}});
-  const fill=i=>{if(done[i])return;const pa=PS_PAR[i];if(pa>=0){fill(pa);P[i]=P[pa].map((v,k)=>v+PS_STAND[i][k]-PS_STAND[pa][k])}done[i]=1};for(let i=0;i<18;i++)fill(i);
-  PS.P=P;PS.sel=-1;psPaint();toast(`🔍 抓到 ${K.filter(q=>q[2]>0).length} 個關節（已疊原圖、先關掉「腳貼地」）：拖關節微調`,5000)}
+  PS.yaw=0;PS.pitch=0;PS.vz=1;PS.vx=0;PS.vy=0;PS.gnd=false;const F=psFromKps(j),K=j.kps;const im=new Image();im.src=IMGT('inputs/'+nm);PS.bg={cw:F.cw,ch:F.ch,im,nm};PS.bgOn=true;im.onload=()=>psDraw();
+  PS.P=F.P;PS.sel=-1;psPaint();toast(`🔍 抓到 ${K.filter(q=>q[2]>0).length} 個關節（已疊原圖、先關掉「腳貼地」）：拖關節微調`,5000)}
 function psClose(){const o=$('#psOv');if(o)o.remove()}
 function psOpen(){psClose();if(!PS.P)psReset('🧍 站好');const o=document.createElement('div');o.id='psOv';document.body.appendChild(o);psPaint()}
 function psPaint(){const o=$('#psOv');if(!o)return;const s=PS.src;
@@ -559,12 +581,12 @@ function psPaint(){const o=$('#psOv');if(!o)return;const s=PS.src;
   const up=`<button class="btn" id="psUp" style="margin-top:10px">📎 選剛存的姿勢圖</button><input type="file" id="psF" accept="image/*" style="display:none">`;
   if(s==='m'){B.innerHTML=`<div class="mu" style="margin:4px 0 6px">拖紫色關節擺動作。<b>手機</b>：單指拖空白＝移動畫面、雙指捏＝放大縮小、雙指扭轉＝轉身（雙指上下＝俯視）。<b>電腦</b>：左鍵拖空白＝轉、右鍵拖＝移動、滾輪＝縮放。轉到側面再拖關節就是前後方向。（放大移動只是方便看，輸出的骨架圖不受影響）</div><canvas id="psC" width="${PS.bg?PS.bg.cw:720}" height="${PS.bg?PS.bg.ch:900}" style="width:100%;max-height:58vh;object-fit:contain;background:radial-gradient(#1b2230,#0b0f14);border-radius:14px;touch-action:none"></canvas>
     <div class="row" style="gap:8px;align-items:center;margin:8px 0"><span class="mu">轉身</span><input type="range" id="psYaw" min="-180" max="180" value="${Math.round(PS.yaw*57.3)}" style="flex:1"><span class="mu">俯視</span><input type="range" id="psPit" min="-40" max="40" value="${Math.round(PS.pitch*57.3)}" style="width:28%"></div>
-    <div class="row" style="gap:6px;flex-wrap:wrap">${Object.keys(PS_PRE).map(k=>`<button class="pill" data-pp="${k}">${k}</button>`).join('')}<button class="pill" id="psZ0" title="放大、移動回原位">⟲ 畫面歸位</button><label class="pill" style="white-space:nowrap"><input type="checkbox" id="psGd" ${PS.gnd?'checked':''}> 🦶 腳貼地</label><button class="pill acc" id="psDet" title="用 ComfyUI 的 DWPose 從生圖的第一張照片抓動作">🔍 偵測原圖姿勢</button>${PS.bg?`<label class="pill" style="white-space:nowrap"><input type="checkbox" id="psBgOn" ${PS.bgOn?'checked':''}> 🖼 疊原圖</label><button class="pill" id="psBgX">✕ 不用原圖</button>`:''}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${Object.keys(PS_PRE).map(k=>`<button class="pill" data-pp="${k}">${k}</button>`).join('')}<button class="pill" id="psZ0" title="放大、移動回原位">⟲ 畫面歸位</button><label class="pill" style="white-space:nowrap"><input type="checkbox" id="psGd" ${PS.gnd?'checked':''}> 🦶 腳貼地</label><button class="pill acc" id="psLib">📚 骨架庫</button><button class="pill" id="psSv">💾 存進骨架庫</button><button class="pill acc" id="psDet" title="用 ComfyUI 的 DWPose 從生圖的第一張照片抓動作">🔍 偵測原圖姿勢</button>${PS.bg?`<label class="pill" style="white-space:nowrap"><input type="checkbox" id="psBgOn" ${PS.bgOn?'checked':''}> 🖼 疊原圖</label><button class="pill" id="psBgX">✕ 不用原圖</button>`:''}</div>
     <button class="btn" id="psGo" style="margin-top:10px;width:100%">✔ 用這個姿勢</button>`;
     const c=$('#psC');psDraw();
     $('#psYaw').oninput=e=>{PS.yaw=e.target.value/57.3;psDraw()};$('#psPit').oninput=e=>{PS.pitch=e.target.value/57.3;psDraw()};
     B.querySelectorAll('[data-pp]').forEach(b=>b.onclick=()=>{psReset(b.dataset.pp);psDraw()});
-    $('#psDet').onclick=psDetect;if($('#psBgOn')){$('#psBgOn').onchange=e=>{PS.bgOn=e.target.checked;psDraw()};$('#psBgX').onclick=()=>{PS.bg=null;psPaint()}}
+    $('#psDet').onclick=psDetect;$('#psLib').onclick=psLib;$('#psSv').onclick=async()=>{const n=prompt('這個姿勢叫什麼？','我的姿勢');if(n===null)return;const c=psCatPick();if(c===null)return;const cw=PS.bg?PS.bg.cw:720,ch=PS.bg?PS.bg.ch:900;const j=await psSave(PS.P,cw,ch,n.trim()||'姿勢',c);toast(j.ok?j.message:'✖ '+(j.message||'沒存到'),3500)};if($('#psBgOn')){$('#psBgOn').onchange=e=>{PS.bgOn=e.target.checked;psDraw()};$('#psBgX').onclick=()=>{PS.bg=null;psPaint()}}
     const pt=e=>{const r=c.getBoundingClientRect(),sc=Math.min(r.width/c.width,r.height/c.height),ox=(r.width-c.width*sc)/2,oy=(r.height-c.height*sc)/2;return [(e.clientX-r.left-ox)/sc,(e.clientY-r.top-oy)/sc]};
     const syncS=()=>{$('#psYaw').value=Math.round(PS.yaw*57.3);$('#psPit').value=Math.max(-40,Math.min(40,Math.round(PS.pitch*57.3)))},wrap=y=>y>Math.PI?y-2*Math.PI:y<-Math.PI?y+2*Math.PI:y;
     const two=()=>{const [A,B]=[...PS.ptr.values()];return {d:Math.hypot(A.x-B.x,A.y-B.y)||1,a:Math.atan2(B.y-A.y,B.x-A.x),mx:(A.x+B.x)/2,my:(A.y+B.y)/2}};
@@ -591,11 +613,9 @@ function psPaint(){const o=$('#psOv');if(!o)return;const s=PS.src;
     $('#psZ0').onclick=()=>{PS.vz=1;PS.vx=0;PS.vy=0;psDraw()};
     $('#psGd').onchange=e=>{PS.gnd=e.target.checked;LS.set('psgnd',PS.gnd?'1':'0');psGround();psDraw()};
     $('#psGo').onclick=()=>(PS.bg?psOpenPose(Math.round(1024*PS.bg.cw/Math.max(PS.bg.cw,PS.bg.ch)),Math.round(1024*PS.bg.ch/Math.max(PS.bg.cw,PS.bg.ch))):psOpenPose(768,1024)).toBlob(b=>psUse(b,'手機 3D 人偶'),'image/png');return}
-  if(s==='ope'||s==='pg'){const u=s==='ope'?'https://zhuyu1997.github.io/open-pose-editor/':'https://posegeni.com/';
-    B.innerHTML=`<div class="snote" style="line-height:1.7">${s==='ope'?'3D 人偶，選關節用手指轉；擺好按它的「Generate」→ 存「OpenPose」那張圖到手機。':'挑一個現成姿勢（有 870 多個，可以換鏡頭角度）→ 下載骨架圖（OpenPose）到手機。'}<br>存好後按下面「📎 選剛存的姿勢圖」。</div>${s==='pg'?`<a class="btn" href="${u}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:10px">打開 Posegeni ↗（它不讓 App 內嵌，會開新分頁）</a>${up}`:`<iframe id="psFr" src="${u}" allow="fullscreen; clipboard-write" style="width:100%;height:62vh;border:0;border-radius:12px;background:#fff;margin-top:8px"></iframe>${up}<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button class="pill" id="psFs">⛶ 全螢幕</button><a class="pill" href="${u}" target="_blank" rel="noopener">畫面空白？改用新分頁開 ↗</a></div>`}`;   // V0.4.03 直接在 App 裡開
+  if(s==='ope'){const u='https://zhuyu1997.github.io/open-pose-editor/';
+    B.innerHTML=`<div class="snote" style="line-height:1.7">${s==='ope'?'3D 人偶，選關節用手指轉；擺好按它的「Generate」→ 存「OpenPose」那張圖到手機。':''}<br>存好後按下面「📎 選剛存的姿勢圖」。</div>${`<iframe id="psFr" src="${u}" allow="fullscreen; clipboard-write" style="width:100%;height:62vh;border:0;border-radius:12px;background:#fff;margin-top:8px"></iframe>${up}<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button class="pill" id="psFs">⛶ 全螢幕</button><a class="pill" href="${u}" target="_blank" rel="noopener">畫面空白？改用新分頁開 ↗</a></div>`}`;   // V0.4.03 直接在 App 裡開
     if($('#psFr')){const f=$('#psFr');$('#psFs').onclick=()=>{const fs=f.style.position==='fixed';Object.assign(f.style,fs?{position:'',inset:'',height:'62vh',zIndex:'',borderRadius:'12px',margin:'8px 0 0'}:{position:'fixed',inset:'0',height:'100%',zIndex:'10060',borderRadius:'0',margin:'0'});$('#psFs').textContent=fs?'⛶ 全螢幕':'✕ 離開全螢幕';if(!fs){$('#psFs').style.cssText='position:fixed;z-index:10061;top:calc(8px + env(safe-area-inset-top,0px));right:8px'}else $('#psFs').style.cssText=''}}}
-  if(s==='dk'){B.innerHTML=`<div class="snote" style="line-height:1.7">你之前用的「QWEN 2511 手動姿勢控制」那套：在<b>電腦上的 ComfyUI</b> 用 DocKr OpenPose Editor 拖骨架（會先用 DWPose 從原圖抓好，再手調）。<br>① 到「設定 → 🧩 裝節點」裝「OpenPose Editor（DocKr）」和「ControlNet 前處理」<br>② 在電腦的 ComfyUI 調好、把骨架圖存起來<br>③ 回這裡按「📎 選剛存的姿勢圖」<br><b>手機上想做一樣的事：</b>選「📱 手機 3D 人偶」按「🔍 偵測原圖姿勢」，一樣是 DWPose 抓好再手調。</div>${up}`}
-  if(s==='pc'||s==='vn'){B.innerHTML=`<div class="snote" style="line-height:1.7">這個是 ComfyUI 的節點，3D 人偶要在<b>電腦上的 ComfyUI 畫面</b>裡擺（手機上太小不好用）。<br>① 先到「設定 → 🧩 裝節點」一鍵安裝（${s==='pc'?'PromptChain 3D Poser':'VNCCS Pose Studio'}）<br>② 在電腦的 ComfyUI 擺好、跑一次，把它輸出的骨架圖存起來<br>③ 回這裡按「📎 選剛存的姿勢圖」（或在「📎 參考圖」選）</div>${up}`}
   const u2=$('#psUp');if(u2){u2.onclick=()=>$('#psF').click();$('#psF').onchange=async()=>{const f=$('#psF').files[0];if(!f)return;psUse(await shrink(f),PS_SRC.find(x=>x[0]===s)[1])}}}
 function show(){{const b=document.getElementById('igsb');if(b)b.style.display=CUR==='gen'?'':'none'}if(CUR!==SHOWN){if(SHOWN&&!NAVBK&&TSTACK[TSTACK.length-1]!==SHOWN){TSTACK.push(SHOWN);if(TSTACK.length>20)TSTACK.shift()}SHOWN=CUR}clearInterval(TIMER);if(CUR!=='hist'){HSEL=null;const b=$('#hsb');if(b)b.remove()}const t=TABS.find(x=>x[0]===CUR)||TABS[0];t[2]();TIMER=setInterval(()=>{if(!document.hidden)t[2](true)},2000)}
 
