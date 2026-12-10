@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.3.94",
+  "date": "2026-12-10",
+  "items": [
+   "IG 登入：可以連 csrftoken、ds_user_id 一起貼（或整串 Cookie），下載時一起帶上（剛改密碼、剛解鎖的帳號只貼 sessionid，IG 常說過期）"
+  ]
+ },
+ {
   "version": "0.3.93",
   "date": "2026-12-10",
   "items": [

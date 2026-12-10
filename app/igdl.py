@@ -179,10 +179,19 @@ class IGDL:
         try: return str(json.loads(self._ig_cookie_path().read_text(encoding='utf-8')).get('sessionid') or '').strip()
         except Exception: return ''
 
+    def _ig_cookie_extra(self):
+        try: d = json.loads(self._ig_cookie_path().read_text(encoding='utf-8'))
+        except Exception: return {}
+        return {k: str(d[k]) for k in ('csrftoken', 'ds_user_id') if d.get(k)}
+
     def _ig_cookie_set(self, v):
         """使用者自己貼的 IG sessionid（只存在這台電腦的 _DB_SSD，不會從網頁讀回來；空白＝刪掉）."""
         v = str(v or '').strip().strip('"').strip()
-        m_ = re.search(r'sessionid=([^;\s]+)', v)
+        ex = {}                                                                  # V0.3.94 跟 YT Download 一樣：sessionid＋csrftoken＋ds_user_id（剛改密碼／解鎖的帳號只貼 sessionid 常常不認）
+        for k_ in ('csrftoken', 'ds_user_id'):
+            m2 = re.search(k_ + r'\s*[=:\t]\s*"?([A-Za-z0-9%:._\-]+)', v)
+            if m2: ex[k_] = m2.group(1)
+        m_ = re.search(r'sessionid\s*[=:\t]\s*"?([^;\s"]+)', v)
         if m_: v = m_.group(1)
         p_ = self._ig_cookie_path()
         if not v:
@@ -190,8 +199,8 @@ class IGDL:
             except Exception: pass
             return {'ok': True, 'set': False, 'message': '已刪掉 IG 登入 Cookie'}
         if len(v) < 20 or not re.fullmatch(r'[A-Za-z0-9%:._\-]+', v): return {'ok': False, 'message': '這看起來不像 IG 的 sessionid（應該是一長串英數字，中間常有 %3A）'}
-        p_.parent.mkdir(parents=True, exist_ok=True); t_ = p_.with_suffix('.tmp'); t_.write_text(json.dumps({'sessionid': v, 't': time.time()}), encoding='utf-8'); os.replace(str(t_), str(p_))
-        return {'ok': True, 'set': True, 'message': '✔ 存好了：之後下載 IG 會用這個登入（只存在這台電腦）'}
+        p_.parent.mkdir(parents=True, exist_ok=True); t_ = p_.with_suffix('.tmp'); t_.write_text(json.dumps({'sessionid': v, **ex, 't': time.time()}), encoding='utf-8'); os.replace(str(t_), str(p_))
+        return {'ok': True, 'set': True, 'message': '✔ 存好了：之後下載 IG 會用這個登入（只存在這台電腦）' + ('' if ex.get('csrftoken') else '。如果還是說過期：連 csrftoken、ds_user_id 一起貼（整串 Cookie 貼進來也可以）')}
 
     def _ig_cookie_info(self):
         v = self._ig_cookie_get()
@@ -216,13 +225,15 @@ class IGDL:
                     from urllib.parse import urlparse as _up
                     dom = _up(base).hostname or 'www.instagram.com'; dom = '.instagram.com' if dom.endswith('instagram.com') else dom
                     cj.set_cookie(http.cookiejar.Cookie(0, 'sessionid', sid_, None, False, dom, True, dom.startswith('.'), '/', True, base.startswith('https'), None, False, None, None, {}))
-                    uid_ = re.split(r'%3A|:', sid_)[0]
-                    if uid_.isdigit(): cj.set_cookie(http.cookiejar.Cookie(0, 'ds_user_id', uid_, None, False, dom, True, dom.startswith('.'), '/', True, base.startswith('https'), None, False, None, None, {}))
+                    X_ = self._ig_cookie_extra()
+                    for k_, v_ in X_.items(): cj.set_cookie(http.cookiejar.Cookie(0, k_, v_, None, False, dom, True, dom.startswith('.'), '/', True, base.startswith('https'), None, False, None, None, {}))
+                    uid_ = X_.get('ds_user_id') or re.split(r'%3A|:', sid_)[0]
+                    if uid_.isdigit() and 'ds_user_id' not in X_: cj.set_cookie(http.cookiejar.Cookie(0, 'ds_user_id', uid_, None, False, dom, True, dom.startswith('.'), '/', True, base.startswith('https'), None, False, None, None, {}))
                 except Exception: pass
             home = ''
             try: home = op.open(urllib.request.Request(f'{base}/', headers={'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Site': 'none'}), timeout=20).read(3 << 20).decode('utf-8', 'ignore')   # 拿 csrftoken＋LSD（不登入）
             except Exception: pass
-            csrf = next((c.value for c in cj if c.name == 'csrftoken'), '')
+            csrf = (self._ig_cookie_extra().get('csrftoken') if sid_ else '') or next((c.value for c in cj if c.name == 'csrftoken'), '')
             mm_ = re.search(r'\["LSD",\[\],\{"token":"([^"]+)"', home) or re.search(r'"lsd":\{"token":"([^"]+)"', home)
             lsd = mm_.group(1) if mm_ else ''
             if sid_:                                                                # 登入模式：先用 v1 媒體資訊（登入才給）
