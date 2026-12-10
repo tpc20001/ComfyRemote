@@ -48,6 +48,7 @@ DEFAULTS = {
     'comfy_cmd': {},                             # V0.3.74 學到的 ComfyUI 啟動指令（自動記）
     'comfy_direct': True,                        # V0.3.74 有學到就直接啟動，不經過 Comfy Desktop 首頁
     'dl_to_gen': True,                           # V0.3.90 ⬇ 下載好的照片自動加進生圖的照片（累加）
+    'comfy_min': True,                           # V0.3.93 ComfyRemote 打開的 Comfy Desktop 縮到工作列
     'buddy_on': True,                            # V0.3.89 互相守護：同一台電腦的程式（例如 TikLive）沒在跑就幫它打開
     'comfy_restart_h': 24,                       # V0.3.72 每幾小時趁空檔重開 ComfyUI（0＝不要）
     'comfy_restart_stall': True,                 # V0.3.72 卡住第二次：先重開 ComfyUI 再試
@@ -2033,10 +2034,41 @@ class Engine:
     def _comfy_open(self, exe):
         """像在桌面上點兩下那樣打開（Windows 用 os.startfile；.bat 也可以），不行再用 cmd start."""
         if os.name == 'nt':
+            if self.cfg.get('comfy_min') is not False and exe.lower().endswith('.exe'): self._minimize_later(os.path.basename(exe))
             try: os.startfile(exe); return
             except Exception as ex: self.log.w(f'生圖：直接打開失敗（{ex}），改用 cmd start')
             subprocess.Popen(['cmd', '/c', 'start', '', exe], cwd=os.path.dirname(exe), creationflags=0x08000000); return
         subprocess.Popen([exe], cwd=os.path.dirname(exe), close_fds=True)
+
+    def _minimize_later(self, image, secs=300):
+        """V0.3.93 ComfyRemote 幫忙打開的 Comfy Desktop：視窗一出來就縮到工作列（不擋在桌面上）。5 分鐘內新冒出來的視窗（例如 ComfyUI 本身的視窗）也縮；之後你自己點開的不管."""
+        def go():
+            try:
+                import ctypes, ctypes.wintypes as W
+                u = ctypes.windll.user32; k = ctypes.windll.kernel32; done = set(); t_end = time.time() + secs
+                def pids():
+                    try:
+                        S_ = set()
+                        for im in {image, 'Comfy Desktop.exe', 'ComfyUI.exe'}:          # 會跳兩個視窗：Comfy Desktop 首頁＋ComfyUI 本身，兩個都縮
+                            out = subprocess.run(['tasklist', '/FI', f'IMAGENAME eq {im}', '/FO', 'CSV', '/NH'], capture_output=True, text=True, timeout=10, creationflags=0x08000000).stdout
+                            S_ |= {int(f[1]) for f in ([x.strip('"') for x in l.split('","')] for l in out.splitlines()) if len(f) > 1 and f[1].isdigit()}
+                        return S_
+                    except Exception: return set()
+                CB = ctypes.WINFUNCTYPE(ctypes.c_bool, W.HWND, W.LPARAM)
+                while time.time() < t_end:
+                    P = pids(); hit = []
+                    if P:
+                        def each(h, _l):
+                            pid = W.DWORD(); u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+                            if pid.value in P and u.IsWindowVisible(h) and not u.IsIconic(h) and u.GetWindow(h, 4) == 0 and u.GetWindowTextLengthW(h) > 0: hit.append(h)   # 4＝GW_OWNER：只管主視窗
+                            return True
+                        u.EnumWindows(CB(each), 0)
+                    for h in hit:
+                        u.ShowWindow(h, 7)                                     # SW_SHOWMINNOACTIVE：縮到工作列、不搶焦點
+                        if h not in done: done.add(h); self.log.w('生圖：Comfy Desktop 的視窗縮到工作列了')
+                    time.sleep(1.5)
+            except Exception as ex: self.log.w(f'生圖：縮小 Comfy Desktop 視窗失敗（不影響）：{ex}')
+        threading.Thread(target=go, name='ComfyMin', daemon=True).start()
 
     def comfy_can(self): return bool(self.comfy_exe() or self._comfy_cmd())
 

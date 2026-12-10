@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.3.93",
+  "date": "2026-12-10",
+  "items": [
+   "ComfyRemote 幫你打開 Comfy Desktop 時，跳出來的兩個視窗（Comfy Desktop 首頁、ComfyUI 本身）都自動縮到工作列，不擋在桌面上（打開後 5 分鐘內冒出來的都縮；設定可以關）"
+  ]
+ },
+ {
   "version": "0.3.92",
   "date": "2026-12-10",
   "items": [
