@@ -1778,7 +1778,10 @@ async function tkdPendTick(d){if(tkdPendBusy)return;let P=tkdPend();if(!P.length
     if(todo.length){const n=await tkdSave(todo);toast(`📲 已存 ${n} 個到這支手機（下載資料夾）`,5000);if(CUR==="ig")tkdLoad();}
     const busy=d.run||(d.q||[]).length;if(!busy)P=P.filter(p=>now-p.t0<120&&!(d.done||[]).some(r=>r.t>=p.t0&&p.txt.includes(r.url)));tkdPendSet(P);}finally{tkdPendBusy=false;}}
 if(!window.__tkdPendIv){window.__tkdPendIv=setInterval(()=>{if(document.hidden||!tkdPend().length)return;tkdPendTick();},15000);document.addEventListener("visibilitychange",()=>{if(!document.hidden&&tkdPend().length)setTimeout(()=>tkdPendTick(),1500);});}
-async function igckPaint(){const e=$("#igckS");if(!e)return;let j=null;try{j=await api("/api/igck");}catch(x){}e.textContent=j&&j.set?"（✔ 已存）":"（沒存）";}
+async function igckPaint(n){const e=$("#igckS");if(!e)return;let j=null;try{j=await api("/api/igck");}catch(x){}
+  e.textContent=!j||!j.set?"（沒存）":j.valid===false?"（✖ 已過期／被登出，要重新貼）":j.user?`（✔ 登入中：@${j.user}）`:"（✔ 已存，確認帳號中…）";
+  const w=$("#igckW");if(w){w.style.display=j&&j.set?"":"none";w.innerHTML=j&&j.set?(j.user?`目前用的 IG 帳號：<b>@${esc(j.user)}</b>${j.valid===false?' <span style="color:var(--red)">（過期了）</span>':''}`:'還在問 IG 是哪個帳號…')+' <button class="pill" id="igckR" style="height:28px">🔄 重新檢查</button>':"";const r=$("#igckR");if(r)r.onclick=async()=>{r.disabled=true;r.textContent="問 IG 中…";await api("/api/igck",{recheck:1}).catch(()=>{});igckPaint()}}
+  if(j&&j.set&&!j.user&&j.valid!==false&&(n||0)<4)setTimeout(()=>igckPaint((n||0)+1),2500)}
 async function rIg(again){if(again)return;
   $('#v').innerHTML=`<div class="gcard igdA"><b style="color:var(--strong)">⬇ 下載</b><p class="mu" style="font-size:13px;margin:6px 0 10px">貼任何網址（IG、YouTube、TikTok、FB、X、Threads、小紅書…，可以一次貼很多個），電腦會自己判斷用什麼抓。<b>照片會自動加進「🎨 生圖」的照片</b>（累加，不洗掉）；影片存在下面的資料夾。也可以在 App 裡按「分享」直接選 ComfyRemote。登入、cookies 在「設定 → ⬇ 下載」。</p>
 <textarea id="igt" placeholder="https://www.instagram.com/p/…、https://youtu.be/…、https://www.tiktok.com/…"></textarea><button class="btn" id="igb">送出</button><button class="btn s" id="igp">📋 從剪貼簿貼上並送出</button><div id="igm"></div>
@@ -1895,7 +1898,7 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
      <div class="srow"><b>🤝 跟 TikLive 互相守護</b>${segH('buddy_on',C.buddy_on===false?0:1,[[1,'開'],[0,'關']])}<small>同一台電腦上，ComfyRemote 和 TikLive 誰沒在跑（而且不是你自己按結束的），另一個就幫它打開。只看本機檔案、2 分鐘看一次。TikLive 那邊也要支援才會反過來幫 ComfyRemote</small></div>
      <div class="srow" style="padding-bottom:0"><b style="color:var(--accent)">⬇ 下載</b></div>
      <div class="srow"><b>下載好的照片自動加進生圖</b>${segH('dl_to_gen',C.dl_to_gen===false?0:1,[[1,'開'],[0,'關']])}<small>「⬇ 下載」頁或「分享」進來的照片，加在生圖照片的後面（不洗掉原本的），累積好再一起按開始</small></div>
-     <div class="srow"><details class="igck" id="igck" style="width:100%"><summary>🔐 IG 登入（選用）：IG 擋沒登入的下載時用 <small id="igckS"></small></summary>
+     <div class="srow"><div id="igckW" class="mu" style="display:none;margin-bottom:6px"></div><details class="igck" id="igck" style="width:100%"><summary>🔐 IG 登入（選用）：IG 擋沒登入的下載時用 <small id="igckS"></small></summary>
 <div class="igckB"><p>IG 最近常擋「沒登入」的下載。可以把你<b>自己的 IG 登入 Cookie（sessionid）</b>貼在這裡，下載時就用它。<b>不需要也不要給任何人密碼</b>；Cookie 只存在這台電腦，網頁不會讀回來。建議用<b>小帳</b>，下載太多 IG 可能暫時限制那個帳號。</p>
 <ol><li>在<b>電腦的 Chrome</b> 打開 instagram.com，用你的帳號登入</li><li>按 <b>F12</b> → 上面選「<b>Application</b>（應用程式）」→ 左邊 <b>Cookies → https://www.instagram.com</b></li><li>找 <b>sessionid</b>、<b>csrftoken</b>、<b>ds_user_id</b> 三個，照「名稱=值;」貼在下面（剛改過密碼、剛解鎖的帳號只貼 sessionid 常常被說過期）</li><li>按「儲存」（之後要停用就按「刪掉」）</li></ol>
 <textarea id="igckV" autocomplete="off" style="min-height:70px" placeholder="sessionid=…; csrftoken=…; ds_user_id=…（三個都貼最穩；只貼 sessionid 也可以）"></textarea><div class="igckR"><button class="btn" id="igckSave">儲存</button><button class="btn s" id="igckDel">刪掉</button></div></div></details></div>

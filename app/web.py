@@ -791,6 +791,7 @@ class WebServer:
     def api_igck(self, req):
         g = self.E().igdl()
         if req.method != 'POST': return jresp(g._ig_cookie_info())               # 只回「有沒有存」，不回內容
+        if (req.json() or {}).get('recheck'): g._ig_whoami(); return jresp(g._ig_cookie_info())
         return jresp(g._ig_cookie_set((req.json() or {}).get('v', '')))
 
     def api_igthumb(self, req):

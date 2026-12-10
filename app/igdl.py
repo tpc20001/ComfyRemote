@@ -200,13 +200,38 @@ class IGDL:
             return {'ok': True, 'set': False, 'message': '已刪掉 IG 登入 Cookie'}
         if len(v) < 20 or not re.fullmatch(r'[A-Za-z0-9%:._\-]+', v): return {'ok': False, 'message': '這看起來不像 IG 的 sessionid（應該是一長串英數字，中間常有 %3A）'}
         p_.parent.mkdir(parents=True, exist_ok=True); t_ = p_.with_suffix('.tmp'); t_.write_text(json.dumps({'sessionid': v, **ex, 't': time.time()}), encoding='utf-8'); os.replace(str(t_), str(p_))
+        threading.Thread(target=self._ig_whoami, name='IGWho', daemon=True).start()
         return {'ok': True, 'set': True, 'message': '✔ 存好了：之後下載 IG 會用這個登入（只存在這台電腦）' + ('' if ex.get('csrftoken') else '。如果還是說過期：連 csrftoken、ds_user_id 一起貼（整串 Cookie 貼進來也可以）')}
 
     def _ig_cookie_info(self):
         v = self._ig_cookie_get()
-        try: t_ = float(json.loads(self._ig_cookie_path().read_text(encoding='utf-8')).get('t') or 0)
-        except Exception: t_ = 0
-        return {'ok': True, 'set': bool(v), 't': t_}
+        try: d = json.loads(self._ig_cookie_path().read_text(encoding='utf-8'))
+        except Exception: d = {}
+        return {'ok': True, 'set': bool(v), 't': float(d.get('t') or 0), 'user': d.get('user') or '', 'valid': d.get('valid'), 'ck_t': d.get('ck_t') or 0}
+
+    def _ig_whoami(self):
+        """V0.3.95 用存的登入問 IG「我是誰」：存進去（username、還有效嗎）。只在剛存好、或按「重新檢查」時問一次."""
+        import urllib.request, http.cookiejar
+        sid = self._ig_cookie_get(); X = self._ig_cookie_extra(); p_ = self._ig_cookie_path()
+        if not sid: return
+        uid = X.get('ds_user_id') or re.split(r'%3A|:', sid)[0]
+        ck = '; '.join(f'{k}={v}' for k, v in {'sessionid': sid, **X}.items())
+        H = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36', 'X-IG-App-ID': self._IG_APP, 'Cookie': ck, 'Accept': '*/*', 'X-Requested-With': 'XMLHttpRequest', 'Referer': self._IG_BASE + '/'}
+        if X.get('csrftoken'): H['X-CSRFToken'] = X['csrftoken']
+        user, valid = '', None
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(f'{self._IG_BASE}/api/v1/users/{uid}/info/', headers=H), timeout=20)
+            u = (json.loads(r.read().decode('utf-8', 'ignore')).get('user') or {})
+            user = u.get('username') or ''; valid = bool(user)
+        except Exception as ex:
+            code = getattr(ex, 'code', 0)
+            valid = False if code in (401, 403) or 'login' in str(getattr(ex, 'url', '') or '') else None
+        try:
+            d = json.loads(p_.read_text(encoding='utf-8')); d.update(user=user or d.get('user') or '', valid=valid, ck_t=time.time())
+            t_ = p_.with_suffix('.tmp'); t_.write_text(json.dumps(d), encoding='utf-8'); os.replace(str(t_), str(p_))
+        except Exception: pass
+        try: self.E.log.w(f'IG 登入：' + (f'@{user}（有效）' if valid else '已過期或被登出，要重新貼' if valid is False else '問不到 IG（網路？），先當作還能用'))
+        except Exception: pass
 
     def _igdl_one(self, url):
         import urllib.request, urllib.parse, http.cookiejar

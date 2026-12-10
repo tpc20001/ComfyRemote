@@ -164,7 +164,7 @@ def t_ig():
         assert call('/api/igfile?f=secret.txt')[0] == 404 and call('/api/igfile?f=..%2Facc_20261101_120000.jpg')[0] == 404
         assert call('/api/igthumb?f=' + q)[0] == 200
         j = json.loads(call('/api/igck', {'v': 'sessionid=12345678%3Aabcdefghijklmnopqr%3A1;'})[1]); assert j['ok'] and j['set'], j
-        j = json.loads(call('/api/igck')[1]); assert j == {'ok': True, 'set': True, 't': j['t']} and 'abcdef' not in json.dumps(j), j
+        j = json.loads(call('/api/igck')[1]); assert j['set'] and set(j) <= {'ok', 'set', 't', 'user', 'valid', 'ck_t'} and 'abcdef' not in json.dumps(j), j   # 只回有沒有存、帳號名，不回 Cookie 內容
         assert not json.loads(call('/api/igck', {'v': 'bad!'})[1])['ok']
         j = json.loads(call('/api/igdir', {'dir': 'rel/path'})[1]); assert not j['ok']
         nd = os.path.join(d, 'IGx'); j = json.loads(call('/api/igdir', {'dir': nd})[1]); assert j['ok'] and str(G._igdl_dir()) == nd, j
