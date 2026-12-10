@@ -544,7 +544,7 @@ function psPaint(){const o=$('#psOv');if(!o)return;const s=PS.src;
   o.innerHTML=`<div class="pshd"><b>🦴 擺姿勢</b><select id="psS" class="gsel">${PS_SRC.map(([k,n])=>`<option value="${k}" ${k===s?'selected':''}>${n}</option>`).join('')}</select><button class="pill" id="psX">✕</button></div><div id="psB"></div>`;
   $('#psX').onclick=psClose;$('#psS').onchange=e=>{PS.src=e.target.value;LS.set('psrc',PS.src);psPaint()};const B=$('#psB');
   const up=`<button class="btn" id="psUp" style="margin-top:10px">📎 選剛存的姿勢圖</button><input type="file" id="psF" accept="image/*" style="display:none">`;
-  if(s==='m'){B.innerHTML=`<div class="mu" style="margin:4px 0 6px">拖紫色關節擺動作；下面拉桿轉身體看側面、俯視，轉過去再拖就是前後方向。</div><canvas id="psC" width="720" height="900" style="width:100%;max-height:58vh;object-fit:contain;background:radial-gradient(#1b2230,#0b0f14);border-radius:14px;touch-action:none"></canvas>
+  if(s==='m'){B.innerHTML=`<div class="mu" style="margin:4px 0 6px">拖紫色關節擺動作；<b>按住空白處拖＝轉人偶</b>（左右轉身、上下俯視），轉到側面再拖關節就是前後方向。</div><canvas id="psC" width="720" height="900" style="width:100%;max-height:58vh;object-fit:contain;background:radial-gradient(#1b2230,#0b0f14);border-radius:14px;touch-action:none"></canvas>
     <div class="row" style="gap:8px;align-items:center;margin:8px 0"><span class="mu">轉身</span><input type="range" id="psYaw" min="-180" max="180" value="${Math.round(PS.yaw*57.3)}" style="flex:1"><span class="mu">俯視</span><input type="range" id="psPit" min="-40" max="40" value="${Math.round(PS.pitch*57.3)}" style="width:28%"></div>
     <div class="row" style="gap:6px;flex-wrap:wrap">${Object.keys(PS_PRE).map(k=>`<button class="pill" data-pp="${k}">${k}</button>`).join('')}<button class="pill" id="psDet" title="下一版：裝好 DWPose 後從原圖抓姿勢">🔍 偵測原圖姿勢（下一版）</button></div>
     <button class="btn" id="psGo" style="margin-top:10px;width:100%">✔ 用這個姿勢</button>`;
@@ -553,11 +553,12 @@ function psPaint(){const o=$('#psOv');if(!o)return;const s=PS.src;
     B.querySelectorAll('[data-pp]').forEach(b=>b.onclick=()=>{psReset(b.dataset.pp);psDraw()});
     $('#psDet').onclick=()=>toast('下一版：先在「設定 → 🧩 裝節點」裝 DWPose，之後這顆可以從原圖抓姿勢',4500);
     const pt=e=>{const r=c.getBoundingClientRect(),sc=Math.min(r.width/c.width,r.height/c.height),ox=(r.width-c.width*sc)/2,oy=(r.height-c.height*sc)/2;return [(e.clientX-r.left-ox)/sc,(e.clientY-r.top-oy)/sc]};
-    c.onpointerdown=e=>{const [x,y]=pt(e),Q=PS.P.map(p=>psProj(p,c.width,c.height));let bi=-1,bd=1e9;Q.forEach((q,i)=>{if(i>13)return;const d=Math.hypot(q[0]-x,q[1]-y);if(d<bd){bd=d;bi=i}});if(bd>60)return;PS.sel=bi;c.setPointerCapture(e.pointerId);psDraw()};
-    c.onpointermove=e=>{if(PS.sel<0||!c.hasPointerCapture(e.pointerId))return;const [x,y]=pt(e),i=PS.sel,q=psProj(PS.P[i],c.width,c.height);const t=psUnproj(x,y,q[2],c.width,c.height),pa=PS_PAR[i];
+    c.onpointerdown=e=>{const [x,y]=pt(e),Q=PS.P.map(p=>psProj(p,c.width,c.height));let bi=-1,bd=1e9;Q.forEach((q,i)=>{if(i>13)return;const d=Math.hypot(q[0]-x,q[1]-y);if(d<bd){bd=d;bi=i}});c.setPointerCapture(e.pointerId);if(bd>60){PS.orb={x:e.clientX,y:e.clientY,yaw:PS.yaw,pit:PS.pitch};return}PS.sel=bi;psDraw()};   // V0.3.99 按在空白處拖＝轉人偶
+    c.onpointermove=e=>{if(PS.orb&&c.hasPointerCapture(e.pointerId)){const o=PS.orb;PS.yaw=o.yaw+(e.clientX-o.x)/150;PS.pitch=Math.max(-.7,Math.min(.7,o.pit+(e.clientY-o.y)/200));if(PS.yaw>Math.PI)PS.yaw-=2*Math.PI;if(PS.yaw<-Math.PI)PS.yaw+=2*Math.PI;$('#psYaw').value=Math.round(PS.yaw*57.3);$('#psPit').value=Math.max(-40,Math.min(40,Math.round(PS.pitch*57.3)));psDraw();return}
+      if(PS.sel<0||!c.hasPointerCapture(e.pointerId))return;const [x,y]=pt(e),i=PS.sel,q=psProj(PS.P[i],c.width,c.height);const t=psUnproj(x,y,q[2],c.width,c.height),pa=PS_PAR[i];
       let np=t;if(pa>=0&&i!==8&&i!==11){const P0=PS.P[pa],L=Math.hypot(...PS.P[i].map((v,k)=>v-P0[k])),d=t.map((v,k)=>v-P0[k]),n=Math.hypot(...d)||1;np=P0.map((v,k)=>v+d[k]/n*L)}
       const dl=np.map((v,k)=>v-PS.P[i][k]);const mv=i===1?[...Array(18).keys()]:[i,...psKids(i)];for(const j of mv)PS.P[j]=PS.P[j].map((v,k)=>v+dl[k]);psDraw()};
-    c.onpointerup=e=>{PS.sel=-1;psDraw()};
+    c.onpointerup=c.onpointercancel=e=>{PS.sel=-1;PS.orb=null;psDraw()};
     $('#psGo').onclick=()=>psOpenPose(768,1024).toBlob(b=>psUse(b,'手機 3D 人偶'),'image/png');return}
   if(s==='ope'||s==='pg'){const u=s==='ope'?'https://zhuyu1997.github.io/open-pose-editor/':'https://posegeni.com/';
     B.innerHTML=`<div class="snote" style="line-height:1.7">${s==='ope'?'3D 人偶，選關節用手指轉；擺好按它的「Generate」→ 存「OpenPose」那張圖到手機。':'挑一個現成姿勢（有 870 多個，可以換鏡頭角度）→ 下載骨架圖（OpenPose）到手機。'}<br>存好回來這裡，按下面「📎 選剛存的姿勢圖」。</div><a class="btn" href="${u}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:10px">打開 ${s==='ope'?'3D Openpose Editor':'Posegeni'} ↗</a>${up}`}
