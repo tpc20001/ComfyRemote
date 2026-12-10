@@ -171,7 +171,8 @@ def t_ig():
         assert call('/api/igfile?f=secret.txt')[0] == 404 and call('/api/igfile?f=..%2Facc_20261101_120000.jpg')[0] == 404
         assert call('/api/igthumb?f=' + q)[0] == 200
         j = json.loads(call('/api/igck', {'v': 'sessionid=12345678%3Aabcdefghijklmnopqr%3A1;'})[1]); assert j['ok'] and j['set'], j
-        j = json.loads(call('/api/igck')[1]); assert j['set'] and set(j) <= {'ok', 'set', 't', 'user', 'valid', 'ck_t'} and 'abcdef' not in json.dumps(j), j   # 只回有沒有存、帳號名，不回 Cookie 內容
+        j = json.loads(call('/api/igck')[1]); assert j['set'] and set(j) <= {'ok', 'set', 't', 'user', 'valid', 'ck_t', 'why', 'chk'} and 'abcdef' not in json.dumps(j), j   # 只回有沒有存、帳號名，不回 Cookie 內容
+        _nf = E.igdl()._ig_netscape(); _tx = _nf.read_text(); _nf.unlink(); assert _tx.startswith('# Netscape') and '\tsessionid\t' in _tx and _tx.count('.instagram.com') >= 1, _tx   # V0.4.09 yt-dlp 備案用的暫存 cookies
         assert not json.loads(call('/api/igck', {'v': 'bad!'})[1])['ok']
         j = json.loads(call('/api/igdir', {'dir': 'rel/path'})[1]); assert not j['ok']
         assert not json.loads(call('/api/posedet?img=..%2Fx')[1])['ok']   # V0.4.05 偵測姿勢：沒有 ComfyUI／怪檔名 → 好好回錯誤
