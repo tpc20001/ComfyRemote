@@ -1893,6 +1893,7 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
     sb.innerHTML=`<h2 class="stt">🎨 ComfyUI</h2><section class="ssec"><div class="srow"><b>連線</b>${k.ok?`<span style="color:var(--green);font-weight:800">● 已連上</span> ${esc(k.url)}<small>ComfyUI ${esc(k.ver)} · ${esc(k.gpu)}${k.vram&&k.vram[1]?' · VRAM 剩 '+fmtB(k.vram[0])+'／'+fmtB(k.vram[1]):''}</small>`:`<span style="color:var(--red);font-weight:800">● 連不到</span><small>${esc(k.err||'')}</small>`}</div>
      <div class="srow"><b>ComfyUI 網址</b><div class="row"><input id="cu" class="gsel" value="${esc(C.comfy_url||'')}" placeholder="自動（Desktop 8000、免安裝版 8188）"><button class="pill acc" id="cus">儲存</button></div><small>空白＝自動找。ComfyUI 跟這個程式在同一台電腦，用 http://127.0.0.1:埠號。</small></div>
      <div class="srow"><b>📥 IG 分享進來自動開始</b><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="sigauto" ${LS.get('igauto',true)?'checked':''}> 照片放好後倒數 3 秒，用上面的提示詞開始</label><small>IG 貼文按 ✈ 分享 → 選「__NAME__」。這支手機才有效；要先把 App 從主畫面移除再重新「加到主畫面」一次，分享選單才會出現</small></div>
+     <div class="srow"><b>⏰ 喚醒 3060（透過 1060）</b><input id="sw6u" class="gsel" style="width:100%" placeholder="1060 的網址：https://xxx.tailxxxx.ts.net:8765" value="${esc(W60().u)}"><input id="sw6p" class="gsel" type="password" style="width:100%;margin-top:6px" placeholder="1060 的網頁密碼" value="${esc(W60().pw)}"><small>3060 睡著、這頁連不到時，會出現「⏰ 喚醒 3060」按鈕，請 1060 的 TikLive 叫醒它。只有按按鈕才會叫，不會自己叫。網址密碼只存在這支手機</small></div>
      <div class="srow" style="padding-bottom:0"><b style="color:var(--accent)">🚀 開關 ComfyUI</b></div>
      <div class="srow"><b>ComfyUI 程式位置</b><input id="scexe" class="gsel" style="width:100%" placeholder="空的＝自動找 Comfy Desktop；免安裝版填 run_nvidia_gpu.bat 的完整路徑" value="${esc(C.comfy_exe||'')}"><small>${C._cexe?'目前用：'+esc(C._cexe):'⚠ 還沒找到 ComfyUI 程式：填 Comfy Desktop.exe 或 run_nvidia_gpu.bat 的完整路徑'}</small></div>
      <div class="srow"><b>🚀 直接啟動 ComfyUI</b>${segH('comfy_direct',C.comfy_direct===false?0:1,[[1,'開'],[0,'關']])}<small>${C.comfy_cmd&&C.comfy_cmd.cmd?`已學到啟動指令：打開／重開時直接開 ComfyUI 本體，不會停在 Comfy Desktop 首頁要你再點「打開 ComfyUI」。<br><code style="font-size:11px;word-break:break-all">${esc(C.comfy_cmd.cmd.slice(0,260))}</code> <button class="pill" id="sccx">清掉重學</button>`:'還沒學到：ComfyUI 開著時（自己點一次「打開 ComfyUI」）這邊會自動記下它怎麼啟動的，之後就能直接開'}</small></div>
@@ -1905,7 +1906,7 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
      <div class="srow"><b>全部做完後清 ComfyUI 記憶體</b>${segH('gen_free_idle',C.gen_free_idle===false?0:1,[[1,'開'],[0,'關']])}<small>排隊的都做完 1 分鐘，叫 ComfyUI 把模型從顯示卡和記憶體清掉（整晚跑完電腦比較輕）。你同時在 ComfyUI 自己玩的話可以關。</small></div>
      <div class="srow"><b>記憶體不夠失敗時自動再試一次</b>${segH('gen_auto_retry',C.gen_auto_retry===false?0:1,[[1,'開'],[0,'關']])}<small>清乾淨記憶體再跑一次，整晚排隊不會因為偶爾一次就少一張。</small></div>
      <div class="srow"><b>一張超過幾分鐘算失敗</b>${segH('gen_timeout_min',+C.gen_timeout_min,[[10,'10'],[30,'30'],[60,'60'],[120,'120'],[240,'240']])}</div></section>`;
-    $('#cus').onclick=()=>setVal('comfy_url',$('#cu').value.trim());{const x=$('#scexe');if(x)x.onchange=()=>setVal('comfy_exe',x.value.trim())}{const x=$('#sigauto');if(x)x.onchange=()=>{LS.set('igauto',x.checked);toast(x.checked?'IG 分享進來會自動開始':'IG 分享進來只放照片，不自動開始')}}{const x=$('#sccx');if(x)x.onclick=async()=>{await setVal('comfy_cmd',{});x.closest('small').textContent='清掉了：下次 ComfyUI 開著時會重新學'}}$('#hfs').onclick=()=>{const v=$('#hft').value.trim();if(!v)return toast('先貼上金鑰');setVal('hf_token',v);$('#hft').value=''};}
+    $('#cus').onclick=()=>setVal('comfy_url',$('#cu').value.trim());{const x=$('#scexe');if(x)x.onchange=()=>setVal('comfy_exe',x.value.trim())}{const f=()=>{LS.set('w1060',{u:$('#sw6u').value.trim(),pw:$('#sw6p').value});toast('1060 設定存好了')};if($('#sw6u')){$('#sw6u').onchange=f;$('#sw6p').onchange=f}}{const x=$('#sigauto');if(x)x.onchange=()=>{LS.set('igauto',x.checked);toast(x.checked?'IG 分享進來會自動開始':'IG 分享進來只放照片，不自動開始')}}{const x=$('#sccx');if(x)x.onclick=async()=>{await setVal('comfy_cmd',{});x.closest('small').textContent='清掉了：下次 ComfyUI 開著時會重新學'}}$('#hfs').onclick=()=>{const v=$('#hft').value.trim();if(!v)return toast('先貼上金鑰');setVal('hf_token',v);$('#hft').value=''};}
   else if(c==='look'){sb.innerHTML=`<h2 class="stt">🎨 外觀與通知</h2><section class="ssec"><div class="srow"><b>深色／淺色</b>${segH('_mode',LS.get('mode','dark'),[['dark','🌙 深色'],['light','☀ 淺色']])}</div>
      <div class="srow"><b>版面</b>${segH('_view',document.body.classList.contains('pc')?'pc':'m',[['m','📱 手機版'],['pc','🖥 網頁版（大螢幕）']])}<small>只影響這支手機／這個瀏覽器。</small></div></section>
      <section class="ssec"><h3>做好通知</h3><div class="srow"><label class="row"><input type="checkbox" id="ntv" ${LS.get('nt_vib',true)?'checked':''}> <b>📳 震動</b></label><small>做好一張震一下（iPhone 的瀏覽器不支援震動）</small></div>
@@ -2149,7 +2150,41 @@ async function igShare(text){igsStop();IGSH={};igsBan('📥 IG 分享：叫電�
     let c=3;const tick=()=>{if(IGSH!==me)return;if(c<=0){clearInterval(me.cd);igsStop();toast('▶ 開始');GNOASK=true;return gGo().finally(()=>{GNOASK=false})}
       igsBan(`✔ ${GIMGS.length} 張照片放好了 · <b>${c}</b> 秒後開始：「${esc(p.length>24?p.slice(0,24)+'…':p)}」 <button class="pill acc" id="igsnow">現在開始</button>`,'ok');$('#igsnow').onclick=()=>{c=0;tick()};c--};
     tick();me.cd=setInterval(tick,1000)},2000)}
-async function boot(){let h={};try{h=await (await fetch('/api/hello',{headers:{'x-app-token':TOK}})).json()}catch(e){$('#v').innerHTML='<div class="empty">連不到電腦（Tailscale 有開嗎？電腦開著嗎？）</div>';return}
+// ================= V0.3.86 ⏰ 喚醒 3060：3060 睡著時這頁是從手機的快取打開的，按按鈕請 1060（TikLive 主程式）送網路喚醒封包
+// 規則：只有按按鈕才喚醒（不自動、不定時）；1060 的網址密碼只存在這支手機；查 1060 最快 5 秒一次、只在按了喚醒後的 3 分鐘內
+const W60=()=>LS.get('w1060',{u:'',pw:''});
+async function w60(path,body){const c=W60(),u=c.u.replace(/\/+$/,'');const ac=new AbortController(),t=setTimeout(()=>ac.abort(),10000);
+  try{const o={credentials:'include',signal:ac.signal,headers:{'X-TLM-PW':c.pw}};if(body!==undefined){o.method='POST';o.headers['Content-Type']='application/json';o.body=JSON.stringify(body)}
+    let r=await fetch(u+path,o);
+    if(r.status===401&&path!=='/login'){const L=await fetch(u+'/login',{method:'POST',credentials:'include',signal:ac.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({pw:c.pw})});
+      if(!L.ok){const j=await L.json().catch(()=>({}));return {ok:false,message:L.status===429?'1060 密碼錯太多次，5 分鐘後再試':(j.message||'1060 的網頁密碼不對')}}
+      r=await fetch(u+path,o)}
+    return await r.json().catch(()=>({ok:false,message:'1060 回的不是預期的資料（網址對嗎？）'}))}
+  catch(e){return {ok:false,net:true,message:/^http:/i.test(u)&&location.protocol==='https:'?'1060 的網址要用 https（Tailscale 的 ts.net 網址），http 會被手機瀏覽器擋掉':'1060 也連不到（Tailscale 沒開？1060 的 TikLive 沒開？或 TikLive 還沒開放這個網頁呼叫它）'}}
+  finally{clearTimeout(t)}}
+let WAKE=null;
+function offline(){const c=W60(),last=LS.get('w60t',0),ago=last?Math.round((Date.now()-last)/60000):null;
+  $('#tabs').innerHTML='';$('#v').innerHTML=`<div class="card" style="max-width:520px;margin:30px auto;text-align:center">
+    <div style="font-size:40px">😴</div><h3 style="margin:6px 0">連不到 3060</h3><div class="mu">3060 沒開機或睡著了（或 Tailscale 沒開）</div>
+    ${c.u?`<button class="btn" id="wk" style="margin-top:14px">⏰ 喚醒 3060（透過 1060）</button><div id="wkm" class="mu" style="margin-top:8px">${ago!=null?`上次喚醒：${ago<1?'剛剛':ago+' 分鐘前'}`:''}</div>`:''}
+    <details ${c.u?'':'open'} style="margin-top:14px;text-align:left"><summary class="mu">⚙ 1060 設定${c.u?'':'（要先填才能喚醒）'}</summary>
+      <div class="mu" style="margin:8px 0 4px">1060 的網址（TikLive 視窗上的手機網址，用 https 的 ts.net 網址）</div><input id="w6u" class="gsel" style="width:100%" placeholder="https://xxx.tailxxxx.ts.net:8765" value="${esc(c.u)}">
+      <div class="mu" style="margin:8px 0 4px">1060 的網頁密碼（TikLive「🔑 設定網頁密碼」那組，只存在這支手機）</div><input id="w6p" class="gsel" type="password" style="width:100%" value="${esc(c.pw)}">
+      <button class="pill acc" id="w6s" style="margin-top:8px">儲存</button></details>
+    <button class="pill" id="wkr" style="margin-top:14px">🔄 再連一次</button></div>`;
+  $('#w6s').onclick=()=>{LS.set('w1060',{u:$('#w6u').value.trim(),pw:$('#w6p').value});toast('存好了');offline()};
+  $('#wkr').onclick=()=>{$('#v').innerHTML='<div class="empty">連線中…</div>';boot()};
+  if($('#wk'))$('#wk').onclick=wakeGo;if(WAKE)wakeShow()}
+function wakeShow(){const b=$('#wk'),m=$('#wkm');if(!b||!WAKE)return;const s=Math.round((Date.now()-WAKE.t0)/1000);b.disabled=true;b.textContent=`喚醒中… ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;if(m)m.textContent=WAKE.msg||''}
+async function wakeGo(){if(WAKE)return;const r=await w60('/api/pc/helper/wake',{pw:W60().pw});const m=$('#wkm');
+  if(!r.ok){if(m)m.textContent='✖ '+(r.message||'叫不起來');return}
+  LS.set('w60t',Date.now());WAKE={t0:Date.now(),msg:r.message||'喚醒封包送出去了',awake:false};wakeShow();
+  const tk=setInterval(wakeShow,1000);
+  WAKE.iv=setInterval(async()=>{const w=WAKE;if(!w)return;
+    if(Date.now()-w.t0>180000){clearInterval(w.iv);clearInterval(tk);WAKE=null;offline();const m=$('#wkm');if(m)m.textContent='叫不醒：3060 可能關機了（不是睡眠）、沒插網路線，或 BIOS 的網路喚醒沒開';return}
+    if(!w.awake){const j=await w60('/api/pc/helper/live');if(j&&j.set===false){w.msg='1060 還沒設定幫手電腦：TikLive → 工具 → 🤝 幫手電腦'}else if(j&&j.awake){w.awake=true;w.msg='3060 醒了，等 ComfyRemote 起來…'}else w.msg=(j&&j.net)?j.message:'還在睡…（開機大約 30 秒～2 分鐘）';return}
+    try{const h=await (await fetch('/api/hello',{headers:{'x-app-token':TOK}})).json();if(h&&h.ver){clearInterval(w.iv);clearInterval(tk);WAKE=null;toast('✔ 3060 醒了');boot()}}catch(e){}},5000)}
+async function boot(){let h={};try{const ac=new AbortController();setTimeout(()=>ac.abort(),9000);h=await (await fetch('/api/hello',{headers:{'x-app-token':TOK},signal:ac.signal})).json()}catch(e){return offline()}
   $('#ver').textContent='V'+h.ver;if(!h.authed)return showLogin();const PS=LS.get('pshare',null);if(PS){LS.set('pshare',null);if(Date.now()-PS.at<600000){CUR='gen';LS.set('tab','gen')}else PS.t=''}tabs();show();if(PS&&PS.t)setTimeout(()=>igShare(PS.t),300);sysFabInit();hsInit();if(new URLSearchParams(location.search).get('hs'))setTimeout(hsOpen,500);setTimeout(cuGet,3000);setInterval(()=>{if(!document.hidden)cuGet()},600000)}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 boot();
