@@ -174,6 +174,10 @@ def t_ig():
         j = json.loads(call('/api/igck')[1]); assert j['set'] and set(j) <= {'ok', 'set', 't', 'user', 'valid', 'ck_t'} and 'abcdef' not in json.dumps(j), j   # 只回有沒有存、帳號名，不回 Cookie 內容
         assert not json.loads(call('/api/igck', {'v': 'bad!'})[1])['ok']
         j = json.loads(call('/api/igdir', {'dir': 'rel/path'})[1]); assert not j['ok']
+        assert not json.loads(call('/api/posedet?img=..%2Fx')[1])['ok']   # V0.4.05 偵測姿勢：沒有 ComfyUI／怪檔名 → 好好回錯誤
+        import posedet; r = posedet.parse([{'canvas_width': 512, 'canvas_height': 1024, 'people': [{'pose_keypoints_2d': [10, 20, 1] * 5 + [0, 0, 0] * 13}, {'pose_keypoints_2d': [0, 0, 1, 500, 1000, 1, 5, 5, 1, 9, 9, 1]}]}])
+        assert r['ok'] and len(r['kps']) == 18 and r['kps'][1] == [500, 1000, 1] and r['w'] == 512, r
+        assert not posedet.parse({'people': []})['ok']
         nd = os.path.join(d, 'IGx'); j = json.loads(call('/api/igdir', {'dir': nd})[1]); assert j['ok'] and str(G._igdl_dir()) == nd, j
     finally: S.close()
 

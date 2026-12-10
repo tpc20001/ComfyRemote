@@ -740,6 +740,11 @@ class WebServer:
 
     def api_iginfo(self, req): return jresp(self.E().igdl().info())
 
+    def api_posedet(self, req):   # V0.4.05 🔍 偵測原圖姿勢（ComfyUI 的 DWPose）
+        import posedet
+        try: return jresp(posedet.detect(self.E(), req.q('img') or ''))
+        except Exception as ex: return jresp({'ok': False, 'message': f'抓骨架失敗：{ex}'})
+
     def api_dlsearch(self, req):   # V0.4.04 打字搜尋 YouTube／B 站／SoundCloud
         return jresp(self.E().igdl().search(req.q('q') or '', req.q('w') or 'yt'))
 
