@@ -751,6 +751,13 @@ class WebServer:
             if not re.fullmatch(r'[\w.\-]+', img) or not (E.data / 'inputs' / img).is_file(): return jresp({'ok': False, 'message': '找不到這張照片'})
             it = {'id': uuid.uuid4().hex[:10], 'name': str(d.get('name') or '衣服')[:40], 'cat': str(d.get('cat') or '其他')[:20], 'img': img, 't': time.time()}
             L.insert(0, it); msg = f'👗 存進衣服庫「{it["cat"]}」'
+        elif op == 'file':   # V0.4.19 從「⬇ 下載」或歷史紀錄的結果存進衣服庫
+            src = d.get('src'); fn = str(d.get('f') or '')
+            p = E.igdl().file(fn) if src == 'dl' else E.gen_file(fn) if src == 'out' else None
+            if not p or not Path(p).is_file(): return jresp({'ok': False, 'message': '找不到這張'})
+            img = E.gen_save_input(Path(p).read_bytes(), Path(p).stem[:30])
+            it = {'id': uuid.uuid4().hex[:10], 'name': str(d.get('name') or Path(p).stem)[:40], 'cat': str(d.get('cat') or '其他')[:20], 'img': img, 't': time.time()}
+            L.insert(0, it); msg = f'👗 存進衣服庫「{it["cat"]}」'
         elif op == 'del': L = [x for x in L if x.get('id') != d.get('id')]; msg = '刪掉了'
         elif op == 'edit':
             for x in L:

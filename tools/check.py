@@ -228,6 +228,9 @@ def t_ig():
         (E.data / 'inputs').mkdir(exist_ok=True); (E.data / 'inputs' / 'cl1.jpg').write_bytes(b'x')   # V0.4.16 衣服庫
         jo = json.loads(call('/api/outfits', {'op': 'save', 'img': 'cl1.jpg', 'name': '紅洋裝', 'cat': '洋裝'})[1]); assert jo['ok'] and jo['items'][0]['img'] == 'cl1.jpg', jo
         assert not json.loads(call('/api/outfits', {'op': 'save', 'img': '../x.jpg'})[1])['ok']
+        jo2 = json.loads(call('/api/outfits', {'op': 'file', 'src': 'dl', 'f': 'acc_20261101_120000.jpg', 'cat': '上衣'})[1]); assert jo2['ok'] and jo2['items'][0]['cat'] == '上衣' and (E.data / 'inputs' / jo2['items'][0]['img']).is_file(), jo2   # V0.4.19 從下載存進衣服庫
+        assert not json.loads(call('/api/outfits', {'op': 'file', 'src': 'dl', 'f': '../secret.txt'})[1])['ok']
+        call('/api/outfits', {'op': 'del', 'id': jo2['items'][0]['id']})
         assert json.loads(call('/api/outfits', {'op': 'del', 'id': jo['items'][0]['id']})[1])['items'] == []
         jt = json.loads(call('/api/tg')[1]); assert jt['ok'] and 'have' in jt and 'api_hash' not in json.dumps(jt), jt   # V0.4.14 Telegram 登入：只回狀態
         import tg as _tgm; assert _tgm.LINK.search('https://t.me/c/123456/78').group(2) == '123456' and _tgm.LINK.search('https://t.me/somechan/9').group(3) == 'somechan'

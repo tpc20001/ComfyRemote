@@ -426,7 +426,7 @@ body.pc .gtiles{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
 <nav id="tabs"></nav></header>
 <main id="v"></main>
 <div class="toast" id="toast"></div>
-<div id="ov"><div id="ovn"></div><button class="ovnav" id="ovp" title="上一張（←）">‹</button><button class="ovnav" id="ovnx" title="下一張（→）">›</button><img id="ovi"><div id="cmp"><img id="cmpa"><div id="cmpb"><img id="cmpbi"><img id="cmpsk" alt=""></div><div id="cmpl"><i></i></div><span class="cl">舊</span><span class="cr">新</span></div><div id="ovs"></div><div class="ovbot"><button id="ovp2">‹ 上一張</button><span id="ovn2"></span><button id="ovnx2">下一張 ›</button></div><div class="ovact"><button class="pill" id="ovr">✏ 再改這張</button><button class="pill" id="ovsk" style="display:none" title="在「新」那邊疊上當參考的骨架線，看有沒有照著擺">🦴 顯示參考骨骼</button><button class="pill" id="ovpng" style="display:none" title="綠色背景變透明，存成去背 PNG">⬇ 透明 PNG</button><button class="pill acc" id="ovo" style="display:none"></button><a class="pill" id="ovd" download>⬇ 存</a><button class="pill" id="ovsh" style="display:none">📤 分享</button></div>
+<div id="ov"><div id="ovn"></div><button class="ovnav" id="ovp" title="上一張（←）">‹</button><button class="ovnav" id="ovnx" title="下一張（→）">›</button><img id="ovi"><div id="cmp"><img id="cmpa"><div id="cmpb"><img id="cmpbi"><img id="cmpsk" alt=""></div><div id="cmpl"><i></i></div><span class="cl">舊</span><span class="cr">新</span></div><div id="ovs"></div><div class="ovbot"><button id="ovp2">‹ 上一張</button><span id="ovn2"></span><button id="ovnx2">下一張 ›</button></div><div class="ovact"><button class="pill" id="ovr">✏ 再改這張</button><button class="pill" id="ovof" title="這張存進衣服庫，之後換衣服用">👗 存進衣服庫</button><button class="pill" id="ovsk" style="display:none" title="在「新」那邊疊上當參考的骨架線，看有沒有照著擺">🦴 顯示參考骨骼</button><button class="pill" id="ovpng" style="display:none" title="綠色背景變透明，存成去背 PNG">⬇ 透明 PNG</button><button class="pill acc" id="ovo" style="display:none"></button><a class="pill" id="ovd" download>⬇ 存</a><button class="pill" id="ovsh" style="display:none">📤 分享</button></div>
 <div class="ovact sm"><button class="pill" id="ovm3" title="同一張照片、同一句，換隨機種子再做 3 張，挑最好的">🎲 再 3 張</button><button class="pill" id="ovc">⇆ 對比</button><button class="pill" id="ovab" style="display:none"></button><button class="pill" id="ovpair" style="display:none" title="原圖和結果拼成一張存到手機">💾 存對比圖</button><button class="pill" id="ovan" style="display:none" title="這張照片動起來（照片變影片）">🎬 動起來</button><button class="pill" id="ovfl" style="display:none" title="原圖當開始、這張當結束，做成影片">🎞 首尾幀</button><button class="pill" id="ovtpl" style="display:none" title="這張的提示詞存成「📚 範本」或加進「🏷 積木」">📌 存提示詞</button><button class="pill er" id="ovdel" style="display:none" title="放進回收桶">🗑</button><button class="pill" id="ovu" style="display:none">✨ 放大</button><button class="pill" id="ovx" title="關（也可以往下滑）">✖</button></div><div class="mu" style="margin-top:6px;color:#aaa">左右滑換張 · 往下滑關掉 · 點兩下放大</div></div>
 <div id="fpk"><div class="row"><b style="font-size:16px">🎞 從影片挑格</b><span class="grow"></span><button class="pill" id="fpx">✖ 關</button></div>
  <div class="mu" id="fpi" style="margin:2px 0 6px"></div><video id="fpv" playsinline muted preload="auto"></video>
@@ -563,6 +563,24 @@ function psExtra(g,W,H,v,sw,bk){if(!PS.X)return;const pr=p=>psProj(p,W,H,v||unde
     g.lineWidth=Math.max(1,sw*.5);PS_HE.forEach(([x,y],i)=>{if(!Q[x]||!Q[y])return;g.strokeStyle=`hsl(${i/PS_HE.length*360},100%,50%)`;g.beginPath();g.moveTo(Q[x][0],Q[x][1]);g.lineTo(Q[y][0],Q[y][1]);g.stroke()});
     g.fillStyle='#00f';Q.forEach(q=>{if(!q)return;g.beginPath();g.arc(q[0],q[1],Math.max(1,sw*.45),0,7);g.fill()})});
   if(PS.X.face&&!bk){g.fillStyle='#fff';PS.X.face.forEach(q=>{if(!(q[2]>0))return;const s=pr([PS.P[0][0]+q[0],PS.P[0][1]+q[1],PS.P[0][2]]);g.beginPath();g.arc(s[0],s[1],Math.max(1,sw*.35),0,7);g.fill()})}}
+// V0.4.19 人偶：復原／重做、鏡像、手勢、轉頭
+function psSnap(){if(!PS.P)return;PS.hist=(PS.hist||[]).concat([JSON.stringify({P:PS.P,X:PS.X})]).slice(-50);PS.fut=[]}
+function psUndo(d){const A=d>0?(PS.hist||[]):(PS.fut||[]),B=d>0?(PS.fut=PS.fut||[]):(PS.hist=PS.hist||[]);if(!A.length)return toast(d>0?'沒有可以復原的':'沒有可以重做的',1200);B.push(JSON.stringify({P:PS.P,X:PS.X}));const o=JSON.parse(A.pop());PS.P=o.P;PS.X=o.X;psDraw()}
+const PS_SWAP=[[2,5],[3,6],[4,7],[8,11],[9,12],[10,13],[14,15],[16,17]];
+function psMirror(){const P=PS.P.map(p=>[-p[0],p[1],p[2]]);PS_SWAP.forEach(([a,b])=>{const t=P[a];P[a]=P[b];P[b]=t});PS.P=P;
+  if(PS.X){const X={};if(PS.X.face)X.face=PS.X.face.map(q=>[-q[0],q[1],q[2]]);if(PS.X.lh)X.rh=PS.X.lh.map(q=>[-q[0],q[1],q[2]]);if(PS.X.rh)X.lh=PS.X.rh.map(q=>[-q[0],q[1],q[2]]);PS.X=X}}
+// 手：21 點（OpenPose 手），指向下的樣板，照「手肘→手腕」的方向轉過去
+const PS_HANDS=[['open','✋ 張開'],['fist','✊ 握拳'],['v','✌ YA'],['up','👍 讚']];
+function psHandPts(k){const F=[[-3,[[-3,2],[-5,4],[-6,6],[-7,8]]],[-1.5,[[-2,6],[-2,9],[-2,11],[-2,13]]],[0,[[0,6],[0,9.5],[0,12],[0,14]]],[1.5,[[2,6],[2,9],[2,11],[2,13]]],[3,[[3.5,5.5],[3.8,8],[4,9.5],[4,11]]]];
+  const curl=f=>f[1].map((q,j)=>j===0?q:[q[0]*.9,f[1][0][1]+(j===1?2:j===2?3.2:2.6)+(j===3?-1:0)]);   // 彎起來：指尖縮回掌心
+  const fingers=F.map((f,i)=>{const open=k==='open'||(k==='v'&&(i===1||i===2))||(k==='up'&&i===0);let q=open?f[1]:curl(f);if(k==='up'&&i===0)q=[[-3,2],[-5,1],[-6,-2],[-6.5,-5]];return q});
+  return [[0,0]].concat(...fingers)}
+function psHands(k){const P=PS.P,X=PS.X?{...PS.X}:{};[['rh',3,4],['lh',6,7]].forEach(([nm,el,wr])=>{const dx=P[wr][0]-P[el][0],dy=P[wr][1]-P[el][1],a=Math.atan2(dx,dy),c=Math.cos(a),s2=Math.sin(a),mir=nm==='lh'?-1:1;
+    X[nm]=psHandPts(k).map(([x,y])=>{x*=mir;return [x*c+y*s2,-x*s2+y*c,1]})});PS.X=X;toast('手勢套好了（左右手都一樣；可以再按「⇋ 鏡像」）',1800)}
+function psHead(k){const P=PS.P,n=P[1],H=[0,14,15,16,17];if(!PS.head0)PS.head0={};
+  if(k==='0'){const S=PS_STAND;const d=[P[1][0]-S[1][0],P[1][1]-S[1][1],P[1][2]-S[1][2]];H.forEach(i=>P[i]=S[i].map((v,j)=>v+d[j]));if(PS.X&&PS.X.face)PS.X.face=PS.X.face;return}
+  const ang=k==='l'||k==='u'?.45:-.45,c=Math.cos(ang),s2=Math.sin(ang);
+  H.forEach(i=>{const x=P[i][0]-n[0],y=P[i][1]-n[1],z=P[i][2]-n[2];if(k==='l'||k==='r')P[i]=[n[0]+x*c+z*s2,n[1]+y,n[2]-x*s2+z*c];else P[i]=[n[0]+x,n[1]+y*c-z*s2,n[2]+y*s2+z*c]})}
 function psBack(){if(!PS.P)return false;const q=PS.P.map(p=>psProj(p,100,100));return q[0][2]<q[1][2]-3}
 async function psUse(blob,how){toast('上傳姿勢圖…',2000);const r=await api('/api/gen_upload',await blob.arrayBuffer(),true);if(!r.ok)return toast('✖ 上傳失敗：'+(r.message||''),4000);
   GREF=r.img;LS.set('gref',GREF);gRef();const g=$('#gp');const bk=PS.src!=='ope'&&psBack();if(g&&!g.value.trim()){g.value='讓人物擺出參考圖姿勢'+(bk?'，背對鏡頭':'');g.dispatchEvent(new Event('input'))}   // V0.4.04 只有提示詞是空的才填，而且只填這一句
@@ -627,16 +645,20 @@ function dnOpen(){let ov=$('#dnOv');if(!ov){ov=document.createElement('div');ov.
   ov.querySelectorAll('[data-dn]').forEach(b=>b.onclick=()=>{const [n]=DN_WF[+b.dataset.dn];if(!have(n))return toast('還沒有這個流程：開著 ComfyUI 等 1 分鐘，或到「設定 → 流程」按「從官方範本抓」',5000);
     $('#gw').value=n;LS.set('gwf',n);gWfInfo();ov.style.display='none';toast('🕺 選好了：上面放照片和影片，按「開始」（第一次會比較久）',5000);scrollTo({top:0,behavior:'smooth'})})}
 // ---- V0.4.16 👗 衣服庫：衣服照片分類存起來（存在電腦），點一下當參考圖、提示詞空的就填「讓人物換上參考圖的衣服」
+async function ofSaveFile(src,f){const c=prompt('存進衣服庫：哪個分類？（'+OF_CATS.join('、')+'，或自己打新的）',LS.get('ofcat','上衣'));if(c===null)return;const cat=c.trim()||'其他';LS.set('ofcat',cat);
+  const r=await api('/api/outfits',{op:'file',src,f,cat});toast(r&&r.ok?r.message:'✖ '+((r&&r.message)||'沒存到'),3500)}
+const OF_MODES=[['all','整套','讓人物換上參考圖的衣服'],['top','只換上衣','讓人物換上參考圖的上衣，褲子、鞋子不變'],['bottom','只換褲裙','讓人物換上參考圖的褲子或裙子，上衣不變'],['shoes','只換鞋子','讓人物換上參考圖的鞋子'],['acc','加配件','讓人物戴上參考圖的配件（包包、帽子、首飾），衣服不變']];
 const OF_CATS=['上衣','褲子裙子','洋裝','外套','制服','泳裝','睡衣','鞋子包包','配件','其他'];let OF={cat:'',q:''};
 async function ofOpen(){let ov=$('#ofOv');if(!ov){ov=document.createElement('div');ov.id='ofOv';ov.style.cssText='position:fixed;inset:0;z-index:10050;background:var(--bg,#0d0f14);overflow:auto;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 20px';document.body.appendChild(ov)}ov.style.display='block';
   ov.innerHTML='<div class="mu" style="padding:12px">讀取衣服庫…</div>';const j=await api('/api/outfits');const L=(j&&j.items)||[];const cats=OF_CATS.concat([...new Set(L.map(x=>x.cat))].filter(c=>!OF_CATS.includes(c))).filter(c=>L.some(x=>x.cat===c));const cur=cats.includes(OF.cat)?OF.cat:'';
   ov.innerHTML=`<div class="row" style="gap:6px;align-items:center;margin-bottom:8px"><b style="flex:1;font-size:17px">👗 衣服庫 <span class="mu">${L.length} 件</span></b><button class="pill acc" id="ofAdd">📷 加衣服照片</button>${GREF?'<button class="pill" id="ofRef">＋ 現在的參考圖</button>':''}<button class="pill" id="ofX">✕</button></div>
    <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="pill ${cur?'':'acc'}" data-oc="">全部</button>${cats.map(c=>`<button class="pill ${c===cur?'acc':''}" data-oc="${esc(c)}">${esc(c)} <small>${L.filter(x=>x.cat===c).length}</small></button>`).join('')}</div>
+   <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center"><span class="mu">換：</span>${OF_MODES.map(([k,t])=>`<button class="pill ${LS.get('ofmode','all')===k?'acc':''}" data-om="${k}">${t}</button>`).join('')}</div>
    <input id="ofQ" class="gsel" style="width:100%;margin-bottom:8px" placeholder="🔎 找名字" value="${esc(OF.q)}">
    <div id="ofG" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">${L.filter(x=>(!cur||x.cat===cur)&&(!OF.q||String(x.name).toLowerCase().includes(OF.q.toLowerCase()))).map(x=>`<div class="ofI" data-id="${x.id}" style="position:relative;border-radius:10px;overflow:hidden;cursor:pointer;aspect-ratio:3/4;background:#111"><img src="${IMGT('inputs/'+x.img)}" loading="lazy" style="width:100%;height:100%;object-fit:cover"><small style="position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);padding:2px 4px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.name)}</small><button data-del="${x.id}" style="position:absolute;top:2px;right:2px;border:0;background:rgba(0,0,0,.55);color:#fff;border-radius:50%;width:24px;height:24px">✕</button><button data-ed="${x.id}" style="position:absolute;top:2px;left:2px;border:0;background:rgba(0,0,0,.55);color:#fff;border-radius:50%;width:24px;height:24px">✎</button></div>`).join('')||'<div class="mu" style="grid-column:1/-1;padding:16px;line-height:1.7">還沒有衣服。按「📷 加衣服照片」選幾張衣服照片（網拍圖、平拍、別人穿的都可以，一次可以選很多張），分類存起來；之後點一下就當參考圖，幫照片裡的人換上。</div>'}</div>
    <input type="file" id="ofF" accept="image/*" multiple style="display:none"><div id="ofM" class="mu" style="margin-top:8px"></div>`;
   const cat=d=>{const v=prompt('存到哪個分類？（'+OF_CATS.join('、')+'，或自己打新的）',d||LS.get('ofcat','上衣'));if(v===null)return null;const c=v.trim()||'其他';LS.set('ofcat',c);return c};
-  $('#ofX').onclick=()=>{ov.style.display='none'};ov.querySelectorAll('[data-oc]').forEach(b=>b.onclick=()=>{OF.cat=b.dataset.oc;ofOpen()});
+  $('#ofX').onclick=()=>{ov.style.display='none'};ov.querySelectorAll('[data-om]').forEach(b=>b.onclick=()=>{LS.set('ofmode',b.dataset.om);ofOpen()});ov.querySelectorAll('[data-oc]').forEach(b=>b.onclick=()=>{OF.cat=b.dataset.oc;ofOpen()});
   {const q=$('#ofQ');let tm=0;q.oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>{OF.q=q.value.trim();ofOpen().then(()=>{const q2=$('#ofQ');if(q2){q2.focus();q2.setSelectionRange(q2.value.length,q2.value.length)}})},350)}}
   if($('#ofRef'))$('#ofRef').onclick=async()=>{const n=prompt('這件衣服叫什麼？','衣服');if(n===null)return;const c=cat();if(c===null)return;const r=await api('/api/outfits',{op:'save',img:GREF,name:n.trim()||'衣服',cat:c});toast(r.message||'',3000);ofOpen()};
   $('#ofAdd').onclick=()=>$('#ofF').click();
@@ -647,7 +669,7 @@ async function ofOpen(){let ov=$('#ofOv');if(!ov){ov=document.createElement('div
     if(d){e.stopPropagation();if(!confirm('從衣服庫刪掉這件？'))return;await api('/api/outfits',{op:'del',id:d.dataset.del});return ofOpen()}
     if(ed){e.stopPropagation();const x=L.find(y=>y.id===ed.dataset.ed);const n=prompt('名字',x.name);if(n===null)return;const c=cat(x.cat);if(c===null)return;await api('/api/outfits',{op:'edit',id:x.id,name:n.trim()||x.name,cat:c});return ofOpen()}
     const it=e.target.closest('.ofI');if(!it)return;const x=L.find(y=>y.id===it.dataset.id);if(!x)return;
-    GREF=x.img;LS.set('gref',GREF);gRef();const g=$('#gp');if(g&&!g.value.trim()){g.value='讓人物換上參考圖的衣服';g.dispatchEvent(new Event('input'))}
+    GREF=x.img;LS.set('gref',GREF);gRef();const g=$('#gp'),om=(OF_MODES.find(m=>m[0]===LS.get('ofmode','all'))||OF_MODES[0]);if(g&&(!g.value.trim()||OF_MODES.some(m=>g.value.trim()===m[2]))){g.value=om[2];g.dispatchEvent(new Event('input'))}
     ov.style.display='none';toast(`👗 用「${x.name}」當參考圖：按「開始」就幫照片裡的人換上`,4500)}}
 async function psDetect(){const nm=(GIMGS||[]).find(x=>typeof x==='string'&&x);if(!nm)return toast('先在「🎨 生圖」放一張照片，再按偵測',4000);
   const b=$('#psDet');if(b){b.disabled=true;b.textContent='🔍 抓骨架中…（ComfyUI）'}let j=null;try{j=await api(U('/api/posedet',{img:nm}))}catch(e){}
@@ -664,11 +686,16 @@ function psPaint(){const o=$('#psOv');if(!o)return;const s=PS.src;
   const up=`<button class="btn" id="psUp" style="margin-top:10px">📎 選剛存的姿勢圖</button><input type="file" id="psF" accept="image/*" style="display:none">`;
   if(s==='m'){B.innerHTML=`<div class="mu" style="margin:4px 0 6px">拖紫色關節擺動作。<b>手機</b>：單指拖空白＝移動畫面、雙指捏＝放大縮小、雙指扭轉＝轉身（雙指上下＝俯視）。<b>電腦</b>：左鍵拖空白＝轉、右鍵拖＝移動、滾輪＝縮放。轉到側面再拖關節就是前後方向。（放大移動只是方便看，輸出的骨架圖不受影響）</div><canvas id="psC" width="${PS.bg?PS.bg.cw:720}" height="${PS.bg?PS.bg.ch:900}" style="width:100%;max-height:58vh;object-fit:contain;background:radial-gradient(#1b2230,#0b0f14);border-radius:14px;touch-action:none"></canvas>
     <div class="row" style="gap:8px;align-items:center;margin:8px 0"><span class="mu">轉身</span><input type="range" id="psYaw" min="-180" max="180" value="${Math.round(PS.yaw*57.3)}" style="flex:1"><span class="mu">俯視</span><input type="range" id="psPit" min="-40" max="40" value="${Math.round(PS.pitch*57.3)}" style="width:28%"></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px"><button class="pill" id="psUn" title="復原">↶ 復原</button><button class="pill" id="psRe" title="重做">↷ 重做</button><button class="pill" id="psMir" title="左右翻轉">⇋ 鏡像</button>
+      <span class="mu" style="align-self:center">手：</span>${PS_HANDS.map(([k,t])=>`<button class="pill" data-hd="${k}">${t}</button>`).join('')}
+      <span class="mu" style="align-self:center">頭：</span>${[['l','👈 看左'],['r','👉 看右'],['u','⬆ 抬頭'],['d','⬇ 低頭'],['0','正前方']].map(([k,t])=>`<button class="pill" data-hh="${k}">${t}</button>`).join('')}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap">${Object.keys(PS_PRE).map(k=>`<button class="pill" data-pp="${k}">${k}</button>`).join('')}<button class="pill" id="psZ0" title="放大、移動回原位">⟲ 畫面歸位</button><label class="pill" style="white-space:nowrap"><input type="checkbox" id="psGd" ${PS.gnd?'checked':''}> 🦶 腳貼地</label><button class="pill acc" id="psLib">📚 骨架庫</button><button class="pill" id="psSv">💾 存進骨架庫</button><button class="pill acc" id="psDet" title="用 ComfyUI 的 DWPose 從生圖的第一張照片抓動作">🔍 偵測原圖姿勢</button>${PS.bg&&PS.bg.im?`<label class="pill" style="white-space:nowrap"><input type="checkbox" id="psBgOn" ${PS.bgOn?'checked':''}> 🖼 疊原圖</label><button class="pill" id="psBgX">✕ 不用原圖</button>`:''}</div>
     <button class="btn" id="psGo" style="margin-top:10px;width:100%">✔ 用這個姿勢</button>`;
     const c=$('#psC');psDraw();
     $('#psYaw').oninput=e=>{PS.yaw=e.target.value/57.3;psDraw()};$('#psPit').oninput=e=>{PS.pitch=e.target.value/57.3;psDraw()};
-    B.querySelectorAll('[data-pp]').forEach(b=>b.onclick=()=>{psReset(b.dataset.pp);psDraw()});
+    B.querySelectorAll('[data-pp]').forEach(b=>b.onclick=()=>{psSnap();psReset(b.dataset.pp);psDraw()});
+    B.querySelectorAll('[data-hd]').forEach(b=>b.onclick=()=>{psSnap();psHands(b.dataset.hd);psDraw()});B.querySelectorAll('[data-hh]').forEach(b=>b.onclick=()=>{psSnap();psHead(b.dataset.hh);psDraw()});
+    $('#psUn').onclick=()=>psUndo(1);$('#psRe').onclick=()=>psUndo(-1);$('#psMir').onclick=()=>{psSnap();psMirror();psDraw()};
     $('#psDet').onclick=psDetect;$('#psLib').onclick=()=>{PS.src='lib';LS.set('psrc','lib');psPaint()};$('#psSv').onclick=async()=>{const n=prompt('這個姿勢叫什麼？','我的姿勢');if(n===null)return;const c=psCatPick();if(c===null)return;const cw=PS.bg?PS.bg.cw:720,ch=PS.bg?PS.bg.ch:900;const j=await psSave(PS.P,cw,ch,n.trim()||'姿勢',c,PS.bg&&PS.bg.nm||'',PS.X);toast(j.ok?j.message:'✖ '+(j.message||'沒存到'),3500)};if($('#psBgOn')){$('#psBgOn').onchange=e=>{PS.bgOn=e.target.checked;psDraw()};$('#psBgX').onclick=()=>{PS.bg=null;psPaint()}}
     const pt=e=>{const r=c.getBoundingClientRect(),sc=Math.min(r.width/c.width,r.height/c.height),ox=(r.width-c.width*sc)/2,oy=(r.height-c.height*sc)/2;return [(e.clientX-r.left-ox)/sc,(e.clientY-r.top-oy)/sc]};
     const syncS=()=>{$('#psYaw').value=Math.round(PS.yaw*57.3);$('#psPit').value=Math.max(-40,Math.min(40,Math.round(PS.pitch*57.3)))},wrap=y=>y>Math.PI?y-2*Math.PI:y<-Math.PI?y+2*Math.PI:y;
@@ -684,7 +711,7 @@ function psPaint(){const o=$('#psOv');if(!o)return;const s=PS.src;
       const mouse=e.pointerType==='mouse';
       if(mouse&&e.button!==0||(bd>60&&!mouse)){PS.pan={x:e.clientX,y:e.clientY,vx:PS.vx,vy:PS.vy};return}
       if(bd>60){PS.orb={x:e.clientX,y:e.clientY,yaw:PS.yaw,pit:PS.pitch};return}
-      PS.sel=bi;psDraw()};
+      psSnap();PS.sel=bi;psDraw()};
     c.onpointermove=e=>{if(!PS.ptr.has(e.pointerId))return;PS.ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});
       if(PS.g2&&PS.ptr.size===2){const g=PS.g2,t=two(),k=sc();PS.vz=Math.max(.4,Math.min(4,g.vz*t.d/g.d));PS.yaw=wrap(g.yaw+(t.a-g.a));PS.pitch=Math.max(-.7,Math.min(.7,g.pit+(t.my-g.my)/250));syncS();psDraw();return}
       if(PS.pan){const k=sc();PS.vx=PS.pan.vx+(e.clientX-PS.pan.x)*k;PS.vy=PS.pan.vy+(e.clientY-PS.pan.y)*k;psDraw();return}
@@ -1497,6 +1524,7 @@ function ovOpen(im,keep){OVCUR=im;$('#ovi').classList.remove('ovz');$('#cmp').cl
     if(SB)ab.textContent=AB?'↩ 比原圖':`🆚 比 ${nm(SB.wf)}`;
     if(old||AB){$('#cmpa').src=IMGU(AB?SB.outs[0]:old);$('#cmpbi').src=IMGU(im.dataset.big)}$('#cmp .cl').textContent=AB?nm(SB.wf):'舊';$('#cmp .cr').textContent=AB?nm(J.wf):'新';
     ab.onclick=()=>{LS.set('ovab',!AB);if(!AB)LS.set('cmp',true);ovOpen(im,true)};
+    {const of=$('#ovof');of.style.display=/\.(png|jpe?g|webp)$/i.test(im.dataset.big||'')?'':'none';of.onclick=()=>ofSaveFile('out',im.dataset.big)}   // V0.4.19
     {const sk=$('#ovsk'),si=$('#cmpsk'),has=!!(J&&J.ref&&old);sk.style.display=has?'':'none';const on=has&&LS.get('ovsk',false);   // V0.4.10 比較拉桿：在新圖上疊參考骨架
      if(has)si.src=IMGU('inputs/'+J.ref);si.style.display=on?'block':'none';sk.classList.toggle('acc',on);sk.textContent=on?'🦴 藏起骨骼':'🦴 顯示參考骨骼';
      sk.onclick=()=>{const v=!LS.get('ovsk',false);LS.set('ovsk',v);if(v){LS.set('cmp',true);cmpShow(true,true)}si.style.display=v?'block':'none';sk.classList.toggle('acc',v);sk.textContent=v?'🦴 藏起骨骼':'🦴 顯示參考骨骼'}}
@@ -1941,7 +1969,7 @@ function tkdDraw(){const d=TKD.d,R=TKD.root;if(!d||!R)return;const us={};d.items
   R.querySelector("#tkdO").onchange=e=>{TKD.o=e.target.value;try{localStorage.setItem("tkdO",TKD.o);}catch(x){}draw();};R.querySelector("#tkdRe").onclick=tkdLoad;
   R.querySelector("#tkdG").onclick=e=>{const c=e.target.closest(".tkdC");if(!c)return;const x=TKD.L[+c.dataset.i];if(TKD.sel&&x){if(TKD.sel.has(x.f))TKD.sel.delete(x.f);else TKD.sel.add(x.f);c.classList.toggle("on",TKD.sel.has(x.f));selPaint();return;}tkdPlay(+c.dataset.i);};}
 function tkdPlay(i){let ov=document.getElementById("tkdOv");if(!ov){ov=document.createElement("div");ov.id="tkdOv";ov.className="tkdOv";
-    ov.innerHTML=`<div class="tkdPh"><button data-k="x">✕</button><div class="tkdNm"></div><a class="tkdDl" data-k="dl">⬇ 存到手機</a></div>
+    ov.innerHTML=`<div class="tkdPh"><button data-k="x">✕</button><div class="tkdNm"></div><a class="tkdDl" data-k="dl">⬇ 存到手機</a><a class="tkdDl tkdOf" style="margin-left:6px">👗 衣服庫</a></div>
 <div class="tkdSt"><video class="tkdV" playsinline autoplay></video><img class="tkdI" alt="" hidden><video class="tkdN" playsinline muted preload="auto"></video><div class="tkdSw"><b></b><small></small><i><u></u></i></div></div>
 <input type="range" class="tkdSk" min="0" max="1000" value="0"><div class="tkdCt"><button data-k="pp">⏯</button><button data-k="prev">⏮</button><button data-k="next">⏭</button><select class="tkdRt">${[0.5,1,1.5,2,3].map(x=>`<option value="${x}"${x===TKD.rate?" selected":""}>${x}×</option>`).join("")}</select><span class="tkdTm">0:00 / 0:00</span></div>
 <div class="tkdTip">畫面上左右拖＝快轉／倒退（拖得快、拖得長＝跳得遠，慢慢拖＝細調）；上下滑＝換下一部／上一部</div>`;
@@ -1949,7 +1977,7 @@ function tkdPlay(i){let ov=document.getElementById("tkdOv");if(!ov){ov=document.
   TKD.i=i;const x=TKD.L[i];if(!x)return;const v=ov.querySelector(".tkdV"),im=ov.querySelector(".tkdI"),isI=(x.k||"v")==="i";TKD.img=isI;ov.classList.toggle("tkdImg",isI);
   if(isI){v.pause();v.removeAttribute("src");v.load();v.hidden=true;im.hidden=false;im.src=tkdF(x.f);}else{im.hidden=true;im.removeAttribute("src");v.hidden=false;v.src=tkdF(x.f);v.playbackRate=TKD.rate;const pk='tkdpos:'+x.f;v.onloadedmetadata=()=>{const p=+LS.get(pk,0);if(p>5&&p<v.duration-5){v.currentTime=p;if(typeof toast==='function')toast('▶ 從上次看到的地方繼續',1500)}};let lt=0;v.ontimeupdate=()=>{if(Date.now()-lt<3000)return;lt=Date.now();LS.set(pk,v.duration&&v.currentTime>v.duration-5?0:Math.floor(v.currentTime))};v.play().catch(()=>{});}   /* V0.4.15 記住看到哪 */
   ov.querySelector(".tkdNm").innerHTML=`<b>@${tkdE(x.u)}</b><small>${i+1}／${TKD.L.length} · 📅 ${tkdD(x.t)} · ⬇ ${tkdD(tkdDl(x))} · ${x.mb} MB</small>`;
-  const a=ov.querySelector(".tkdDl");a.href=tkdF(x.f,true);a.setAttribute("download",x.f);
+  const a=ov.querySelector(".tkdDl");a.href=tkdF(x.f,true);a.setAttribute("download",x.f);{const o=ov.querySelector(".tkdOf");o.style.display=isI?"":"none";o.onclick=e=>{e.preventDefault();ofSaveFile("dl",x.f)}}   /* V0.4.19 */
   const n=TKD.L[i+1],nv=ov.querySelector(".tkdN");if(n&&(n.k||"v")==="v"){nv.src=tkdF(n.f);nv.load();}else{nv.removeAttribute("src");if(n){const p=new Image();p.src=tkdF(n.f);}}}   /* 下一部先載好 */
 function tkdBind(ov){const v=ov.querySelector(".tkdV"),sk=ov.querySelector(".tkdSk"),tm=ov.querySelector(".tkdTm"),st=ov.querySelector(".tkdSt"),box=ov.querySelector(".tkdSw");
   const close=()=>{v.pause();v.removeAttribute("src");v.load();ov.remove();};
