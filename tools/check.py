@@ -232,6 +232,8 @@ def t_ig():
         jo2 = json.loads(call('/api/outfits', {'op': 'file', 'src': 'dl', 'f': 'acc_20261101_120000.jpg', 'cat': '上衣'})[1]); assert jo2['ok'] and jo2['items'][0]['cat'] == '上衣' and (E.data / 'inputs' / jo2['items'][0]['img']).is_file(), jo2   # V0.4.19 從下載存進衣服庫
         assert not json.loads(call('/api/outfits', {'op': 'file', 'src': 'dl', 'f': '../secret.txt'})[1])['ok']
         call('/api/outfits', {'op': 'del', 'id': jo2['items'][0]['id']})
+        jm = json.loads(call('/api/outfits', {'op': 'merge', 'items': [{'id': 'zz1', 'name': 'a', 'cat': 'b', 'img': 'cl1.jpg', 't': 1}, {'id': 'zz2', 'img': '../x.jpg'}]})[1]); assert jm['ok'] and 'zz1' in [x['id'] for x in jm['items']] and 'zz2' not in [x['id'] for x in jm['items']], jm   # V0.4.21 還原衣服庫
+        call('/api/outfits', {'op': 'del', 'id': 'zz1'}); assert not json.loads(call('/api/vframe?img=..%2Fx&t=1')[1])['ok']
         assert json.loads(call('/api/outfits', {'op': 'del', 'id': jo['items'][0]['id']})[1])['items'] == []
         jt = json.loads(call('/api/tg')[1]); assert jt['ok'] and 'have' in jt and 'api_hash' not in json.dumps(jt), jt   # V0.4.14 Telegram 登入：只回狀態
         import tg as _tgm; assert _tgm.LINK.search('https://t.me/c/123456/78').group(2) == '123456' and _tgm.LINK.search('https://t.me/somechan/9').group(3) == 'somechan'

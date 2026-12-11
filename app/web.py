@@ -493,6 +493,15 @@ class WebServer:
         try: return jresp({'ok': True, 'img': self.E().gen_save_input(req.body, '手機' + (f'，影片第 {req.q("tag")[1:].lstrip("0") or 0} 格' if req.q('tag') else ''), req.q('tag') or '')})
         except Exception as ex: return self._gen_err(ex)
 
+    def api_vframe(self, req):   # V0.4.21 影片抽一格（例如拿來偵測姿勢）：生圖照片裡的影片＋第幾秒 → 存成一張照片
+        E = self.E(); nm = str(req.q('img') or ''); p = E.data / 'inputs' / nm
+        if not re.fullmatch(r'[\w.\-]+', nm) or not p.is_file(): return jresp({'ok': False, 'message': '找不到這支影片'})
+        try:
+            I = E.video_info(p); t = max(0.0, min(float(req.q('t') or 0), max(0.0, I['dur'] - 0.05)))
+            b = E.video_frame(p, int(t * I['fps']), I['fps'], side=1280)
+            return jresp({'ok': True, 'img': E.gen_save_input(b, f'{p.stem[:20]} 第 {t:.1f} 秒'), 'dur': I['dur']})
+        except Exception as ex: return self._gen_err(ex)
+
     def api_dl2gen(self, req):   # V0.4.20 「⬇ 下載」的檔（影片、照片）直接放進生圖（例如當跳舞影片）
         p = self.E().igdl().file(str((req.json() or {}).get('f') or ''))
         if not p: return jresp({'ok': False, 'message': '找不到這個檔'})
@@ -757,6 +766,12 @@ class WebServer:
             if not re.fullmatch(r'[\w.\-]+', img) or not (E.data / 'inputs' / img).is_file(): return jresp({'ok': False, 'message': '找不到這張照片'})
             it = {'id': uuid.uuid4().hex[:10], 'name': str(d.get('name') or '衣服')[:40], 'cat': str(d.get('cat') or '其他')[:20], 'img': img, 't': time.time()}
             L.insert(0, it); msg = f'👗 存進衣服庫「{it["cat"]}」'
+        elif op == 'merge':   # V0.4.21 備份還原：加回沒有的（照片要還在這台電腦）
+            have = {x.get('id') for x in L}; n = 0
+            for x in (d.get('items') or [])[:5000]:
+                if isinstance(x, dict) and x.get('id') not in have and re.fullmatch(r'[\w.\-]+', str(x.get('img') or '')) and (E.data / 'inputs' / x['img']).is_file():
+                    L.append({k: x.get(k) for k in ('id', 'name', 'cat', 'img', 't')}); n += 1
+            msg = f'加回 {n} 件衣服'
         elif op == 'file':   # V0.4.19 從「⬇ 下載」或歷史紀錄的結果存進衣服庫
             src = d.get('src'); fn = str(d.get('f') or '')
             p = E.igdl().file(fn) if src == 'dl' else E.gen_file(fn) if src == 'out' else None
