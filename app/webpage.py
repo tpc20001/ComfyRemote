@@ -27,8 +27,8 @@ header{position:sticky;top:0;z-index:20;background:var(--nav);border-bottom:1px 
 .rt{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0;flex:1;margin-left:8px}
 .ver{font-size:11px;color:var(--sub);border:1px solid var(--line);border-radius:8px;padding:1px 6px;white-space:nowrap;font-variant-numeric:tabular-nums}
 
-nav{display:flex;gap:6px;padding:0 10px 8px}
-nav button{flex:2 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--tab);border:1px solid var(--line);color:var(--sub);border-radius:9px;padding:8px 0;font-weight:700}
+nav{display:flex;gap:4px;padding:0 8px 8px}
+nav button{flex:2 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13.5px;background:var(--tab);border:1px solid var(--line);color:var(--sub);border-radius:9px;padding:8px 0;font-weight:700}
 nav button.on{background:var(--tabon);border-color:var(--tabline);color:var(--strong)}nav button.tset{flex:1 1 0;font-size:13px}
 nav em{font-style:normal;margin-left:5px;background:var(--green);color:#06210f;border-radius:9px;padding:0 6px;font-size:11px}
 main{padding:10px 10px calc(30px + var(--safe))}
@@ -464,7 +464,7 @@ function showLogin(){$('#tabs').innerHTML='';$('#v').innerHTML=`<div id="login">
   $('#go').onclick=go;$('#pin').onkeydown=e=>{if(e.key==='Enter')go()};setTimeout(()=>$('#pin').focus(),100)}
 
 // ---- 分頁：生圖／歷史紀錄／設定（效能、背景、排隊在上面正中間的浮動按鈕）
-const TABS=[['gen','🎨 生圖',rGen,''],['cmp','🧪 比較',rCmp,''],['hist','歷史紀錄',rHist,''],['ig','⬇ 下載',rIg,''],['set','設定',rSet,'tset']];
+const TABS=[['gen','🎨 Comfy',rGen,''],['sd','⚡ Stable',rSd,''],['cmp','🧪 比較',rCmp,''],['hist','歷史',rHist,''],['ig','⬇ 下載',rIg,''],['set','設定',rSet,'tset']];
 let CUR=new URLSearchParams(location.search).get('tab')||LS.get('tab','gen'),TIMER=null;if(!TABS.find(x=>x[0]===CUR))CUR='gen';
 function tabs(){$('#tabs').innerHTML=TABS.map(([k,n,_f,c])=>`<button data-t="${k}" class="${k===CUR?'on':''} ${c}">${n}${k==='gen'?'<em id="nrun" hidden></em>':''}</button>`).join('');
   $$('#tabs button').forEach(b=>b.onclick=()=>{CUR=b.dataset.t;LS.set('tab',CUR);tabs();show();scrollTo(0,0)});hh();if(typeof cuBadge==='function'&&CUI)cuBadge()}
@@ -2090,6 +2090,69 @@ async function igckPaint(n){const e=$("#igckS");if(!e)return;let j=null;try{j=aw
     +`<div class="mu" style="margin-top:4px;font-size:12px">這一小時用登入問了 ${j.hits_h}／30 次、今天 ${j.hits_d}／150 次；不登入 ${j.pub_h}／60 次</div>`+' <button class="pill" id="igckR" style="height:28px">🔄 問帳號</button>'):"";
     const r=$("#igckR");if(r)r.onclick=async()=>{r.disabled=true;r.textContent="排隊問 IG…";await api("/api/igck",{recheck:1}).catch(()=>{});setTimeout(igckPaint,25000)}}
   if(j&&j.set&&j.full&&!j.user&&!j.who_err&&(n||0)<12)setTimeout(()=>igckPaint((n||0)+1),5000)}   // V0.4.24 問完一定顯示帳號或原因
+// ---- V0.4.29 ⚡ Stable 分頁：stable-diffusion.cpp（C++／CUDA 引擎，跟 ComfyUI 分開；模型跟 ComfyUI 共用）
+let SDI=null,SDK=LS.get('sdk','fastwan'),SDR='';
+const sdP=()=>(SDI&&SDI.presets||[]).find(p=>p.key===SDK)||(SDI&&SDI.presets||[])[0];
+async function rSd(again){let r;try{r=await api('/api/sd')}catch(e){if(!again)$('#v').innerHTML='<div class="gcard">連不到電腦</div>';return}
+  if(CUR!=='sd')return;SDI=r;if(!again||!$('#sdRoot')){sdBuild();return}sdSt();sdMod();sdRes()}
+function sdBuild(){const P=sdP();if(P)SDK=P.key;
+  $('#v').innerHTML=`<div id="sdRoot" style="display:grid;gap:12px">
+<section class="gcard"><b style="color:var(--strong)">⚡ Stable（stable-diffusion.cpp）</b>
+<p class="mu" style="font-size:13px;margin:6px 0 0">用 C++ 直接叫顯示卡（CUDA）跑，不經過 Python，比較省記憶體。<b>跟「🎨 Comfy」完全分開</b>：這裡出錯不會影響 Comfy 生圖；模型跟 ComfyUI 共用，同一個檔不會下載兩次。這裡跑的時候 Comfy 生圖會先等。</p>
+<div id="sdSt" style="margin-top:8px"></div></section>
+<section class="gcard"><div class="ghd"><span class="gnum">1</span><b>選要測的</b></div>
+<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px" id="sdPk">${SDI.presets.map(p=>`<button class="pill ${p.key===SDK?'acc':''}" data-k="${p.key}">${esc(p.name)}</button>`).join('')}</div>
+<div class="mu" style="font-size:12.5px;margin-top:6px" id="sdDesc"></div><div id="sdMod" style="margin-top:6px"></div></section>
+<section class="gcard" id="sdImgC"><div class="ghd"><span class="gnum">2</span><b>照片（可以不選）</b></div>
+<label class="drop" style="display:block;margin-top:6px;text-align:center;cursor:pointer" id="sdDrop"><input type="file" accept="image/*" id="sdF" hidden><div id="sdImgV"></div></label>
+<div class="mu" style="font-size:12px;margin-top:4px">選了就當影片的第一格；不選＝只照文字做。<a href="#" id="sdImgX">清掉照片</a></div></section>
+<section class="gcard"><div class="ghd"><span class="gnum">3</span><b>提示詞</b></div>
+<textarea id="sdT" style="width:100%;box-sizing:border-box;min-height:90px;margin-top:6px" placeholder="例如：a young woman in a pink dress dancing in a sunny park, smooth motion">${esc(LS.get('sdp',''))}</textarea>
+<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center" id="sdSz"></div>
+<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center" id="sdFr"></div>
+<div class="row" style="gap:6px;margin-top:6px;align-items:center"><span class="mu">種子</span><input id="sdSeed" class="gsel" inputmode="numeric" placeholder="空白＝隨機（要跟 Comfy 比就填同一個數字）" value="${esc(LS.get('sdseed',''))}"></div>
+<div class="row" style="gap:8px"><button class="btn" id="sdGo" style="flex:2">▶ 開始</button><button class="btn" id="sdStop" style="flex:1;background:var(--btn);color:var(--text)">■ 停</button></div>
+<div id="sdJob" style="margin-top:8px"></div></section>
+<section class="gcard"><div class="ghd"><b>結果（用了幾秒）</b><span class="grow"></span><span class="mu" style="font-size:12px">秒數＝從開始載入模型到做完</span></div><div id="sdRes" style="display:grid;gap:10px;margin-top:8px"></div></section></div>`;
+  $('#sdPk').onclick=e=>{const b=e.target.closest('[data-k]');if(!b)return;SDK=b.dataset.k;LS.set('sdk',SDK);$$('#sdPk .pill').forEach(x=>x.classList.toggle('acc',x===b));sdForm();sdMod()};
+  $('#sdT').oninput=e=>LS.set('sdp',e.target.value);$('#sdSeed').oninput=e=>LS.set('sdseed',e.target.value.replace(/[^0-9]/g,''));
+  $('#sdF').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('#sdImgV').innerHTML='上傳中…';try{const b=await shrink(f);const r=await api('/api/gen_upload',await b.arrayBuffer(),true);if(r&&r.ok){LS.set('sdimg',r.img)}else toast((r&&r.message)||'上傳失敗')}catch(x){toast('上傳失敗')}sdImg()};
+  $('#sdImgX').onclick=e=>{e.preventDefault();LS.set('sdimg','');sdImg()};
+  $('#sdGo').onclick=async()=>{const P=sdP();const d={a:'run',preset:SDK,prompt:$('#sdT').value.trim(),size:LS.get('sdsz_'+SDK,P.size),frames:+LS.get('sdfr',49),img:P.photo?LS.get('sdimg',''):'',seed:$('#sdSeed').value.trim()||-1};
+    if(!d.prompt){toast('先打提示詞');return}const r=await api('/api/sd',d);toast(r.message||'失敗',3000);rSd(true)};
+  $('#sdStop').onclick=async()=>{const r=await api('/api/sd',{a:'stop'});toast(r.message||'');rSd(true)};
+  $('#sdSt').onclick=async e=>{const b=e.target.closest('[data-sa]');if(!b)return;const a=b.dataset.sa;
+    if(a==='uninstall'&&!confirm('移除 sd.cpp 程式？（模型不會刪）'))return;const r=await api('/api/sd',{a});toast(r.message||'',3000);rSd(true)};
+  $('#sdMod').onclick=async e=>{const b=e.target.closest('#sdDl');if(!b)return;const r=await api('/api/sd',{a:'dl',preset:SDK});toast(r.message||'',3000);rSd(true)};
+  $('#sdRes').onclick=async e=>{const b=e.target.closest('[data-sdel]');if(!b)return;if(!confirm('刪掉這個結果？'))return;await api('/api/sd',{a:'del',id:b.dataset.sdel});SDR='';rSd(true)};
+  sdForm();sdSt();sdMod();sdRes()}
+function sdForm(){const P=sdP();if(!P)return;$('#sdDesc').textContent=P.desc;$('#sdImgC').style.display=P.photo?'':'none';sdImg();
+  const SZ={sq:'⬜ 方形',por:'📱 直的',lan:'🖥 橫的'},cs=LS.get('sdsz_'+SDK,P.size);
+  $('#sdSz').innerHTML='<span class="mu">尺寸</span>'+P.sizes.map(k=>`<button class="pill ${k===cs?'acc':''}" data-z="${k}">${SZ[k]||k}</button>`).join('');
+  $('#sdSz').onclick=e=>{const b=e.target.closest('[data-z]');if(!b)return;LS.set('sdsz_'+SDK,b.dataset.z);sdForm()};
+  const cf=+LS.get('sdfr',49);$('#sdFr').style.display=P.kind==='vid'?'':'none';
+  $('#sdFr').innerHTML='<span class="mu">長度</span>'+SDI.frames.map(f=>`<button class="pill ${f===cf?'acc':''}" data-f="${f}">${Math.round((f-1)/16)} 秒（${f} 格）</button>`).join('');
+  $('#sdFr').onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;LS.set('sdfr',+b.dataset.f);sdForm()}}
+function sdImg(){const n=LS.get('sdimg','');$('#sdImgV').innerHTML=n?`<img src="${IMGT('inputs/'+n)}" style="max-width:100%;max-height:22vh;border-radius:8px">`:'<div style="padding:14px 0">📷 點這裡選照片</div>'}
+function sdSt(){const I=SDI.install||{};let h='';
+  if(I.state==='run'){const p=I.size?Math.min(100,I.got/I.size*100):0;h=`<div>⬇ ${esc(I.msg)} ${I.size?fmtB(I.got)+'／'+fmtB(I.size):''}</div><div style="height:6px;background:var(--line);border-radius:3px;margin:6px 0"><div style="height:6px;width:${p}%;background:var(--accent);border-radius:3px"></div></div><button class="pill" data-sa="cancel_install">取消</button>`}
+  else if(!SDI.installed)h=`${I.state==='fail'?`<div class="err" style="display:block;margin-bottom:6px">${esc(I.msg)}</div>`:''}<button class="pill acc" data-sa="install" style="padding:8px 14px">⬇ 安裝 sd.cpp（從 GitHub 官方抓 Windows CUDA 版，約 0.5～1 GB）</button><div class="mu" style="font-size:12px;margin-top:4px">只放在 ComfyRemote 的 Data 資料夾，不改系統、不用管理員權限。要 NVIDIA 驅動支援 CUDA 12（一般新的驅動都可以）。</div>`;
+  else h=`<div>✔ 已安裝 <b>${esc(SDI.tag||'')}</b>${SDI.when?' · '+new Date(SDI.when*1000).toLocaleDateString():''}</div><div class="row" style="gap:6px;margin-top:6px"><button class="pill" data-sa="install">⟳ 更新到最新版</button><button class="pill" data-sa="uninstall">🗑 移除</button></div>${I.state==='done'?`<div class="mu" style="font-size:12px;margin-top:4px">${esc(I.msg)}</div>`:''}`;
+  $('#sdSt').innerHTML=h;
+  const J=SDI.job;let j='';
+  if(J){const p=J.pct||0;j=`<div class="bgsC"><b>${J.state==='run'?'⏳':J.state==='done'?'✔':J.state==='fail'?'✖':'·'} ${esc(J.name)}</b> <span class="mu">${J.t0?Math.round(Date.now()/1000-J.t0)+' 秒':''}</span><div>${esc(J.msg||'')}</div>${J.state==='run'?`<div style="height:6px;background:var(--line);border-radius:3px;margin:6px 0"><div style="height:6px;width:${p}%;background:var(--accent);border-radius:3px"></div></div>`:''}${SDI.q?`<div class="mu">後面還排了 ${SDI.q} 個</div>`:''}<details style="margin-top:4px"><summary class="mu">看 sd.cpp 的訊息</summary><pre style="white-space:pre-wrap;font-size:11px;max-height:30vh;overflow:auto">${esc((SDI.log||[]).join('\n'))}</pre></details></div>`}
+  $('#sdJob').innerHTML=j}
+function sdMod(){const P=sdP();if(!P)return;const M=P.models,miss=M.filter(m=>!m.ok),dling=miss.some(m=>m.dl&&(m.dl.state==='run'||m.dl.state==='wait'));
+  $('#sdMod').innerHTML=M.map(m=>{const d=m.dl||{},pc=d.size?Math.min(100,(d.got||0)/d.size*100):0;return `<div style="font-size:12.5px">${m.ok?'✔':d.state==='run'?'⬇':'⚠'} ${esc(m.file)} <span class="mu">${esc(m.folder)}${!m.ok&&m.size?' · '+fmtB(m.size):''}${!m.ok&&d.msg?' · '+esc(d.msg):''}</span>${d.state==='run'?`<div style="height:4px;background:var(--line);border-radius:2px"><div style="height:4px;width:${pc}%;background:var(--accent)"></div></div>`:''}</div>`}).join('')
+    +(miss.length&&!dling?`<button class="pill acc" id="sdDl" style="margin-top:6px">⬇ 下載缺的模型（約 ${fmtB(miss.reduce((a,m)=>a+(m.size||0),0))}，放進 ComfyUI 的模型資料夾）</button>`:'')
+    +(miss.length?'':'<div class="mu" style="font-size:12px">模型都齊了 ✔</div>')}
+function sdRes(){const R=SDI.results||[],k=R.length+':'+(R[0]?R[0].id:'');if(k===SDR)return;SDR=k;
+  $('#sdRes').innerHTML=R.length?R.map(r=>r.fail?`<div class="bgsC"><b>✖ ${esc(r.name)}</b> <span class="mu">${new Date(r.t*1000).toLocaleString()}</span><div class="err" style="display:block">${esc(r.fail)}</div><div class="mu" style="font-size:12px">${esc(r.prompt||'').slice(0,120)}</div><details><summary class="mu">訊息</summary><pre style="white-space:pre-wrap;font-size:11px">${esc((r.log||[]).join('\n'))}</pre></details><button class="pill" data-sdel="${r.id}">刪掉</button></div>`
+    :`<div class="bgsC">${ISV(r.file)?`<video src="${IMGU(r.file)}" controls playsinline loop preload="metadata" style="width:100%;max-height:60vh;border-radius:8px;background:#000"></video>`:`<a href="${IMGU(r.file)}" target="_blank"><img src="${IMGT(r.file)}" style="width:100%;border-radius:8px"></a>`}
+<div style="margin-top:6px"><b>${esc(r.name)}</b> <span class="mu">${new Date(r.t*1000).toLocaleString()}</span></div>
+<div style="font-size:13.5px">⏱ <b>${r.secs} 秒</b>（載入 ${r.load} 秒${r.speed?' · 每步 '+esc(r.speed):''}${r.steps?' · '+r.steps+' 步':''}）· ${r.w}×${r.h}${r.frames>1?' · '+r.frames+' 格':''} · 種子 ${r.seed}</div>
+<div class="mu" style="font-size:12px">${esc(r.prompt||'').slice(0,200)}${r.img?' · 有照片':''}${r.tag?' · '+esc(r.tag):''}</div>
+<div class="row" style="gap:6px;margin-top:4px"><a class="pill" href="${U('/api/img',{f:r.file,dl:1})}">⬇ 存下來</a><button class="pill" data-sdel="${r.id}">刪掉</button></div></div>`).join(''):'<div class="mu">還沒有結果</div>'}
 async function rIg(again){if(again)return;
   $('#v').innerHTML=`<div class="gcard igdA"><b style="color:var(--strong)">⬇ 下載</b><p class="mu" style="font-size:13px;margin:6px 0 10px">貼任何網址（IG、YouTube、TikTok、FB、X、Threads、小紅書、B 站、Telegram 公開頻道…，可以一次貼很多個），電腦會自己判斷用什麼抓；<b>沒有網址就當成搜尋</b>。<b>照片會自動加進「🎨 生圖」的照片</b>（累加，不洗掉）；影片存在下面的資料夾。也可以在 App 裡按「分享」直接選 ComfyRemote。登入、cookies 在「設定 → ⬇ 下載與 IG 登入」。</p>
 <textarea id="igt" placeholder="貼網址：https://www.instagram.com/p/…、https://youtu.be/…、https://t.me/頻道/123…

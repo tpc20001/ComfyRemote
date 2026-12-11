@@ -844,6 +844,13 @@ class WebServer:
         tmp = f.with_suffix('.tmp'); tmp.write_text(json.dumps(L, ensure_ascii=False), encoding='utf-8'); os.replace(tmp, f)
         return jresp({'ok': True, 'message': msg, 'items': L})
 
+    def api_sd(self, req):   # V0.4.29 ⚡ Stable 分頁：stable-diffusion.cpp（安裝要按、跑之前讓 ComfyUI 清顯示卡）
+        S = self.E().sd()
+        if req.method != 'POST': return jresp(S.info())
+        d = req.json() or {}
+        if d.get('a') in ('install', 'uninstall', 'run'): self.E().log.w(f'📱 手機：Stable {d.get("a")} {d.get("preset") or ""}')
+        return jresp(S.act(d))
+
     def api_tg(self, req):   # V0.4.14 Telegram 登入（api_id／api_hash、手機、驗證碼、兩步驟密碼；只存在電腦，不寫日誌）
         t = self.E().tg()
         if req.method != 'POST': return jresp(t.info())

@@ -226,6 +226,23 @@ def t_ig():
         with _zf.ZipFile(_b, 'w') as z: z.writestr('OpenPoses/坐姿/chair.json', json.dumps({'canvas_width': 512, 'canvas_height': 768, 'people': [{'pose_keypoints_2d': [100, 200, 1] * 18}]})); z.writestr('x/readme.txt', 'hi')
         jj = json.loads(call('/api/poseimp?n=a.zip', _b.getvalue(), raw=True)[1]); assert jj['ok'] and len(jj['items']) == 1 and jj['items'][0]['cat'] == '坐姿' and jj['items'][0]['name'] == 'chair' and jj['items'][0]['w'] == 512, jj
         assert not json.loads(call('/api/poseimp?n=x.json', b'{}', raw=True)[1])['ok']
+        import sdcpp   # V0.4.29 ⚡ Stable 分頁：沒安裝／缺模型 → 好好講；裝了（假的 exe）→ 指令組得對；模型清單同一個檔只列一次
+        Sd = E.sd(); Sd._dirs = lambda folder: [E.data / 'm' / folder]
+        I = json.loads(call('/api/sd')[1]); assert I['ok'] and not I['installed'] and {p['key'] for p in I['presets']} == {'zimg', 'fastwan', 'wan5b'}, I
+        sj = json.loads(call('/api/sd', {'a': 'run', 'preset': 'zimg', 'prompt': 'cat'})[1]); assert not sj['ok'] and '安裝' in sj['message'], sj
+        assert not json.loads(call('/api/sd', {'a': 'run', 'preset': 'nope'})[1])['ok'] and not json.loads(call('/api/sd', {'a': 'run', 'preset': 'fastwan', 'prompt': 'x', 'img': '../a.jpg'})[1])['ok']
+        bd = Sd.home / 'bin' / 'x'; bd.mkdir(parents=True, exist_ok=True); (bd / sdcpp.EXE).write_bytes(b'')
+        sj = json.loads(call('/api/sd', {'a': 'run', 'preset': 'fastwan', 'prompt': 'x'})[1]); assert not sj['ok'] and 'fastwan2.2' in sj['message'], sj
+        for _f, fo, nm in sdcpp.PRESETS['fastwan']['files']: (E.data / 'm' / fo).mkdir(parents=True, exist_ok=True); (E.data / 'm' / fo / nm[0]).write_bytes(b'0')
+        cmd, W, H = Sd.build('fastwan', 'a dog', '', E.data / 'in.png', 'lan', 81, 7, E.data / 'o.webm')
+        assert cmd[1:3] == ['-M', 'vid_gen'] and (W, H) == (832, 480) and cmd[cmd.index('--video-frames') + 1] == '81' and cmd[cmd.index('-i') + 1].endswith('in.png') and '--offload-to-cpu' in cmd and cmd[cmd.index('--t5xxl') + 1].endswith('umt5-xxl-encoder-Q8_0.gguf'), cmd
+        assert E.model_src('umt5-xxl-encoder-Q8_0.gguf')[0] == 'text_encoders' and E.model_src('fastwan2.2_ti2v_5b_fullattn.safetensors')[1].endswith('/transformer/diffusion_pytorch_model.safetensors')
+        assert sdcpp.friendly('ggml_cuda: CUDA error: out of memory').startswith('顯示卡記憶體不夠')
+        shutil.rmtree(Sd.home / 'bin', ignore_errors=True)
+        import comfy as _cm; _rm = _cm.required_models; _cm.required_models = lambda *a, **k: [('UNETLoader', 'unet_name', 'big.safetensors', 'diffusion_models')] * 2 + [('VAELoader', 'vae_name', 'v.safetensors', 'vae')]
+        _wl, _cs = E.gen_wf_load, E.comfy_status; E.gen_wf_load = lambda wf: {}; E.comfy_status = lambda *a, **k: {'ok': False, 'err': 'x'}
+        try: assert [m['file'] for m in E.gen_models('x')] == ['big.safetensors', 'v.safetensors']
+        finally: _cm.required_models, E.gen_wf_load, E.comfy_status = _rm, _wl, _cs
         (E.data / 'inputs').mkdir(exist_ok=True); (E.data / 'inputs' / 'cl1.jpg').write_bytes(b'x')   # V0.4.16 衣服庫
         jo = json.loads(call('/api/outfits', {'op': 'save', 'img': 'cl1.jpg', 'name': '紅洋裝', 'cat': '洋裝'})[1]); assert jo['ok'] and jo['items'][0]['img'] == 'cl1.jpg', jo
         assert not json.loads(call('/api/outfits', {'op': 'save', 'img': '../x.jpg'})[1])['ok']

@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.29",
+  "date": "2026-12-11",
+  "items": [
+   "⚡ 新分頁「Stable」（在「🎨 Comfy」右邊，原本的「生圖」改名叫「🎨 Comfy」）：用 stable-diffusion.cpp（C++ 直接叫 CUDA，不經過 Python）跑圖、跑影片，跟 ComfyUI 完全分開，出錯不影響 Comfy 生圖。第一次按「⬇ 安裝 sd.cpp」會從 GitHub 官方抓 Windows CUDA 版放進 Data 資料夾（不改系統）。三個可以測：Z-Image Turbo 文字生圖、FastWan 5B 影片（3 步）、Wan 2.2 5B 影片（標準 20 步，跟 ComfyUI 官方範本同一個模型，方便比速度）。模型跟 ComfyUI 共用，缺的一鍵下載。每個結果都記用了幾秒、每步幾秒。跑的時候 Comfy 生圖先等、ComfyUI 先清顯示卡|模型清單：同一個檔在流程裡出現兩次（例如影片換角色兩段都讀同一個 16.65GB 主模型）只列一次，總大小也不會算兩倍（本來就只會下載一次）"
+  ]
+ },
+ {
   "version": "0.4.28",
   "date": "2026-12-11",
   "items": [

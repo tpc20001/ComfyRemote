@@ -938,6 +938,11 @@ class Engine:
         b = os.path.basename(str(fn).replace('\\', '/'))
         s = self.MODEL_SRC.get(b)
         if s: return s
+        try:
+            import sdcpp as _sd                                               # V0.4.29 ⚡ Stable 分頁要的模型（跟 ComfyUI 共用資料夾）
+            s = _sd.MODEL_SRC.get(b)
+            if s: return s
+        except ImportError: pass
         x = (self.cfg.get('model_src_x') or {}).get(b)
         return tuple(x) if x else None
 
@@ -1269,8 +1274,10 @@ class Engine:
     def gen_models(self, wf, C=None):
         if C is None:
             st = self.comfy_status(); C = comfy.Comfy(st['url']) if st['ok'] else None
-        get = self._obj_info(C); out = []
+        get = self._obj_info(C); out = []; seen = set()
         for cls, inp, fn, folder in comfy.required_models(self.gen_wf_load(wf), get):
+            if fn in seen: continue                                            # V0.4.29 同一個檔（例如兩段影片各讀一次主模型）只列一次
+            seen.add(fn)
             typ, _o = comfy._spec(get(cls), inp); opts = typ if isinstance(typ, list) else (_o.get('options') if typ == 'COMBO' else None)
             ok = None if opts is None else (fn in opts or fn.replace('/', '\\') in opts or fn.replace('\\', '/') in opts)
             src = self.model_src(fn)
@@ -2573,7 +2580,7 @@ class Engine:
                         st = self.comfy_status()
                         if st['ok']: comfy.Comfy(st['url']).free(); self._last_wf = None; self.log.w('生圖：排隊的都做完了，叫 ComfyUI 清掉記憶體')
                     except Exception as ex: self.log.w(f'生圖：做完清記憶體失敗（不影響）：{ex}')
-                if self.gen_q and not self.gen_active and not self.bg_hold('gen'):
+                if self.gen_q and not self.gen_active and not self.bg_hold('gen') and not getattr(self, 'sd_busy', False):   # V0.4.29 ⚡ Stable 在用顯示卡 → Comfy 生圖先等
                     st = self.comfy_status()
                     if not st['ok']:
                         if not self.gen_wait: self.log.w(f'生圖：連不到 ComfyUI，{len(self.gen_q)} 個工作等它開'); self.gen_wait_t = time.time()
@@ -2697,6 +2704,14 @@ class Engine:
             if J.get('pid') and not ok_end:               # 我們這邊失敗了：ComfyUI 那邊還在跑的要停掉，不然後面的工作要排在它後面等
                 try: C.cancel(J['pid']); self.log.w(f'生圖：#{jid} 失敗，叫 ComfyUI 停掉還在跑的（prompt {J["pid"][:8]}）')
                 except Exception: pass
+
+    def sd(self):
+        """V0.4.29 ⚡ Stable 分頁（stable-diffusion.cpp，見 sdcpp.py）."""
+        t = getattr(self, '_sd', None)
+        if t is None:
+            import sdcpp as _sd
+            t = self._sd = _sd.SDCPP(self)
+        return t
 
     def tg(self):
         """V0.4.14 Telegram 登入版下載（tg.py）."""
