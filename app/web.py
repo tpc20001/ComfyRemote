@@ -844,6 +844,14 @@ class WebServer:
         tmp = f.with_suffix('.tmp'); tmp.write_text(json.dumps(L, ensure_ascii=False), encoding='utf-8'); os.replace(tmp, f)
         return jresp({'ok': True, 'message': msg, 'items': L})
 
+    def api_joblog(self, req):   # V0.4.33 下載一個工作的紀錄（設定＋過程＋每 5 秒的 CPU／記憶體／顯示卡）
+        E = self.E()
+        try: jid = int(req.q('id') or 0)
+        except Exception: jid = 0
+        p = E.joblog_path(jid)
+        if not jid or not p.is_file(): return jresp({'ok': False, 'message': '這個工作還沒有紀錄（V0.4.33 之後跑的才有）'})
+        return Resp(200, p.read_bytes(), 'text/plain; charset=utf-8', {'Content-Disposition': f"attachment; filename=job_{jid}.txt"})
+
     def api_sd(self, req):   # V0.4.29 ⚡ Stable 分頁：stable-diffusion.cpp（安裝要按、跑之前讓 ComfyUI 清顯示卡）
         S = self.E().sd()
         if req.method != 'POST': return jresp(S.info())

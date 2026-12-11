@@ -116,7 +116,7 @@ class Log:
     KEEP = 10
 
     def __init__(self, d):
-        self.d = Path(d); self.d.mkdir(parents=True, exist_ok=True); self.lock = threading.Lock(); self.tail = deque(maxlen=600)
+        self.d = Path(d); self.d.mkdir(parents=True, exist_ok=True); self.lock = threading.Lock(); self.tail = deque(maxlen=600); self.taps = []
 
     def _rotate(self, p):
         try:
@@ -130,7 +130,11 @@ class Log:
     def w(self, msg, f='app_log.txt'):
         th = threading.current_thread().name
         line = f'[{now_s()}] [{th}] {msg}' if f == 'app_log.txt' and th != 'MainThread' else f'[{now_s()}] {msg}'
-        if f == 'app_log.txt': self.tail.append(line)
+        if f == 'app_log.txt':
+            self.tail.append(line)
+            for tp in list(getattr(self, 'taps', []) or []):                    # V0.4.33 工作紀錄：跑的時候順便抄一份
+                try: tp(line)
+                except Exception: pass
         with self.lock:
             try:
                 p = self.d / f; self._rotate(p)
@@ -257,7 +261,7 @@ class Store:
 # ---------------------------------------------------------------- 效能（不用 psutil：Windows API／Linux /proc；顯示卡用 nvidia-smi）
 class Perf:
     def __init__(self, log):
-        self.log = log; self.cpu = 0.0; self.ram = 0.0; self.ram_used = 0; self.ram_total = 0; self.gpu = None
+        self.log = log; self.cpu = 0.0; self.ram = 0.0; self.ram_used = 0; self.ram_total = 0; self.gpu = None; self.commit_used = 0; self.commit_total = 0
         self.H = {k: deque(maxlen=180) for k in ('cpu', 'ram', 'gpu', 'enc', 'dec', 'vram')}; self._ct = None; self.stop = False
         self.smi = shutil.which('nvidia-smi') or (r'C:\Windows\System32\nvidia-smi.exe' if IS_WIN and Path(r'C:\Windows\System32\nvidia-smi.exe').exists() else '')
         threading.Thread(target=self._loop, name='Perf', daemon=True).start()
@@ -281,11 +285,13 @@ class Perf:
                 _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong), ('ullTotalPhys', ctypes.c_ulonglong), ('ullAvailPhys', ctypes.c_ulonglong),
                             ('a', ctypes.c_ulonglong), ('b', ctypes.c_ulonglong), ('c', ctypes.c_ulonglong), ('d', ctypes.c_ulonglong), ('e', ctypes.c_ulonglong)]
             m = MS(); m.dwLength = ctypes.sizeof(MS); ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            self.commit_used, self.commit_total = m.a - m.b, m.a                    # 認可（實體記憶體＋分頁檔／SSD）：超過實體記憶體＝在借 SSD
             return m.ullTotalPhys - m.ullAvailPhys, m.ullTotalPhys
         d = {}
         with open('/proc/meminfo') as fh:
             for ln in fh:
                 k, v = ln.split(':', 1); d[k] = int(v.split()[0]) * 1024
+        self.commit_used = d['MemTotal'] - d.get('MemAvailable', 0) + d.get('SwapTotal', 0) - d.get('SwapFree', 0); self.commit_total = d['MemTotal'] + d.get('SwapTotal', 0)
         return d['MemTotal'] - d.get('MemAvailable', 0), d['MemTotal']
 
     def _loop(self):
@@ -1288,6 +1294,41 @@ class Engine:
             if m['ok'] is None: m['ok'] = True; m['unknown'] = True
         return out
 
+    def _models_dirs(self, folder):
+        """V0.4.33 這種模型可能放的所有資料夾（ComfyUI 登記的＋Desktop 設定的），找 .part 接著下載用."""
+        out = []
+        try:
+            st = self.comfy_status()
+            if st['ok']:
+                fp = comfy.Comfy(st['url']).get_json('/internal/folder_paths', timeout=10).get(folder)
+                paths = fp[0] if isinstance(fp, list) and fp and isinstance(fp[0], list) else (fp if isinstance(fp, list) else [])
+                out += [Path(x) for x in paths if isinstance(x, str)]
+        except Exception: pass
+        try:
+            S = json.loads((Path(os.environ.get('APPDATA', '')) / 'Comfy Desktop' / 'settings.json').read_text(encoding='utf-8'))
+            out += [Path(x) / folder for x in (S.get('modelsDirs') or []) if isinstance(x, str)]
+        except Exception: pass
+        seen = set(); res = []
+        for d in out:
+            k = str(d).lower()
+            if k not in seen: seen.add(k); res.append(d)
+        return res
+
+    def _dl_pend(self, fn, on):
+        """V0.4.33 還沒下載完的記在設定裡：ComfyRemote 重開（更新、當掉）後自動接著下載."""
+        P = dict(self.cfg.get('dl_pending') or {})
+        if on:
+            D = self.dl.get(fn) or {}
+            P[fn] = {k: D.get(k) for k in ('folder', 'url', 'size', 'dst')}
+        else: P.pop(fn, None)
+        self.cfg.set('dl_pending', P)
+
+    def _dl_restore(self):
+        for fn, v in (self.cfg.get('dl_pending') or {}).items():
+            if fn in self.dl or not isinstance(v, dict) or not v.get('url'): continue
+            self.dl[fn] = {'file': fn, 'folder': v.get('folder'), 'url': v.get('url'), 'size': v.get('size') or 0, 'dst': v.get('dst'), 'got': 0, 'state': 'wait', 'msg': '上次沒下載完，接著下載', 'speed': 0}
+            self.log.w(f'⬇ 上次沒下載完：{fn}，自動接著下載')
+
     def _models_dir(self, folder):
         """ComfyUI 放這種模型的資料夾：先問 ComfyUI（/internal/folder_paths），問不到看 ComfyUI Desktop 的設定."""
         try:
@@ -1310,8 +1351,9 @@ class Engine:
             src = self.model_src(fn)
             if not src: continue
             D = self.dl.get(fn)
-            if D and D['state'] in ('wait', 'run', 'done'): continue
+            if D and D['state'] in ('wait', 'run', 'done', 'retry'): continue
             self.dl[fn] = {'file': fn, 'folder': src[0], 'url': src[1], 'size': src[2], 'got': 0, 'state': 'wait', 'msg': '排隊中', 'speed': 0}; n += 1
+            self._dl_pend(fn, True)
         if n: self.log.w(f'⬇ 下載模型：排了 {n} 個')
         return n
 
@@ -1320,9 +1362,12 @@ class Engine:
         if not D: return False
         if D['state'] == 'run': D['cancel'] = True
         elif D['state'] == 'wait': D['state'] = 'stop'; D['msg'] = '已取消'
+        D['user_stop'] = True; self._dl_pend(fn, False)
         return True
 
     def _dl_boss(self):
+        try: self._dl_restore()
+        except Exception: self.log.err('接著下載上次的模型')
         while self.alive():
             try:
                 D = next((d for d in self.dl.values() if d['state'] == 'wait'), None)
@@ -1375,9 +1420,18 @@ class Engine:
         import urllib.request
         t = self.task('dl', f'⬇ {D["file"]}')
         try:
-            d = self._models_dir(D['folder'])
+            d = None; base = os.path.basename(D['file']); best = -1
+            cands = ([Path(D['dst']).parent] if D.get('dst') else []) + self._models_dirs(D['folder'])   # V0.4.33 先找有沒有下載到一半的 .part（不管在哪個模型資料夾）→ 從那裡接著
+            for c in cands:
+                try:
+                    if (c / base).is_file(): d = c; best = 1 << 62; break
+                    pp = c / (base + '.part')
+                    if pp.is_file() and pp.stat().st_size > best: best = pp.stat().st_size; d = c
+                except Exception: pass
+            if d is None: d = self._models_dir(D['folder'])
             if d is None: raise RuntimeError('找不到 ComfyUI 的模型資料夾（ComfyUI 開著再試一次）')
-            d.mkdir(parents=True, exist_ok=True); dst = d / os.path.basename(D['file']); part = dst.with_name(dst.name + '.part')
+            d.mkdir(parents=True, exist_ok=True); dst = d / base; part = dst.with_name(dst.name + '.part')
+            if D.get('dst') != str(dst): D['dst'] = str(dst); self._dl_pend(D['file'], True)
             if dst.is_file(): D.update(state='done', msg='已經有了', got=dst.stat().st_size); self.done(t, 'done', '已經有了'); return
             try:
                 free = shutil.disk_usage(str(d)).free; need = (D.get('size') or 0) - (part.stat().st_size if part.is_file() else 0)
@@ -1394,7 +1448,7 @@ class Engine:
                     raise RuntimeError(f'這個模型要先在 Hugging Face 同意授權：用瀏覽器登入後打開 {page} 按「Agree」，再到「⚙ 設定 → ComfyUI → Hugging Face 金鑰」貼上 Read token' + ('' if self.cfg.get('hf_token') else '（目前還沒填金鑰）'))
                 raise
             with r0 as r:
-                if got and r.status != 206: got = 0                                  # 伺服器不給接續：重新下載
+                if got and r.status != 206: self.log.w(f'⬇ {D["file"]}：伺服器不給接著下載（{r.status}），只好從頭'); got = 0   # 伺服器不給接續：重新下載
                 total = got + int(r.headers.get('Content-Length') or 0); D['size'] = total or D['size']
                 with open(part, 'ab' if got else 'wb') as f:
                     t1 = time.time(); g1 = got
@@ -1407,11 +1461,18 @@ class Engine:
                             D['speed'] = (got - g1) / (time.time() - t1); t1 = time.time(); g1 = got
                             D['msg'] = f'{fmt_b(got)}／{fmt_b(total)}　{fmt_b(D["speed"])}/s'; t['pct'] = round(got * 100 / total) if total else None
             if total and got < total: raise RuntimeError(f'只下載到 {fmt_b(got)}／{fmt_b(total)}（網路斷了？再按一次會接著下載）')
-            os.replace(str(part), str(dst)); D.update(state='done', msg=f'好了（{fmt_b(got)}）')
+            os.replace(str(part), str(dst)); D.update(state='done', msg=f'好了（{fmt_b(got)}）'); self._dl_pend(D['file'], False)
             for c in comfy.MODEL_INPUTS: self.info_fresh.discard(c)                  # 下拉選單要重新問
             self.par_cache.clear(); self.done(t, 'done', fmt_b(got)); self.log.w(f'⬇ 下載好了：{dst}（{fmt_b(got)}）')
         except InterruptedError: D.update(state='stop', msg='已停（下次按會接著下載）'); D.pop('cancel', None); self.done(t, 'stop', '已停')
         except Exception as ex:
+            n = int(D.get('tries') or 0) + 1; D['tries'] = n
+            if n <= 8 and not re.search(r'硬碟空間不夠|同意授權|找不到 ComfyUI', str(ex)) and not self.stop_all:   # V0.4.33 網路斷了：自己等一下接著下載（最多 8 次），不用再按
+                w = min(120, 10 * n); D.update(state='retry', msg=f'網路斷了，{w} 秒後自動接著下載（第 {n} 次）'); self.done(t, 'stop', f'等 {w} 秒重試'); self.log.w(f'⬇ {D["file"]} 中斷：{ex} → {w} 秒後接著下載（第 {n} 次）')
+                def _again(D=D, w=w):
+                    time.sleep(w)
+                    if D.get('state') == 'retry' and not D.get('user_stop'): D['state'] = 'wait'
+                threading.Thread(target=_again, daemon=True).start(); return
             D.update(state='fail', msg=f'失敗：{ex}'); self.done(t, 'fail', str(ex)[:200]); self.log.w(f'⬇ 下載失敗 {D["file"]}：{ex}')
 
     # ---- 照片、結果檔
@@ -2804,8 +2865,19 @@ class Engine:
         m = 0
         for v in prompt.values():
             if v.get('class_type') == 'CLIPTextEncode' and str(v['inputs'].get('text', '')).strip().lower() == 'girl, handkerchief': v['inputs']['text'] = 'person'; m += 1
-        prev = [k for k, v in prompt.items() if v.get('class_type') in ('SaveVideo', 'VHS_VideoCombine') and 'first seg' in str((v.get('_meta') or {}).get('title', '')).lower()]
-        if prev and len([1 for v in prompt.values() if v.get('class_type') in ('SaveVideo', 'VHS_VideoCombine')]) > len(prev):
+        SAVES = ('SaveVideo', 'VHS_VideoCombine', 'SaveWEBM', 'SaveAnimatedWEBP')
+        def _anc(k, seen=None):
+            seen = set() if seen is None else seen
+            if k in seen or k not in prompt: return seen
+            seen.add(k)
+            for x in (prompt[k].get('inputs') or {}).values():
+                if comfy.is_link(x): _anc(str(x[0]), seen)
+            return seen
+        sv = [k for k, v in prompt.items() if v.get('class_type') in SAVES]
+        full = [k for k in sv if any(prompt[a].get('class_type') == 'BatchImagesNode' for a in _anc(k))]   # V0.4.33 完整影片＝接在「把每段接起來」後面的那個存檔
+        prev = [k for k in sv if k not in full] if full else [k for k in sv if 'first seg' in str((prompt[k].get('_meta') or {}).get('title', '')).lower()]
+        self.log.w(f'生圖：#{jid} 影片換角色：存影片的節點 {len(sv)} 個，完整那支 {full or "?"}，要拿掉的預覽 {prev or "無"}')
+        if prev and len(sv) > len(prev):
             for k in prev: prompt.pop(k, None)
             keep = comfy.prune(prompt, [k for k, v in prompt.items() if v.get('class_type') in ('SaveVideo', 'VHS_VideoCombine', 'SaveImage', 'PreviewImage')])
             for k in [k for k in prompt if k not in keep]: prompt.pop(k, None)
@@ -2899,8 +2971,59 @@ class Engine:
             except Exception: pass
         return [out], first_cached
 
+    def joblog_path(self, jid):
+        return self.data / 'joblogs' / f'job_{int(jid)}.txt'
+
+    def _joblog_start(self, J):
+        """V0.4.33 每個生圖工作一份紀錄（Data\\joblogs\\job_編號.txt）：設定、這段時間的所有紀錄，每 5 秒記一次 CPU、記憶體、借 SSD 多少、顯示卡、顯存、跑到哪一步。
+        卡住、很慢的時候把這份傳給 Claude 就看得出卡在哪."""
+        jid = J['id']; p = self.joblog_path(jid); p.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            old = sorted(p.parent.glob('job_*.txt'), key=lambda x: x.stat().st_mtime)[:-150]
+            for o in old: o.unlink()
+        except Exception: pass
+        st = {'stop': False, 'fh': open(p, 'a', encoding='utf-8'), 'lock': threading.Lock(), 't0': time.time()}
+        def w(line):
+            with st['lock']:
+                try: st['fh'].write(line + '\n'); st['fh'].flush()
+                except Exception: pass
+        g = self.perf.gpu or {}; gb = lambda b: f'{(b or 0) / 1e9:.1f}'
+        w(f'===== #{jid} 開始 {now_s()}　ComfyRemote V{self.version} =====')
+        w(f'流程：{J.get("wf")}')
+        w(f'提示詞：{(J.get("prompt") or "")[:300]}')
+        w(f'照片／影片：{J.get("imgs") or J.get("img") or ""}　參數：{J.get("params") or "{}"}')
+        w(f'電腦：記憶體 {gb(self.perf.ram_total)} GB　顯示卡 {g.get("name", "?")} 顯存 {(g.get("mem_t") or 0) / 1024:.1f} GB　驅動 {g.get("drv", "?")}')
+        w('欄位：時間 經過 | 進度 | CPU | 記憶體 已用/總共 | 認可（超過記憶體＝在借 SSD） | 顯示卡使用率 | 顯存 已用/總共 | 溫度')
+        st['tap'] = lambda line: w('  ' + line); self.log.taps.append(st['tap'])
+        def loop():
+            while not st['stop']:
+                try:
+                    P = self.perf; g = P.gpu or {}; e = int(time.time() - st['t0'])
+                    nd = J.get('node') or ''; stp = f' {J.get("step")}/{J.get("max")}步' if J.get('max') else ''
+                    w(f'[{time.strftime("%H:%M:%S")}] +{e // 60:02d}:{e % 60:02d} | {J.get("pct", "")}% {nd}{stp} | CPU {P.cpu:.0f}% | 記憶體 {gb(P.ram_used)}/{gb(P.ram_total)} GB | '
+                      f'認可 {gb(P.commit_used)}/{gb(P.commit_total)} GB{"（借 SSD " + gb(P.commit_used - P.ram_total) + " GB）" if P.commit_used > P.ram_total > 0 else ""} | '
+                      f'GPU {g.get("util", "?")}% | 顯存 {(g.get("mem") or 0) / 1024:.1f}/{(g.get("mem_t") or 0) / 1024:.1f} GB | {g.get("temp", "?")}°C')
+                except Exception: pass
+                for _ in range(5):
+                    if st['stop']: break
+                    time.sleep(1)
+        threading.Thread(target=loop, name='JobLog', daemon=True).start(); return st
+
+    def _joblog_stop(self, st, J):
+        if not st: return
+        st['stop'] = True
+        try: self.log.taps.remove(st['tap'])
+        except Exception: pass
+        try:
+            r = self.db.one('SELECT state, msg, dur FROM gen_jobs WHERE id=?', (J['id'],))
+            e = int(time.time() - st['t0'])
+            with st['lock']: st['fh'].write(f'===== #{J["id"]} 結束 {now_s()}：{(r["state"] if r else "?")} {(r["msg"] if r else "") or ""}（這一輪 {e // 60} 分 {e % 60} 秒）=====\n\n'); st['fh'].close()
+        except Exception: pass
+
     def _gen_job(self, J):
         jid = J['id']; t = self.task('gen', f'🎨 #{jid} {J["prompt"][:40]}'); t0 = time.time(); C = None
+        try: jl = self._joblog_start(J)
+        except Exception: jl = None; self.log.err('工作紀錄')
         try:
             self.db.x("UPDATE gen_jobs SET state='run', msg='' WHERE id=?", (jid,))
             st = self.comfy_status()
@@ -3086,6 +3209,7 @@ class Engine:
         finally:
             self.gen_active.pop(jid, None)
             if self.gen_q: self.log.w(f'生圖：#{jid} 結束，接著做排隊的 {len(self.gen_q)} 個')
+            self._joblog_stop(jl, J)
 
     # ================================================================ 資料庫每日備份
     def _backup_loop(self):
