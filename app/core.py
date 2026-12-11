@@ -697,8 +697,8 @@ class Engine:
     # ---- 從 ComfyUI 內建的官方範本做流程（例如 MiniMax H3）：ComfyUI 本身就有範本檔（/templates/名字.json），抓下來、子圖展開、改成適合這台的預設
     TEMPLATES = [('video_minimax_h3_i2v', 'H3 照片動起來'), ('video_minimax_h3_multiframe_reference', 'H3 照片動起來（臉穩定）'), ('video_minimax_h3_multiframe_reference', 'H3 照片動起來（臉穩定＋聲音）'), ('video_minimax_h3_t2v', 'H3 文字生影片'), ('video_minimax_h3_i2v', 'H3 圖生影片'), ('video_minimax_h3_r2v', 'H3 參考生影片'),
                  ('video_minimax_h3_fun_controlnet_union', 'H3 照影片動作重做'),
-                 ('video_wan21_scail2_character_replacement', '🕺 影片換角色（換掉影片裡的人）'),   # V0.4.18 SCAIL-2：跳舞影片＋一張照片 → 影片裡的人換成照片的人，背景、動作不變（官方範本，核心節點就能跑）
-                 ('video_wan_animate2', '🕺 照片照著影片跳（Wan Animate 2）'),            # V0.4.18 照片裡的人（或狗）照影片的動作跳，背景照提示詞
+                 ('video_wan21_scail2_character_replacement_int8', '🕺 影片換角色（換掉影片裡的人）'),   # V0.4.23 換 INT8 版（RTX 30 沒有 fp8 運算，int8 比較快）   # V0.4.18 SCAIL-2：跳舞影片＋一張照片 → 影片裡的人換成照片的人，背景、動作不變（官方範本，核心節點就能跑）
+                 ('video_wan_animate2_distilled', '🕺 照片照著影片跳（Wan Animate 2）'),   # V0.4.23 換蒸餾 INT8 版（步數少、快）            # V0.4.18 照片裡的人（或狗）照影片的動作跳，背景照提示詞
                  ('video_minimax_h3_i2v', 'H3 首尾幀生影片'),                  # V0.2.35 兩張圖（開始、結束畫面）＋一句話 → 中間的動作
                  ('image_qwen_image_2_1_turbo_image_edit', 'Qwen 2.1 Turbo 改圖')]   # V0.1.78 實測後只留這個（23.6 秒、效果可以）＋你的 GROK INT8（40 秒、效果最好）
     # V0.1.33 🧪 比較用的改圖模型（官方範本自動做成流程；模型等你按下載才會抓）
@@ -777,6 +777,12 @@ class Engine:
         if tpl.startswith('video_minimax_h3'): raw = self._h3_defaults(raw, tpl, name)
         wf = comfy.load_workflow(json.dumps(raw))
         if tpl.startswith(('image_', 'utility_')): wf = self._img_defaults(wf, tpl)
+        if tpl.startswith('video_wan21_scail2'):   # V0.4.23 跳舞影片多半是直的：預設 512×896（範本是橫的 896×512）
+            for n in wf.get('nodes') or []:
+                t = str(n.get('title') or ''); wv = n.get('widgets_values')
+                if n.get('type') == 'PrimitiveInt' and isinstance(wv, list) and wv:
+                    if 'Width' in t: wv[0] = 512
+                    elif 'Height' in t: wv[0] = 896
         if name in self.TPL_CR: wf.setdefault('extra', {}).setdefault('cr', {}).update(self.TPL_CR[name])
         for (c, k), v in (self.TPL_SET.get(name) or {}).items():
             for n in wf.get('nodes') or []:
@@ -1065,6 +1071,15 @@ class Engine:
         if time.time() - getattr(self, '_tpl_try', 0) < 60: return
         self._tpl_try = time.time()
         old = int(self.cfg.get('tpl_ver') or 0) < self.TPL_VER
+        if not self.cfg.get('tpl_dance_v423'):   # V0.4.23 影片換角色改用 INT8／蒸餾範本：之前抓過的重抓一次
+            for nm in ('🕺 影片換角色（換掉影片裡的人）', '🕺 照片照著影片跳（Wan Animate 2）'):
+                if self.cfg.get('tpl_done_' + nm):
+                    self.cfg.set('tpl_done_' + nm, False)
+                    try:
+                        p_ = self.gen_wf_path(nm)
+                        if p_.exists(): bk = self.data / 'workflows' / '_old'; bk.mkdir(exist_ok=True); shutil.move(str(p_), str(bk / f'{p_.stem}_{time.strftime("%Y%m%d_%H%M%S")}.json'))
+                    except Exception: pass
+            self.cfg.set('tpl_dance_v423', True)
         for tpl, nm in self.TEMPLATES:
             key = 'tpl_done_' + nm; redo = old and (self.cfg.get(key) or self.cfg.get('tpl_done_' + tpl)) and self.gen_wf_path(nm).exists()   # 舊版轉錯的：重抓（舊的會備份到 _old）
             if (self.cfg.get(key) and not redo) or not self.comfy_status()['ok']: continue
