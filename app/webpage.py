@@ -2182,7 +2182,7 @@ function sdBuild(){const P=sdP();if(P)SDK=P.key;
   $('#sdT').oninput=e=>LS.set('sdp',e.target.value);$('#sdSeed').oninput=e=>LS.set('sdseed',e.target.value.replace(/[^0-9]/g,''));
   $('#sdF').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('#sdImgV').innerHTML='上傳中…';try{const b=await shrink(f);const r=await api('/api/gen_upload',await b.arrayBuffer(),true);if(r&&r.ok){LS.set('sdimg',r.img)}else toast((r&&r.message)||'上傳失敗')}catch(x){toast('上傳失敗')}sdImg()};
   $('#sdImgX').onclick=e=>{e.preventDefault();LS.set('sdimg','');sdImg()};
-  $('#sdGo').onclick=async()=>{const P=sdP();const d={a:'run',preset:SDK,prompt:$('#sdT').value.trim(),size:LS.get('sdsz_'+SDK,P.size),frames:+LS.get('sdfr',49),img:P.photo?LS.get('sdimg',''):'',seed:$('#sdSeed').value.trim()||-1};
+  $('#sdGo').onclick=async()=>{const P=sdP();const d={a:'run',preset:SDK,prompt:$('#sdT').value.trim(),size:LS.get('sdsz_'+SDK,P.size),frames:+LS.get('sdfr_'+SDK,0)||(P.frames||[49])[0],img:P.photo?LS.get('sdimg',''):'',seed:$('#sdSeed').value.trim()||-1};
     if(!d.prompt){toast('先打提示詞');return}const r=await api('/api/sd',d);toast(r.message||'失敗',3000);rSd(true)};
   $('#sdStop').onclick=async()=>{const r=await api('/api/sd',{a:'stop'});toast(r.message||'');rSd(true)};
   $('#sdSt').onclick=async e=>{const b=e.target.closest('[data-sa]');if(!b)return;const a=b.dataset.sa;
@@ -2194,9 +2194,9 @@ function sdForm(){const P=sdP();if(!P)return;$('#sdDesc').textContent=P.desc;$('
   const SZ={sq:'⬜ 方形',por:'📱 直的',lan:'🖥 橫的'},cs=LS.get('sdsz_'+SDK,P.size);
   $('#sdSz').innerHTML='<span class="mu">尺寸</span>'+P.sizes.map(k=>`<button class="pill ${k===cs?'acc':''}" data-z="${k}">${SZ[k]||k}</button>`).join('');
   $('#sdSz').onclick=e=>{const b=e.target.closest('[data-z]');if(!b)return;LS.set('sdsz_'+SDK,b.dataset.z);sdForm()};
-  const cf=+LS.get('sdfr',49);$('#sdFr').style.display=P.kind==='vid'?'':'none';
-  $('#sdFr').innerHTML='<span class="mu">長度</span>'+SDI.frames.map(f=>`<button class="pill ${f===cf?'acc':''}" data-f="${f}">${Math.round((f-1)/16)} 秒（${f} 格）</button>`).join('');
-  $('#sdFr').onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;LS.set('sdfr',+b.dataset.f);sdForm()}}
+  const FR=P.frames||SDI.frames,fp=P.fps||16;let cf=+LS.get('sdfr_'+SDK,0);if(!FR.includes(cf))cf=FR[0];$('#sdFr').style.display=P.kind==='vid'?'':'none';
+  $('#sdFr').innerHTML='<span class="mu">長度</span>'+FR.map(f=>`<button class="pill ${f===cf?'acc':''}" data-f="${f}">${(f/fp).toFixed(1).replace(/\.0$/,'')} 秒（${f} 格）</button>`).join('');
+  $('#sdFr').onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;LS.set('sdfr_'+SDK,+b.dataset.f);sdForm()}}
 function sdImg(){const n=LS.get('sdimg','');$('#sdImgV').innerHTML=n?`<img src="${IMGT('inputs/'+n)}" style="max-width:100%;max-height:22vh;border-radius:8px">`:'<div style="padding:14px 0">📷 點這裡選照片</div>'}
 function sdSt(){const I=SDI.install||{};let h='';
   if(I.state==='run'){const p=I.size?Math.min(100,I.got/I.size*100):0;h=`<div>⬇ ${esc(I.msg)} ${I.size?fmtB(I.got)+'／'+fmtB(I.size):''}</div><div style="height:6px;background:var(--line);border-radius:3px;margin:6px 0"><div style="height:6px;width:${p}%;background:var(--accent);border-radius:3px"></div></div><button class="pill" data-sa="cancel_install">取消</button>`}

@@ -40,6 +40,15 @@ PRESETS = {
                   ('--t5xxl', 'text_encoders', ['umt5-xxl-encoder-Q8_0.gguf'])],
         'args': ['--sampling-method', 'euler', '--steps', '20', '--cfg-scale', '6.0'],
         'sizes': {'por': (480, 832), 'lan': (832, 480)}, 'size': 'por'},
+    'h3': {
+        'name': '🎵 MiniMax H3 影片＋聲音（實驗）', 'kind': 'vid', 'photo': True, 'fps': 24, 'frames': (56, 96, 120), 'tiling': False,
+        'desc': '影片和聲音一起生（可以只打字，也可以給照片當第一格）。主模型跟 Comfy 的 H3 共用（19.5GB）；文字模型用小的 P-H3 4B（5.1GB）。⚠ 很大，32GB 記憶體可能卡在邊緣，第一次先選最短的試。',
+        'files': [('--diffusion-model', 'diffusion_models', ['minimax_h3_fl2va_pruned_int8_convrot.safetensors']),
+                  ('--vae', 'vae', ['minimax_h3_video_vae_int8_convrot.safetensors', 'minimax_h3_video_vae_fp16.safetensors']),
+                  ('--audio-vae', 'vae', ['minimax_h3_audio_vae_fp32.safetensors']),
+                  ('--llm', 'text_encoders', ['p-h3-image_text_encoder_int8_convrot.safetensors'])],
+        'args': ['--cfg-scale', '1.0', '--rng', 'cpu'],
+        'sizes': {'por': (480, 864), 'lan': (864, 480)}, 'size': 'por'},
 }
 FRAMES = (33, 49, 81)                                                          # Wan 要 4n+1 格；16 格／秒 → 2、3、5 秒
 
@@ -51,6 +60,7 @@ MODEL_SRC = {
     'fastwan2.2_ti2v_5b_fullattn.safetensors': ('diffusion_models', 'https://huggingface.co/FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers/resolve/main/transformer/diffusion_pytorch_model.safetensors', 10.0e9),
     'wan2.2_ti2v_5B_fp16.safetensors': ('diffusion_models', 'https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors', 9.31e9),
     'wan2.2_vae.safetensors': ('vae', 'https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/vae/wan2.2_vae.safetensors', 1.31e9),
+    'p-h3-image_text_encoder_int8_convrot.safetensors': ('text_encoders', 'https://huggingface.co/PrunaAI/P-H3-Image-Comfy/resolve/main/text_encoders/p-h3-image_text_encoder_int8_convrot.safetensors', 5.12e9),
     'umt5-xxl-encoder-Q8_0.gguf': ('text_encoders', 'https://huggingface.co/city96/umt5-xxl-encoder-gguf/resolve/main/umt5-xxl-encoder-Q8_0.gguf', 6.04e9),
 }
 
@@ -138,14 +148,14 @@ class SDCPP:
         for flag, folder, names in P['files']:
             p = self.find(folder, names); D = self.E.dl.get(names[0]) or {}
             out.append({'flag': flag, 'folder': folder, 'file': p.name if p else names[0], 'ok': bool(p), 'path': str(p) if p else '',
-                        'size': MODEL_SRC.get(names[0], (0, 0, 0))[2], 'dl': {k: v for k, v in D.items() if k in ('state', 'msg', 'got', 'size')}})
+                        'size': (MODEL_SRC.get(names[0]) or self.E.model_src(names[0]) or (0, 0, 0))[2], 'dl': {k: v for k, v in D.items() if k in ('state', 'msg', 'got', 'size')}})
         return out
 
     # ---- 狀態
     def info(self):
         e = self.exe(); M = self._meta(); j = self.job
         return {'ok': True, 'installed': bool(e), 'tag': M.get('tag', ''), 'when': M.get('t', 0), 'install': dict(self.inst), 'win': IS_WIN,
-                'presets': [{'key': k, 'name': p['name'], 'desc': p['desc'], 'kind': p['kind'], 'photo': p['photo'], 'sizes': list(p['sizes']), 'size': p['size'],
+                'presets': [{'key': k, 'name': p['name'], 'desc': p['desc'], 'kind': p['kind'], 'photo': p['photo'], 'sizes': list(p['sizes']), 'size': p['size'], 'fps': p.get('fps', 16), 'frames': list(p.get('frames') or FRAMES),
                              'models': self.models(k)} for k, p in PRESETS.items()],
                 'frames': FRAMES, 'job': {k: v for k, v in (j or {}).items() if k not in ('log',)} if j else None,
                 'log': (j or {}).get('log', [])[-12:] if j else [], 'q': len(self.q), 'results': self._results()[:60]}
@@ -237,8 +247,8 @@ class SDCPP:
         if n: cmd += ['-n', n]
         cmd += P['args'] + ['-W', str(W), '-H', str(H), '-s', str(int(seed)), '--offload-to-cpu', '--diffusion-fa']
         if P['kind'] == 'vid':
-            f = int(frames) if int(frames or 0) in FRAMES else 49
-            cmd += ['--video-frames', str(f), '--fps', '16', '--vae-tiling', '--vae-tile-size', '256x256']
+            FR = P.get('frames') or FRAMES; f = int(frames) if int(frames or 0) in FR else FR[0]
+            cmd += ['--video-frames', str(f), '--fps', str(P.get('fps', 16))] + (['--vae-tiling', '--vae-tile-size', '256x256'] if P.get('tiling', True) else [])
             if img_path: cmd += ['-i', str(img_path)]
         cmd += ['-o', str(out or 'out.png'), '-v']
         return cmd, W, H
@@ -251,7 +261,7 @@ class SDCPP:
         if img and (not re.fullmatch(r'[^/\\]+', img) or not (self.E.data / 'inputs' / img).is_file()): return {'ok': False, 'message': '照片不見了，重新選一次'}
         if img and not P['photo']: img = ''
         J = {'id': int(time.time() * 1000), 'preset': key, 'name': P['name'], 'prompt': str(d.get('prompt') or '')[:4000], 'neg': str(d.get('neg') or '')[:2000],
-             'img': img, 'size': str(d.get('size') or P['size']), 'frames': int(d.get('frames') or 49), 'seed': int(d.get('seed') if str(d.get('seed', '')).lstrip('-').isdigit() else -1)}
+             'img': img, 'size': str(d.get('size') or P['size']), 'frames': (lambda f, FR: f if f in FR else FR[0])(int(d.get('frames') or 0), tuple(P.get('frames') or FRAMES)), 'seed': int(d.get('seed') if str(d.get('seed', '')).lstrip('-').isdigit() else -1)}
         if J['seed'] < 0: J['seed'] = int.from_bytes(os.urandom(4), 'little') & 0x7fffffff
         try: self.build(key, J['prompt'], J['neg'], None, J['size'], J['frames'], J['seed'])   # 先檢查一次：沒裝、缺模型就直接講
         except RuntimeError as ex: return {'ok': False, 'message': str(ex)}

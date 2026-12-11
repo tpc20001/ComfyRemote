@@ -228,7 +228,7 @@ def t_ig():
         assert not json.loads(call('/api/poseimp?n=x.json', b'{}', raw=True)[1])['ok']
         import sdcpp   # V0.4.29 ⚡ Stable 分頁：沒安裝／缺模型 → 好好講；裝了（假的 exe）→ 指令組得對；模型清單同一個檔只列一次
         Sd = E.sd(); Sd._dirs = lambda folder: [E.data / 'm' / folder]
-        I = json.loads(call('/api/sd')[1]); assert I['ok'] and not I['installed'] and {p['key'] for p in I['presets']} == {'zimg', 'fastwan', 'wan5b'}, I
+        I = json.loads(call('/api/sd')[1]); assert I['ok'] and not I['installed'] and {p['key'] for p in I['presets']} == {'zimg', 'fastwan', 'wan5b', 'h3'}, I
         sj = json.loads(call('/api/sd', {'a': 'run', 'preset': 'zimg', 'prompt': 'cat'})[1]); assert not sj['ok'] and '安裝' in sj['message'], sj
         assert not json.loads(call('/api/sd', {'a': 'run', 'preset': 'nope'})[1])['ok'] and not json.loads(call('/api/sd', {'a': 'run', 'preset': 'fastwan', 'prompt': 'x', 'img': '../a.jpg'})[1])['ok']
         bd = Sd.home / 'bin' / 'x'; bd.mkdir(parents=True, exist_ok=True); (bd / sdcpp.EXE).write_bytes(b'')
@@ -236,6 +236,9 @@ def t_ig():
         for _f, fo, nm in sdcpp.PRESETS['fastwan']['files']: (E.data / 'm' / fo).mkdir(parents=True, exist_ok=True); (E.data / 'm' / fo / nm[0]).write_bytes(b'0')
         cmd, W, H = Sd.build('fastwan', 'a dog', '', E.data / 'in.png', 'lan', 81, 7, E.data / 'o.webm')
         assert cmd[1:3] == ['-M', 'vid_gen'] and (W, H) == (832, 480) and cmd[cmd.index('--video-frames') + 1] == '81' and cmd[cmd.index('-i') + 1].endswith('in.png') and '--offload-to-cpu' in cmd and cmd[cmd.index('--t5xxl') + 1].endswith('umt5-xxl-encoder-Q8_0.gguf'), cmd
+        for _f, fo, nm in sdcpp.PRESETS['h3']['files']: (E.data / 'm' / fo).mkdir(parents=True, exist_ok=True); (E.data / 'm' / fo / nm[-1]).write_bytes(b'0')   # V0.4.35 H3：24 格／秒、不分塊、候選檔名用第二個也找得到
+        ch, W, H = Sd.build('h3', 'cat', '', None, 'lan', 999, 1, E.data / 'o.webm')
+        assert ch[ch.index('--fps') + 1] == '24' and ch[ch.index('--video-frames') + 1] == '56' and '--vae-tiling' not in ch and ch[ch.index('--vae') + 1].endswith('minimax_h3_video_vae_fp16.safetensors') and '--audio-vae' in ch and (W, H) == (864, 480), ch
         assert E.model_src('umt5-xxl-encoder-Q8_0.gguf')[0] == 'text_encoders' and E.model_src('fastwan2.2_ti2v_5b_fullattn.safetensors')[1].endswith('/transformer/diffusion_pytorch_model.safetensors')
         assert sdcpp.friendly('ggml_cuda: CUDA error: out of memory').startswith('顯示卡記憶體不夠')
         shutil.rmtree(Sd.home / 'bin', ignore_errors=True)
