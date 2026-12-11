@@ -533,7 +533,7 @@ const PS_PRE={'🧍 站好':[],'🙋 揮手':[[5,[20,-138,0]],[6,[36,-160,0]],[7
  '🕺 跳舞':[[3,[-38,-150,0]],[4,[-54,-168,0]],[6,[40,-126,4]],[7,[54,-110,8]],[12,[22,-50,4]],[13,[30,-8,0]]],
  '🥋 出拳':[[3,[-22,-130,24]],[4,[-20,-136,52]],[6,[26,-116,14]],[7,[10,-140,20]],[9,[-16,-48,14]],[10,[-18,-6,20]],[12,[16,-48,-10]],[13,[18,-6,-18]]]};
 if(LS.get('scat','')==='cloud')LS.set('scat','diag');
-let PS={src:['m','ope','lib'].includes(LS.get('psrc','m'))?LS.get('psrc','m'):'m',P:null,yaw:0,pitch:0,sel:-1,vz:1,vx:0,vy:0,gnd:LS.get('psgnd','1')!=='0',ptr:new Map()};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen();if(e.target&&e.target.id==='goutb')ofOpen();if(e.target&&e.target.id==='gdanb')dnOpen()});
+let PS={src:['m','ope','lib'].includes(LS.get('psrc','m'))?LS.get('psrc','m'):'m',P:null,yaw:0,pitch:0,sel:-1,vz:1,vx:0,vy:0,gnd:LS.get('psgnd','1')!=='0',ptr:new Map()};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen();if(e.target&&e.target.id==='goutb')ofOpen();if(e.target&&e.target.id==='gdanb')dnOpen();if(e.target&&e.target.id==='gvedb')veOpen()});
 function psGround(){if(!PS.gnd||!PS.P)return;const m=Math.max(...PS.P.slice(0,14).map(p=>p[1]));if(Math.abs(m)>.01)PS.P=PS.P.map(p=>[p[0],p[1]-m,p[2]])}   // V0.4.02 腳踩地板：最低的關節貼地（坐著不會飛在空中）
 function psReset(k){PS.X=null;PS.body='m';PS.P=PS_STAND.map(p=>p.slice());for(const [i,v] of (PS_PRE[k]||[]))PS.P[i]=v.slice();PS.sel=-1;psGround()}
 function psProj(p,W,H,v){v=v||{vz:1,vx:0,vy:0};const cy=Math.cos(PS.yaw),sy=Math.sin(PS.yaw),cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);
@@ -656,6 +656,17 @@ function dnOpen(){let ov=$('#dnOv');if(!ov){ov=document.createElement('div');ov.
   $('#dnX').onclick=()=>{ov.style.display='none'};
   ov.querySelectorAll('[data-dn]').forEach(b=>b.onclick=()=>{const [n]=DN_WF[+b.dataset.dn];if(!have(n))return toast('還沒有這個流程：開著 ComfyUI 等 1 分鐘，或到「設定 → 流程」按「從官方範本抓」',5000);
     $('#gw').value=n;LS.set('gwf',n);gWfInfo();ov.style.display='none';toast('🕺 選好了：上面放照片和影片，按「開始」（第一次會比較久）',5000);scrollTo({top:0,behavior:'smooth'})})}
+// ---- V0.4.28 👗 影片換裝（獨立功能，不跟其他合併，方便知道錯在哪）：影片＋一句話 → 只改衣服顏色、款式、配件
+const VE_WF='👗 影片換裝（打字改衣服、顏色、配件）',VE_EX=[['粉紅色（款式不變）','Change her top to pink, keep the same style and fabric, keep everything else exactly the same'],['加眼鏡','Add black round glasses to the person, keep everything else exactly the same'],['換鞋子','Change the shoes to red high heels, keep everything else exactly the same'],['整套換','Change her outfit to a white summer dress with thin straps, keep face, hair, motion and background the same']];
+function veOpen(){let ov=$('#veOv');if(!ov){ov=document.createElement('div');ov.id='veOv';ov.style.cssText='position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center';document.body.appendChild(ov);ov.onclick=e=>{if(e.target===ov)ov.style.display='none'}}ov.style.display='flex';
+  const have=(GWFS||[]).some(x=>x.name===VE_WF);
+  ov.innerHTML=`<div style="background:var(--card,#151821);border-radius:16px 16px 0 0;padding:16px;width:min(560px,100%);max-height:85vh;overflow:auto"><b style="font-size:17px">👗 影片換裝</b>
+   <p class="mu" style="margin:6px 0 10px;line-height:1.6">影片裡的人、動作、鏡頭、背景都不變，<b>只改你寫的那樣</b>（衣服顏色、款式、加眼鏡、換鞋子…）。放<b>一支影片</b>（先用 5 秒左右；太長按影片下面的「✂ 選片段」），提示詞寫要改什麼（英文效果最好）。這是獨立的流程，跟影片換角色分開。<br>⚠ 模型約 37 GB，3060 會借用記憶體和 SSD，跑比較慢，第一次請先用短的試。</p>
+   ${have?'':'<div class="err" style="display:block;margin-bottom:8px">還沒有這個流程：ComfyUI 開著等 1 分鐘會自動做好（ComfyUI 要新版），做好後選它，下面會出現「⬇ 下載缺的模型」</div>'}
+   <div class="mu" style="margin-bottom:4px">點一個例子放進提示詞（可以再改）：</div>${VE_EX.map(([t,p],i)=>`<button class="pill" data-ve="${i}" style="margin:3px">${t}</button>`).join('')}
+   <div class="row" style="gap:6px;margin-top:12px"><button class="pill" id="veX">取消</button><button class="btn" id="veGo" style="flex:1">✔ 用影片換裝</button></div></div>`;
+  $('#veX').onclick=()=>{ov.style.display='none'};let pick=null;ov.querySelectorAll('[data-ve]').forEach(b=>b.onclick=()=>{pick=VE_EX[+b.dataset.ve][1];ov.querySelectorAll('[data-ve]').forEach(x=>x.classList.toggle('acc',x===b))});
+  $('#veGo').onclick=()=>{if(!have)return toast('還沒有這個流程：開著 ComfyUI 等 1 分鐘再試',4000);$('#gw').value=VE_WF;LS.set('gwf',VE_WF);gWfInfo();const g=$('#gp');if(g&&pick){g.value=pick;g.dispatchEvent(new Event('input'))}ov.style.display='none';toast('👗 選好了：放影片、確認提示詞，按「開始」',4500);scrollTo({top:0,behavior:'smooth'})}}
 // ---- V0.4.16 👗 衣服庫：衣服照片分類存起來（存在電腦），點一下當參考圖、提示詞空的就填「讓人物換上參考圖的衣服」
 async function ofSaveFile(src,f){const c=prompt('存進衣服庫：哪個分類？（'+OF_CATS.join('、')+'，或自己打新的）',LS.get('ofcat','上衣'));if(c===null)return;const cat=c.trim()||'其他';LS.set('ofcat',cat);
   const r=await api('/api/outfits',{op:'file',src,f,cat});toast(r&&r.ok?r.message:'✖ '+((r&&r.message)||'沒存到'),3500)}
@@ -1343,7 +1354,7 @@ async function rGen(again){if(again)return gJobs();
   <div id="gpkx"></div>
   <div class="gtabs" id="gtabs"><button data-gt="pk">🏷 積木</button><button data-gt="pl">📚 範本</button><button data-gt="tool">🧰 工具箱</button><button data-gt="fav">⭐ 常用</button></div>
   <div class="gtp" data-gp="tool"><div class="gtool" id="gtool"></div></div><div class="gtp" data-gp="pk"><div id="gpk"></div></div><div class="gtp" data-gp="pl"><div id="gpl"></div></div><div class="gtp" data-gp="fav"><div class="gpls" id="gpls"></div></div>
-  <div class="gtcat" id="gvact"></div><div class="gref" id="gref"></div><div id="gpose" style="margin:6px 0"><button class="pill" id="gposeb">🦴 擺姿勢（照骨架改動作）</button> <button class="pill" id="goutb">👗 衣服庫（換衣服）</button> <button class="pill" id="gdanb">🕺 影片換角色</button></div><input type="file" id="grf" accept="image/*" style="display:none"><div class="gppl" id="gppl"></div><div class="gtpl" id="gtpl"></div>
+  <div class="gtcat" id="gvact"></div><div class="gref" id="gref"></div><div id="gpose" style="margin:6px 0"><button class="pill" id="gposeb">🦴 擺姿勢（照骨架改動作）</button> <button class="pill" id="goutb">👗 衣服庫（換衣服）</button> <button class="pill" id="gdanb">🕺 影片換角色</button> <button class="pill" id="gvedb">👗 影片換裝</button></div><input type="file" id="grf" accept="image/*" style="display:none"><div class="gppl" id="gppl"></div><div class="gtpl" id="gtpl"></div>
   <div class="mu" id="gh3" style="display:none"><a href="javascript:void(0)" id="gh3b">📝 插入 H3 提示詞格式</a>　分鏡＋對白＋聲音寫在一起；英文描述效果最好，對白可以用中文</div>
   <details id="gnd"><summary class="mu">＋ 負面提示詞</summary><textarea id="gn" rows="2"></textarea></details></section>
   <section class="gcard"><div class="ghd"><span class="gnum">3</span><b>流程與設定</b></div>
