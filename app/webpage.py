@@ -2044,12 +2044,12 @@ async function tkdPendTick(d){if(tkdPendBusy)return;let P=tkdPend();if(!P.length
 if(!window.__tkdPendIv){window.__tkdPendIv=setInterval(()=>{if(document.hidden||!tkdPend().length)return;tkdPendTick();},15000);document.addEventListener("visibilitychange",()=>{if(!document.hidden&&tkdPend().length)setTimeout(()=>tkdPendTick(),1500);});}
 async function igckPaint(n){const e=$("#igckS");if(!e)return;let j=null;try{j=await api("/api/igck");}catch(x){}   // V0.4.17 照搬 YT Download：三個值、保護狀態
   const mm=x=>x<0?'直到重貼':x>=3600?`${Math.round(x/360)/10} 小時`:`${Math.max(1,Math.round(x/60))} 分鐘`;
-  e.textContent=!j||!j.set?"（沒存）":j.block?"（⏸ 暫停中）":j.user?`（✔ @${j.user}）`:"（✔ 已存）";
-  const w=$("#igckW");if(w){w.style.display=j&&j.set?"":"none";w.innerHTML=j&&j.set?((j.user?`目前用的 IG 小號：<b>@${esc(j.user)}</b>`:(Date.now()/1000-j.t<90?'問 IG 這是哪個帳號…（會排在保護間隔後面，最多等 20 秒）':'還不知道是哪個帳號（第一次真的用到登入時會知道）'))
+  e.textContent=!j||!j.set?"（沒存）":j.miss&&j.miss.length?"（⚠ 少了 "+j.miss.join('、')+"）":j.block?"（⏸ 暫停中）":j.user?`（✔ @${j.user}）`:j.who_err?"（⚠ 已存，問不到帳號）":"（✔ 已存，問帳號中…）";
+  const w=$("#igckW");if(w){w.style.display=j&&j.set?"":"none";w.innerHTML=j&&j.set?((j.miss&&j.miss.length?`<div style="color:var(--red)">⚠ 還少了：${j.miss.join('、')}（舊版只存了 sessionid）→ 下面三格重貼一次</div>`:'')+(j.user?`目前用的 IG 小號：<b>@${esc(j.user)}</b>`:j.asking?'問 IG 這是哪個帳號…（會排在保護間隔後面，最多等 20 秒）':j.who_err?`<span style="color:var(--red)">⚠ 問不到是哪個帳號：${esc(j.who_err)}</span>`:j.full?'問 IG 這是哪個帳號…':'')
     +(j.block?`<div style="color:var(--red);margin-top:4px">⏸ 用登入的 IG 暫停 ${mm(j.block)}：${esc(j.why||'')}</div>`:'')+(j.pub_block?`<div style="color:var(--red);margin-top:4px">⏸ IG 暫時擋這台電腦的網路：不登入的也停 ${mm(j.pub_block)}（跟帳號無關）</div>`:'')
     +`<div class="mu" style="margin-top:4px;font-size:12px">這一小時用登入問了 ${j.hits_h}／30 次、今天 ${j.hits_d}／150 次；不登入 ${j.pub_h}／60 次</div>`+' <button class="pill" id="igckR" style="height:28px">🔄 問帳號</button>'):"";
     const r=$("#igckR");if(r)r.onclick=async()=>{r.disabled=true;r.textContent="排隊問 IG…";await api("/api/igck",{recheck:1}).catch(()=>{});setTimeout(igckPaint,25000)}}
-  if(j&&j.set&&!j.user&&Date.now()/1000-j.t<90&&(n||0)<12)setTimeout(()=>igckPaint((n||0)+1),5000)}
+  if(j&&j.set&&j.full&&!j.user&&!j.who_err&&(n||0)<12)setTimeout(()=>igckPaint((n||0)+1),5000)}   // V0.4.24 問完一定顯示帳號或原因
 async function rIg(again){if(again)return;
   $('#v').innerHTML=`<div class="gcard igdA"><b style="color:var(--strong)">⬇ 下載</b><p class="mu" style="font-size:13px;margin:6px 0 10px">貼任何網址（IG、YouTube、TikTok、FB、X、Threads、小紅書、B 站、Telegram 公開頻道…，可以一次貼很多個），電腦會自己判斷用什麼抓；<b>沒有網址就當成搜尋</b>。<b>照片會自動加進「🎨 生圖」的照片</b>（累加，不洗掉）；影片存在下面的資料夾。也可以在 App 裡按「分享」直接選 ComfyRemote。登入、cookies 在「設定 → ⬇ 下載與 IG 登入」。</p>
 <textarea id="igt" placeholder="貼網址：https://www.instagram.com/p/…、https://youtu.be/…、https://t.me/頻道/123…

@@ -190,7 +190,13 @@ class IGSafe:
 
     def info(self):
         d = self._st(); now = time.time(); c = self.ck()
-        return {'ok': True, 'set': bool(c.get('sessionid')), 'full': self.has(), 'user': d.get('user') or '', 't': float(d.get('ckT') or 0),
+        if self.has() and not d.get('user') and not d.get('whoT') and not getattr(self, '_who_run', False):   # V0.4.24 舊版存的登入：自動問一次是哪個帳號
+            self._who_run = True; threading.Thread(target=self.whoami, daemon=True, name='IGWho').start()
+        try: old_user = json.loads(self.cf.read_text(encoding='utf-8')).get('user') or ''
+        except Exception: old_user = ''
+        miss = [k for k in ('sessionid', 'csrftoken', 'ds_user_id') if not c.get(k)] if c.get('sessionid') else []
+        return {'ok': True, 'set': bool(c.get('sessionid')), 'full': self.has(), 'miss': miss, 'user': d.get('user') or old_user, 't': float(d.get('ckT') or 0),
+                'who_err': '' if d.get('user') else (d.get('whoErr') or ''), 'who_t': float(d.get('whoT') or 0), 'asking': bool(getattr(self, '_who_busy', False)),
                 'block': max(0, float(d.get('igBlock') or 0) - now) if float(d.get('igBlock') or 0) < now + FOREVER / 2 else -1, 'why': d.get('igWhy') or '',
                 'pub_block': max(0, float(d.get('igPubBlock') or 0) - now), 'hits_h': len([t for t in d.get('igHitsD') or [] if now - t < 3600]),
                 'hits_d': len([t for t in d.get('igHitsD') or [] if now - t < 86400]), 'pub_h': len([t for t in d.get('igPubHits') or [] if now - t < 3600])}
@@ -259,10 +265,16 @@ class IGSafe:
         """存好後問一次「這是哪個帳號」（一樣過閘門、照規則）."""
         c = self.ck()
         if not self.has(): return self.info()
+        self._who_busy = True; self._put(whoT=time.time(), whoErr='')
+        try: return self._whoami(c)
+        finally: self._who_busy = False
+
+    def _whoami(self, c):
         try:
             j = self.ig_get(f"users/{c['ds_user_id']}/info/")
             u = ((j.get('user') or {}).get('username')) or ''
-            if u: self._put(user=u)
+            if u: self._put(user=u, whoErr='')
+            else: self._put(whoErr='IG 有回應，但沒給帳號名稱')
         except IGErr as e: self._put(whoErr=friendly(e))
         except Exception as e: self._put(whoErr=str(e)[:120])
         return self.info()
