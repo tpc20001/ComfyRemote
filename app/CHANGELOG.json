@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.14",
+  "date": "2026-12-11",
+  "items": [
+   "✈ Telegram 登入版下載：設定 → ⬇ 下載與 IG 登入 → 填 api_id／api_hash（my.telegram.org 申請）→ 手機號碼 → 驗證碼 →（兩步驟密碼）；登入後私人頻道（t.me/c/…）、大影片、整組相簿都抓得到。電腦版程式換第 4 版（內建 Telegram 功能），按「☁ 更新」會一起換|🦴 3D Openpose Editor 的提示改成「看到拒絕連線或一片空白？改用新分頁開」"
+  ]
+ },
+ {
   "version": "0.4.13",
   "date": "2026-12-11",
   "items": [

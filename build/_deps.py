@@ -8,6 +8,10 @@ import urllib.parse, urllib.request, uuid, weakref, zipfile, zlib, py_compile, a
 import html, html.parser, http.cookiejar, http.cookies, platform, copy, binascii, socket, urllib.error, shlex  # noqa  (V0.3.88 IG 用到 html)
 from PySide6 import QtCore, QtGui, QtWidgets, QtMultimedia, QtMultimediaWidgets, QtNetwork, QtSvg  # noqa
 try:
+    import telethon, telethon.sessions, telethon.errors  # noqa: F401  (V0.4.14 Telegram 登入版下載；啟動器第 4 版起)
+except ImportError:
+    pass
+try:
     import certifi  # noqa: F401  (V0.3.36 雲端更新：GitHub 的根憑證，Windows 憑證庫沒有時用)
 except ImportError:
     pass

@@ -770,6 +770,11 @@ class WebServer:
         tmp = f.with_suffix('.tmp'); tmp.write_text(json.dumps(L, ensure_ascii=False), encoding='utf-8'); os.replace(tmp, f)
         return jresp({'ok': True, 'message': msg, 'items': L})
 
+    def api_tg(self, req):   # V0.4.14 Telegram 登入（api_id／api_hash、手機、驗證碼、兩步驟密碼；只存在電腦，不寫日誌）
+        t = self.E().tg()
+        if req.method != 'POST': return jresp(t.info())
+        return jresp(t.act(req.json() or {}))
+
     def api_poseimp(self, req):   # V0.4.12 📥 匯入骨架檔：OpenPoses 等下載的 .zip／.json（OpenPose 格式），資料夾名＝分類
         if req.method != 'POST': return jresp({'ok': False}, 400)
         import posedet, zipfile, io

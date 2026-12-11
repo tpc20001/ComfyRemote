@@ -201,6 +201,8 @@ def t_ig():
         with _zf.ZipFile(_b, 'w') as z: z.writestr('OpenPoses/坐姿/chair.json', json.dumps({'canvas_width': 512, 'canvas_height': 768, 'people': [{'pose_keypoints_2d': [100, 200, 1] * 18}]})); z.writestr('x/readme.txt', 'hi')
         jj = json.loads(call('/api/poseimp?n=a.zip', _b.getvalue(), raw=True)[1]); assert jj['ok'] and len(jj['items']) == 1 and jj['items'][0]['cat'] == '坐姿' and jj['items'][0]['name'] == 'chair' and jj['items'][0]['w'] == 512, jj
         assert not json.loads(call('/api/poseimp?n=x.json', b'{}', raw=True)[1])['ok']
+        jt = json.loads(call('/api/tg')[1]); assert jt['ok'] and 'have' in jt and 'api_hash' not in json.dumps(jt), jt   # V0.4.14 Telegram 登入：只回狀態
+        import tg as _tgm; assert _tgm.LINK.search('https://t.me/c/123456/78').group(2) == '123456' and _tgm.LINK.search('https://t.me/somechan/9').group(3) == 'somechan'
         pid = j['items'][0]['id']; json.loads(call('/api/poses', {'op': 'edit', 'id': pid, 'cat': '站'})[1]); assert json.loads(call('/api/poses')[1])['items'][0]['cat'] == '站'
         assert json.loads(call('/api/poses', {'op': 'del', 'id': pid})[1])['items'] == []
         nd = os.path.join(d, 'IGx'); j = json.loads(call('/api/igdir', {'dir': nd})[1]); assert j['ok'] and str(G._igdl_dir()) == nd, j
@@ -266,8 +268,8 @@ def t_cloud():
         out = d / 'rel'; r = sp.run([sys.executable, str(KIT / 'tools' / 'make_release.py'), '--dist', str(dist), '--out', str(out), '--repo', 'tpc20001/ComfyRemote'], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
         I = json.loads((out / 'update.json').read_text(encoding='utf-8')); v = I['version']
-        assert I['app'] == 'ComfyRemote' and I['launcher'] == 3 and I['zip'].endswith(f'/v{v}/CR_V{v}.zip') and I['zip_sha256'] == hashlib.sha256((out / f'CR_V{v}.zip').read_bytes()).hexdigest()
-        assert (out / 'CR_Shell_L3.zip').exists() and (out / f'ComfyRemote_Full_V{v}.zip').exists()
+        assert I['app'] == 'ComfyRemote' and I['launcher'] == 4 and I['zip'].endswith(f'/v{v}/CR_V{v}.zip') and I['zip_sha256'] == hashlib.sha256((out / f'CR_V{v}.zip').read_bytes()).hexdigest()
+        assert (out / 'CR_Shell_L4.zip').exists() and (out / f'ComfyRemote_Full_V{v}.zip').exists()
         with zipfile.ZipFile(out / f'CR_V{v}.zip') as zf: assert json.loads(zf.read('manifest.json'))['version'] == v and 'app/cloudupd.py' in zf.namelist()
     finally: httpd.shutdown()
 

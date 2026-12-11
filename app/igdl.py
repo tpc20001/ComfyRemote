@@ -512,7 +512,11 @@ class IGDL:
                 ig = bool(self._IGDL_RE.search(job['url']))
                 o = job.get('opt') or {}
                 if ig and o.get('mode') not in (None, '', 'best'): ig = False   # 選了只要聲音／封面／畫質 → IG 也交給 yt-dlp
-                try: r = self._igdl_one(job['url']) if ig else self._ytdlp_one(job['url'], o)
+                tgl = (not ig) and self._site(job['url']) == 'telegram'
+                try:
+                    if tgl and self.E.tg().logged_in(): r = self.E.tg().download(job['url'], self._igdl_dir(), lambda m: self.st.__setitem__('prog', {'msg': m}))   # V0.4.14 有登入 Telegram → 私人頻道、大影片都抓得到
+                    else: r = self._igdl_one(job['url']) if ig else self._ytdlp_one(job['url'], o)
+                    if tgl and not r.get('ok') and not self.E.tg().logged_in(): r['message'] = str(r.get('message')) + '（私人頻道要先到「設定 → ⬇ 下載與 IG 登入」登入 Telegram）'
                 except Exception as ex: r = {'ok': False, 'url': job['url'], 'message': f'下載失敗：{ex}'}
                 if ig and not r.get('ok') and '看不懂' not in str(r.get('message')):   # V0.4.09 自己抓不到（401、沒給資料…）→ 換 yt-dlp＋你貼的 IG 登入再試一次
                     try:

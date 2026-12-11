@@ -2677,6 +2677,14 @@ class Engine:
                 try: C.cancel(J['pid']); self.log.w(f'生圖：#{jid} 失敗，叫 ComfyUI 停掉還在跑的（prompt {J["pid"][:8]}）')
                 except Exception: pass
 
+    def tg(self):
+        """V0.4.14 Telegram 登入版下載（tg.py）."""
+        t = getattr(self, '_tg', None)
+        if t is None:
+            import tg as _tg
+            t = self._tg = _tg.TG(self)
+        return t
+
     def igdl(self):
         """V0.3.35 📸 IG 下載（從 TikLive 搬過來，見 igdl.py）."""
         g = getattr(self, '_igdl', None)
