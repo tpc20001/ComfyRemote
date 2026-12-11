@@ -110,6 +110,7 @@ main{padding:10px 10px calc(30px + var(--safe))}
 .bgsLst{max-height:252px;overflow-y:auto;overscroll-behavior:contain}.bgsGuard{color:#f0ad4e;font-weight:700}
 /* ===== 共用小元件（生圖、歷史用） ===== */
 .grow{flex:1;min-width:0}.mu{color:var(--sub);font-size:12px}
+.tic{font-style:normal}@media(max-width:560px){.tic{display:none}nav button{font-size:13px!important;padding:8px 1px!important}}
 .psbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}.psgrp{margin-top:8px;border:1px solid var(--line);border-radius:12px;padding:6px 10px}.psgrp>summary{cursor:pointer;font-weight:700;padding:4px 0}.psgrp .row{margin-top:6px}
 .pill{background:var(--btn);border:1px solid var(--line2);border-radius:14px;padding:4px 11px;font-size:12.5px;color:var(--text)}
 .pill:hover{background:var(--btnh)}.pill.ok{border-color:var(--green);color:var(--green)}.pill.wa{border-color:var(--orange);color:var(--orange)}.pill.er{border-color:var(--red);color:var(--red)}
@@ -465,7 +466,7 @@ function showLogin(){$('#tabs').innerHTML='';$('#v').innerHTML=`<div id="login">
   $('#go').onclick=go;$('#pin').onkeydown=e=>{if(e.key==='Enter')go()};setTimeout(()=>$('#pin').focus(),100)}
 
 // ---- 分頁：生圖／歷史紀錄／設定（效能、背景、排隊在上面正中間的浮動按鈕）
-const TABS=[['gen','🎨 Comfy',rGen,''],['sd','⚡ Stable',rSd,''],['cmp','🧪 比較',rCmp,''],['hist','歷史',rHist,''],['ig','⬇ 下載',rIg,''],['set','設定',rSet,'tset']];
+const TABS=[['gen','<i class="tic">🎨 </i>Comfy',rGen,''],['sd','<i class="tic">⚡ </i>Stable',rSd,''],['cmp','<i class="tic">🧪 </i>比較',rCmp,''],['hist','歷史',rHist,''],['ig','<i class="tic">⬇ </i>下載',rIg,''],['set','設定',rSet,'tset']];
 let CUR=new URLSearchParams(location.search).get('tab')||LS.get('tab','gen'),TIMER=null;if(!TABS.find(x=>x[0]===CUR))CUR='gen';
 function tabs(){$('#tabs').innerHTML=TABS.map(([k,n,_f,c])=>`<button data-t="${k}" class="${k===CUR?'on':''} ${c}">${n}${k==='gen'?'<em id="nrun" hidden></em>':''}</button>`).join('');
   $$('#tabs button').forEach(b=>b.onclick=()=>{CUR=b.dataset.t;LS.set('tab',CUR);tabs();show();scrollTo(0,0)});hh();if(typeof cuBadge==='function'&&CUI)cuBadge()}
@@ -684,7 +685,7 @@ function veOpen(){let ov=$('#veOv');if(!ov){ov=document.createElement('div');ov.
    <div class="mu" style="margin-bottom:4px">點一個例子放進提示詞（可以再改）：</div>${VE_EX.map(([t,p],i)=>`<button class="pill" data-ve="${i}" style="margin:3px">${t}</button>`).join('')}
    <div class="row" style="gap:6px;margin-top:12px"><button class="pill" id="veX">取消</button><button class="btn" id="veGo" style="flex:1">✔ 用影片換裝</button></div></div>`;
   $('#veX').onclick=()=>{ov.style.display='none'};let pick=null;ov.querySelectorAll('[data-ve]').forEach(b=>b.onclick=()=>{pick=VE_EX[+b.dataset.ve][1];ov.querySelectorAll('[data-ve]').forEach(x=>x.classList.toggle('acc',x===b))});
-  $('#veGo').onclick=()=>{if(!have)return toast('還沒有這個流程：開著 ComfyUI 等 1 分鐘再試',4000);$('#gw').value=VE_WF;LS.set('gwf',VE_WF);gWfInfo();const g=$('#gp');if(g&&pick){g.value=pick;g.dispatchEvent(new Event('input'))}ov.style.display='none';toast('👗 選好了：放影片、確認提示詞，按「開始」',4500);scrollTo({top:0,behavior:'smooth'})}}
+  $('#veGo').onclick=()=>{if(!have)return toast('還沒有這個流程：開著 ComfyUI 等 1 分鐘再試',4000);$('#gw').value=VE_WF;LS.set('gwf',VE_WF);gWfInfo();const g=$('#gp');if(g&&pick){g.value=pick;g.dispatchEvent(new Event('input'))}ov.style.display='none';toast('👗 選好了：點最上面「🎬 點這裡選影片」放一支影片，確認提示詞，按「開始」',6000);scrollTo({top:0,behavior:'smooth'})}}
 // ---- V0.4.16 👗 衣服庫：衣服照片分類存起來（存在電腦），點一下當參考圖、提示詞空的就填「讓人物換上參考圖的衣服」
 async function ofSaveFile(src,f){const c=prompt('存進衣服庫：哪個分類？（'+OF_CATS.join('、')+'，或自己打新的）',LS.get('ofcat','上衣'));if(c===null)return;const cat=c.trim()||'其他';LS.set('ofcat',cat);
   const r=await api('/api/outfits',{op:'file',src,f,cat});toast(r&&r.ok?r.message:'✖ '+((r&&r.message)||'沒存到'),3500)}
@@ -1048,7 +1049,7 @@ async function gModels(){const box=$('#gmod');if(!box)return;const wf=$('#gw').v
   if(run)GMT=setTimeout(()=>{if(CUR==='gen')gModels()},3000)}
 function gOne(name){GIMGS=name?[name]:[];GFILES=[];LS.set('gimgs',GIMGS)}
 // ---- 好幾格照片（例如「兩張圖合併」：圖一＝場景、圖二＝人物）。第一格就是原本的照片格，其他格加在旁邊；每格都可以多選（每種組合各跑一次）
-function gSlots(w){const box=$('#gpicks');if(!box)return;const n=w.n_img||0,T=w.slots||[];$$('.drop.sx',box).forEach(x=>x.remove());box.classList.toggle('multi',n>1);
+function gSlots(w){const box=$('#gpicks');if(!box)return;{const f=$('#gf');if(f)f.accept=(w.kinds||[])[0]==='video'?'video/*':'image/*'}const n=w.n_img||0,T=w.slots||[];$$('.drop.sx',box).forEach(x=>x.remove());box.classList.toggle('multi',n>1);
   const hv=(w.kinds||[]).includes('video');
   $('#gp').placeholder=hv?'描述主角長相＋背景（不要寫動作，動作照影片）。例如：Character appearance description: 一隻白色小型貴賓狗，捲毛、黑眼睛。Background description: 明亮的現代廚房':(w.cr||{}).placeholder||(n>1?'例如：讓圖1的人穿上圖2的衣服':'想怎麼改？例如：把衣服換成紅色連身裙');
   for(let i=1;i<n;i++){const d=document.createElement('div');d.className='drop sx';d.dataset.i=i;box.appendChild(d);const vk=(w.kinds||[])[i]==='video';
@@ -1064,7 +1065,7 @@ function gPrevSlot(i){const d=$(`#gpicks .drop.sx[data-i="${i}"]`);if(!d)return;
     if(v.duration&&!d.querySelector('.vtrim')){const b=document.createElement('button');b.className='pill vtrim'+(v.duration>8?' acc':'');b.style.cssText='margin-top:6px';b.textContent=v.duration>8?`✂ 選片段（太長，建議先 5 秒）`:'✂ 選片段';b.onclick=e=>{e.stopPropagation();vTrim(i,v.duration)};d.appendChild(b)}}}
 // V0.4.25 ✂ 影片剪片段：先上傳（還沒上傳的話）→ 電腦用 ffmpeg 剪 → 換成剪好的
 async function vTrim(i,dur){   // V0.4.26 拖拉選範圍、播放這一段、確定再剪（電腦用 ffmpeg 剪，聲音留著）
-  const F=(GSF[i]||[])[0],nm=(GSI[i]||[])[0];if(!F&&!nm)return toast('先選影片',2000);const src=F?URL.createObjectURL(F):IMGU('inputs/'+nm);
+  const F=i===0?GFILES.find(f=>!f._name&&(ISV(f.name||'')||/^video\//.test(f.type||''))):(GSF[i]||[])[0],nm=i===0?(GFILES.find(f=>f._name)||{})._name||GIMGS.find(ISV):(GSI[i]||[])[0];if(!F&&!nm)return toast('先選影片',2000);const src=F?URL.createObjectURL(F):IMGU('inputs/'+nm);
   let ov=$('#vtOv');if(!ov){ov=document.createElement('div');ov.id='vtOv';ov.style.cssText='position:fixed;inset:0;z-index:10060;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:12px';document.body.appendChild(ov)}ov.style.display='flex';
   const fmt=t=>{t=Math.max(0,t);const m=Math.floor(t/60),x=(t-m*60).toFixed(1);return (m?m+':'+(x<10?'0':''):'')+x+' 秒'};
   ov.innerHTML=`<div style="background:var(--card,#151821);border-radius:16px;padding:14px;width:min(560px,100%);max-height:96vh;overflow:auto"><b style="font-size:17px">✂ 選要用的片段</b>
@@ -1084,21 +1085,22 @@ async function vTrim(i,dur){   // V0.4.26 拖拉選範圍、播放這一段、�
   $('#vtGo').onclick=async()=>{V.pause();const a=+A.value,b=+B.value,f16=$('#vt16').checked;if(a<0.05&&b>dur-0.1&&!f16){ov.style.display='none';return toast('整段不剪：照原本的影片跑',2500)}
     const g=$('#vtGo');g.disabled=true;let name=nm;if(F){g.textContent='上傳影片中…';const r=await api('/api/gen_upload',await F.arrayBuffer(),true);if(!r||!r.ok){g.disabled=false;g.textContent='✔ 用這段';return toast('✖ 上傳失敗：'+((r&&r.message)||''),4000)}name=r.img}
     g.textContent='電腦剪片中…';const r=await api('/api/vtrim',{img:name,s:a,d:b-a,f16});if(!r||!r.ok){g.disabled=false;g.textContent='✔ 用這段';return toast('✖ '+((r&&r.message)||'剪不出來'),5000)}
-    ov.style.display='none';if(F)URL.revokeObjectURL(src);GSF[i]=[];GSI[i]=[r.img];LS.set('gslots',GSI);gPrevSlot(i);toast(`✂ 好了：${fmt(r.s)}～${fmt(r.s+r.d)}${f16?'（16 格／秒）':''}`,4000)};
+    ov.style.display='none';if(F)URL.revokeObjectURL(src);if(i===0){GFILES.forEach(f=>f._taken=1);GFILES=[];GIMGS=[r.img];LS.set('gimgs',GIMGS);gPrev()}else{GSF[i]=[];GSI[i]=[r.img];LS.set('gslots',GSI);gPrevSlot(i)}toast(`✂ 好了：${fmt(r.s)}～${fmt(r.s+r.d)}${f16?'（16 格／秒）':''}`,4000)};
   V.onloadedmetadata=()=>{V.currentTime=0};info()}
 // 已選照片：GIMGS＝已經上傳過的（之前選的、再跑一次帶回來的），GFILES＝這次新選、還沒上傳的；顯示時接在一起，新選的接在後面（不會換掉舊的），每張右上角 ✕ 拿掉
-function gSrcList(){return GIMGS.map(n=>({u:IMGU('inputs/'+n),t:IMGT('inputs/'+n),tag:(/_f(\d{4,})\.\w+$/.exec(n)||[])[1]})).concat(GFILES.map(f=>({u:f._u||(f._u=URL.createObjectURL(f)),tag:f._tag&&f._tag.slice(1)})))}
+function gSrcList(){return GIMGS.map(n=>({u:IMGU('inputs/'+n),t:ISV(n)?'':IMGT('inputs/'+n),v:ISV(n),tag:(/_f(\d{4,})\.\w+$/.exec(n)||[])[1]})).concat(GFILES.map(f=>({u:f._u||(f._u=URL.createObjectURL(f)),v:ISV(f.name||'')||/^video\//.test(f.type||''),tag:f._tag&&f._tag.slice(1)})))}
 // V0.2.22 選好照片就先在背景上傳到電腦（切去別的 App、頁面重新載入，選好的照片還在；按開始也比較快）
 function gFlush(){let ch=false;while(GFILES.length&&GFILES[0]&&GFILES[0]._name){GIMGS.push(GFILES.shift()._name);ch=true}if(ch){LS.set('gimgs',GIMGS);try{gPrev()}catch(e){}}}   // V0.4.26 傳好的照片改成電腦上的檔：重新整理、更新後還在
-function gBgUp(f){if(f._p||!f||!(f instanceof Blob))return;f._p=(async()=>{const blob=await shrink(f);const r=await api(f._tag?U('/api/gen_upload',{tag:f._tag}):'/api/gen_upload',await blob.arrayBuffer(),true);if(!r.ok)throw new Error(r.message||'');f._name=r.img;setTimeout(gFlush,0);return r.img})();
+function gBgUp(f){if(f._p||!f||!(f instanceof Blob))return;f._p=(async()=>{const blob=(ISV(f.name||'')||/^video\//.test(f.type||''))?f:await shrink(f);const r=await api(f._tag?U('/api/gen_upload',{tag:f._tag}):'/api/gen_upload',await blob.arrayBuffer(),true);if(!r.ok)throw new Error(r.message||'');f._name=r.img;setTimeout(gFlush,0);return r.img})();
   f._p.then(nm=>{if(f._taken)return;const i=GFILES.indexOf(f);if(i<0)return;GFILES.splice(i,1);GIMGS.push(nm);LS.set('gimgs',GIMGS);if(GMASK.has(f)){const b=GMASK.get(f);GMASK.delete(f);GMASK.set(nm,b);gMaskSave(nm,b)}if(CUR==='gen')gPrev()}).catch(()=>{f._p=null})}
 function gAddFiles(F){if(!F.length)return;GFILES=GFILES.concat(F);F.forEach(gBgUp);gPrev();const n=GIMGS.length+GFILES.length;if(n>F.length)toast(`✔ 加了 ${F.length} 張，現在共 ${n} 張（✕ 可以拿掉）`,2500)}
 function gDel(k){GMASK.delete(gKey(k));{const M=LS.get('gmask',{});delete M[gKey(k)];LS.set('gmask',M)}if(k<GIMGS.length){GIMGS.splice(k,1);LS.set('gimgs',GIMGS)}else GFILES.splice(k-GIMGS.length,1);gPrev()}
 function gPrev(){const d=$('#gpick');if(!d)return;setTimeout(gMlInfo,0);const L=gSrcList(),n=L.length;
   const w=gWf();if((w.n_img||0)>1){const t=(w.slots||[])[0]||'圖一';d.innerHTML=`<div class="slt">${esc(t)}</div>`+(n?`<img src="${L[0].t||L[0].u}">${n>1?`<div class="mu">共 ${n} 張</div>`:'<div class="mu">點一下換</div>'}${/^兩張圖合併/.test(w.name)&&n===1?`<button class="pill ${GMASK.has(gKey(0))?'acc':''}" data-gmask="0" style="margin-top:6px">🖌 ${GMASK.has(gKey(0))?'局部 ✔':'只改圖一的哪裡'}</button>`:''}`:'<div style="padding:16px 0">📷 點這裡選</div>');return}
   const cnt=$('#gcnt');if(cnt)cnt.textContent=n?`${n} 張`:'';
-  if(!n){d.innerHTML=`<div class="gempty" data-gadd="1"><div class="ic">📷</div><b>點這裡選照片</b><span class="mu">相簿或拍照，可以一次選很多張</span></div>`;return}
-  d.innerHTML=`<div class="gtiles${n===1?' one':''}">${L.map((x,k)=>`<div class="gtile"><img src="${x.t||x.u}" onerror="this.style.opacity=.3">${n>1?`<span class="gi">${k+1}</span>`:''}${x.tag?`<span class="ftag">🎞 ${+x.tag}</span>`:''}<button class="gx" data-gdel="${k}" title="拿掉">✕</button><button class="gcr" data-gcrop="${k}" title="裁切／轉向">✂ 裁切</button><button class="gcr gmk ${GMASK.has(gKey(k))?'on':''}" ${/H3|影片/.test(($('#gw')||{}).value||'')?'style="display:none"':''} data-gmask="${k}" title="只改塗到的地方">🖌 ${GMASK.has(gKey(k))?'局部 ✔':'局部'}</button></div>`).join('')}<div class="gtile gadd" data-gadd="1">＋<small>加照片</small></div></div>
+  const v0=(w.kinds||[])[0]==='video';   // V0.4.31 第一格就是影片的流程（例如 👗 影片換裝）：這格選影片
+  if(!n){d.innerHTML=v0?`<div class="gempty" data-gadd="1"><div class="ic">🎬</div><b>點這裡選影片</b><span class="mu">這個流程要放一支影片（先用 5 秒左右；選好後可以按「✂ 選片段」剪）</span></div>`:`<div class="gempty" data-gadd="1"><div class="ic">📷</div><b>點這裡選照片</b><span class="mu">相簿或拍照，可以一次選很多張</span></div>`;return}
+  d.innerHTML=`<div class="gtiles${n===1?' one':''}">${L.map((x,k)=>`<div class="gtile">${x.v?`<video src="${x.u}#t=0.5" muted playsinline preload="metadata" data-gvid="${k}" style="width:100%;height:100%;object-fit:cover;background:#000"></video><button class="gcr" data-gtrim="${k}" title="剪片段" style="left:6px;right:auto">✂ 選片段</button>`:`<img src="${x.t||x.u}" onerror="this.style.opacity=.3"><button class="gcr" data-gcrop="${k}" title="裁切／轉向">✂ 裁切</button>`}${n>1?`<span class="gi">${k+1}</span>`:''}${x.tag?`<span class="ftag">🎞 ${+x.tag}</span>`:''}<button class="gx" data-gdel="${k}" title="拿掉">✕</button><button class="gcr gmk ${GMASK.has(gKey(k))?'on':''}" ${x.v||/H3|影片/.test(($('#gw')||{}).value||'')?'style="display:none"':''} data-gmask="${k}" title="只改塗到的地方">🖌 ${GMASK.has(gKey(k))?'局部 ✔':'局部'}</button></div>`).join('')}<div class="gtile gadd" data-gadd="1">＋<small>${v0?'換影片':'加照片'}</small></div></div>
    <div class="gfoot">${n>1?`<span class="gbadge">📚 批量 ${n} 張</span><span class="mu">每張用同一段提示詞各跑一次</span>`:'<span class="mu">1 張照片</span>'}${n===1&&LS.get('gimg_prev','')&&LS.get('gimg_prev','')!==GIMGS[0]?`<button class="gclr" data-gback="1" style="border-color:var(--accent);color:var(--accent)">↩ 換回上一張</button>`:''}<button class="gclr" data-gclr="1">清空</button></div>`}
 // V0.1.85 ✂ 裁切／轉向：上傳前先把照片裁成想要的範圍（只改這次要用的，不動原本的檔案）。拖框移動、拖右下角改大小，比例可選
 let CR=null;
@@ -1268,7 +1270,8 @@ async function gNews(){const r=await api(U('/api/cmp',{a:'runs'}));const b=$('#g
   $('#gnewsx').onclick=()=>{LS.set('cmp_seen',R.id);b.innerHTML=''}}
 let GNOASK=false;   // IG 分享自動開始：批量不再跳確認
 async function gGo(){const w=gWf();if(!w.name)return toast('先選流程');const p0=$('#gp').value.trim(),PKX=pkSuffix(),p=pkJoin(p0);   // V0.3.41 🏷 積木加在後面
-  if(w.need_img&&!GFILES.length&&!GIMGS.length)return toast('先選照片'+((w.n_img||0)>1?'：'+(w.slots||[])[0]:''));const NS=w.n_img||0;
+  if(w.need_img&&!GFILES.length&&!GIMGS.length)return toast(((w.kinds||[])[0]==='video'?'先選影片':'先選照片')+((w.n_img||0)>1?'：'+(w.slots||[])[0]:''));
+  if((w.kinds||[])[0]==='video'&&gSrcList().some(x=>!x.v))return toast('這個流程第一格要放影片：把照片 ✕ 拿掉，點上面選一支影片',5000);   // V0.4.31const NS=w.n_img||0;
   if(/首尾幀/.test(w.name)&&!(GSF[1]||[]).length&&!(GSI[1]||[]).length&&(GIMGS.length||GFILES.length))return gChainFL(w,p);   // V0.2.54 沒有尾幀：先用改圖做
   for(let i=1;i<NS;i++)if(!(GSF[i]||[]).length&&!(GSI[i]||[]).length)return toast('還沒選：'+((w.slots||[])[i]||'圖'+(i+1)));
   if(/首尾幀/.test(w.name)){const src=k=>k===0?(GFILES[0]?URL.createObjectURL(GFILES[0]):GIMGS[0]&&IMGU('inputs/'+GIMGS[0])):((GSF[1]||[])[0]?URL.createObjectURL(GSF[1][0]):(GSI[1]||[])[0]&&IMGU('inputs/'+GSI[1][0]));   // V0.2.51 首尾兩張比例差太多：影片會被拉歪或裁掉
@@ -1402,11 +1405,11 @@ async function rGen(again){if(again)return gJobs();
     g.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();const b=$('#ggo');if(b&&!b.disabled)b.click()}})}   // Ctrl／⌘＋Enter＝開始
   $('#gp').addEventListener('input',()=>{const g=$('#gp');if(g.value&&g.dataset.undo!==undefined){delete g.dataset.undo;$('#gpclr').textContent='清掉'}});
   $('#gpick').addEventListener('click',e=>{if(!e.target.closest('[data-gback]'))return;e.stopPropagation();const p=LS.get('gimg_prev','');if(!p)return;LS.set('gimg_prev',GIMGS[0]||'');GIMGS=[p];GFILES=[];LS.set('gimgs',GIMGS);gPrev();toast('↩ 換回上一張了',1500)},true);   // V0.2.75
-  $('#gpick').onclick=e=>{const cx=e.target.closest('[data-gcrop]');if(cx){e.stopPropagation();crOpen(+cx.dataset.gcrop);return}const mx=e.target.closest('[data-gmask]');if(mx){e.stopPropagation();mkOpen(+mx.dataset.gmask);return}const x=e.target.closest('[data-gdel]');if(x){e.stopPropagation();gDel(+x.dataset.gdel);return}
+  $('#gpick').onclick=e=>{const tx=e.target.closest('[data-gtrim]');if(tx){e.stopPropagation();const v=$('#gpick video');if(!v||!v.duration)return toast('影片還在讀，等一下再按',2000);vTrim(0,v.duration);return}const cx=e.target.closest('[data-gcrop]');if(cx){e.stopPropagation();crOpen(+cx.dataset.gcrop);return}const mx=e.target.closest('[data-gmask]');if(mx){e.stopPropagation();mkOpen(+mx.dataset.gmask);return}const x=e.target.closest('[data-gdel]');if(x){e.stopPropagation();gDel(+x.dataset.gdel);return}
     if(e.target.closest('[data-gclr]')){e.stopPropagation();if(confirm('清空已選的照片？')){GIMGS=[];GFILES=[];LS.set('gimgs',GIMGS);gPrev()}return}
     if((gWf().n_img||0)<=1&&!e.target.closest('[data-gadd]'))return;    // 點縮圖不做事（用 ✕ 拿掉、＋ 加照片）
     $('#gf').click()};
-  $('#gf').onchange=()=>{const F=[...$('#gf').files];$('#gf').value='';if(F.length){if((gWf().n_img||0)>1){GFILES=F;GIMGS=[];gPrev()}else gAddFiles(F)}};
+  $('#gf').onchange=()=>{const F=[...$('#gf').files];$('#gf').value='';if(F.length){if((gWf().n_img||0)>1){GFILES=F;GIMGS=[];gPrev()}else{if((gWf().kinds||[])[0]==='video'){GIMGS=[];GFILES=[];F.splice(1)}gAddFiles(F)}}};   // V0.4.31 影片流程：換成新選的那一支
   // Android 新版相片選擇器的「相簿」只列相機／截圖／下載幾個；不限檔案類型就會打開「檔案」，可以進任何資料夾（只收圖片）
   $('#gf2b').onclick=()=>$('#gf2').click();$('#gf2').onchange=()=>{const all=[...$('#gf2').files],F=all.filter(f=>/^image\//.test(f.type)||/\.(jpe?g|png|webp|heic|heif|bmp)$/i.test(f.name));$('#gf2').value='';
     if(all.length&&!F.length)return toast('選到的不是圖片');if(all.length>F.length)toast(`略過 ${all.length-F.length} 個不是圖片的檔案`);if(F.length)gAddFiles(F)};
