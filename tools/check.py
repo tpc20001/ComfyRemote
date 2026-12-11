@@ -133,7 +133,7 @@ def t_ig():
     def call(u, body=None, raw=False):
         h = {'x-app-token': 'tok123'}
         if body is not None and not raw: body = json.dumps(body).encode(); h['Content-Type'] = 'application/json'
-        elif raw: body = body.encode()
+        elif raw: body = body if isinstance(body, bytes) else body.encode()
         try: r = urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{pt}{u}', data=body, headers=h), timeout=10); return r.status, r.read(), r.headers
         except urllib.error.HTTPError as e: return e.code, e.read(), e.headers
     try:
@@ -197,6 +197,10 @@ def t_ig():
         assert r['ok'] and r['w'] == 100 and r['kps'][0] == [5, 6, 1], r
         P = [[0, -i * 5, 0] for i in range(18)]; j = json.loads(call('/api/poses', {'op': 'save', 'P': P, 'name': '坐', 'cat': '坐', 'th': 'javascript:x'})[1]); assert j['ok'] and j['items'][0]['th'] == '' and j['items'][0]['cat'] == '坐', j   # V0.4.06 骨架庫
         assert not json.loads(call('/api/poses', {'op': 'save', 'P': [[1, 2]]})[1])['ok']
+        import zipfile as _zf, io as _io; _b = _io.BytesIO()   # V0.4.12 匯入骨架 zip：資料夾＝分類
+        with _zf.ZipFile(_b, 'w') as z: z.writestr('OpenPoses/坐姿/chair.json', json.dumps({'canvas_width': 512, 'canvas_height': 768, 'people': [{'pose_keypoints_2d': [100, 200, 1] * 18}]})); z.writestr('x/readme.txt', 'hi')
+        jj = json.loads(call('/api/poseimp?n=a.zip', _b.getvalue(), raw=True)[1]); assert jj['ok'] and len(jj['items']) == 1 and jj['items'][0]['cat'] == '坐姿' and jj['items'][0]['name'] == 'chair' and jj['items'][0]['w'] == 512, jj
+        assert not json.loads(call('/api/poseimp?n=x.json', b'{}', raw=True)[1])['ok']
         pid = j['items'][0]['id']; json.loads(call('/api/poses', {'op': 'edit', 'id': pid, 'cat': '站'})[1]); assert json.loads(call('/api/poses')[1])['items'][0]['cat'] == '站'
         assert json.loads(call('/api/poses', {'op': 'del', 'id': pid})[1])['items'] == []
         nd = os.path.join(d, 'IGx'); j = json.loads(call('/api/igdir', {'dir': nd})[1]); assert j['ok'] and str(G._igdl_dir()) == nd, j

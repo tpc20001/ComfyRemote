@@ -766,6 +766,26 @@ class WebServer:
         tmp = f.with_suffix('.tmp'); tmp.write_text(json.dumps(L, ensure_ascii=False), encoding='utf-8'); os.replace(tmp, f)
         return jresp({'ok': True, 'message': msg, 'items': L})
 
+    def api_poseimp(self, req):   # V0.4.12 📥 匯入骨架檔：OpenPoses 等下載的 .zip／.json（OpenPose 格式），資料夾名＝分類
+        if req.method != 'POST': return jresp({'ok': False}, 400)
+        import posedet, zipfile, io
+        b = req.body or b''; name = req.q('n') or 'pose.json'; out = []
+        def one(nm, raw, cat):
+            try: j = json.loads(raw.decode('utf-8-sig', 'ignore'))
+            except ValueError: return
+            r = posedet.parse(j)
+            if r.get('ok'): out.append({'name': re.sub(r'\.json$', '', nm.rsplit('/', 1)[-1], flags=re.I)[:40], 'cat': cat[:20] or '匯入', 'w': r['w'] or 512, 'h': r['h'] or 768, 'kps': r['kps']})
+        if b[:2] == b'PK':
+            try: z = zipfile.ZipFile(io.BytesIO(b))
+            except zipfile.BadZipFile: return jresp({'ok': False, 'message': '壓縮檔壞了'})
+            for zi in z.infolist()[:3000]:
+                if zi.is_dir() or not zi.filename.lower().endswith('.json') or zi.file_size > 2_000_000: continue
+                parts = [x for x in zi.filename.replace('\\', '/').split('/') if x][:-1]
+                one(zi.filename, z.read(zi), parts[-1] if parts else '匯入')
+        else: one(name, b, '匯入')
+        if not out: return jresp({'ok': False, 'message': '裡面找不到 OpenPose 骨架 JSON（要有 pose_keypoints_2d）'})
+        return jresp({'ok': True, 'items': out[:2000]})
+
     def api_posedet(self, req):   # V0.4.05 🔍 偵測原圖姿勢（ComfyUI 的 DWPose）
         import posedet
         try: return jresp(posedet.detect(self.E(), req.q('img') or ''))
