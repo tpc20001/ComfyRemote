@@ -740,6 +740,28 @@ class WebServer:
 
     def api_iginfo(self, req): return jresp(self.E().igdl().info())
 
+    def api_outfits(self, req):   # V0.4.16 👗 衣服庫：衣服照片（存在 inputs）＋名字＋分類，點一下當參考圖換衣服
+        E = self.E(); f = E.data / 'outfits.json'
+        try: L = json.loads(f.read_text(encoding='utf-8'))
+        except Exception: L = []
+        if req.method != 'POST': return jresp({'ok': True, 'items': L})
+        d = req.json() or {}; op = d.get('op')
+        if op == 'save':
+            img = str(d.get('img') or '')
+            if not re.fullmatch(r'[\w.\-]+', img) or not (E.data / 'inputs' / img).is_file(): return jresp({'ok': False, 'message': '找不到這張照片'})
+            it = {'id': uuid.uuid4().hex[:10], 'name': str(d.get('name') or '衣服')[:40], 'cat': str(d.get('cat') or '其他')[:20], 'img': img, 't': time.time()}
+            L.insert(0, it); msg = f'👗 存進衣服庫「{it["cat"]}」'
+        elif op == 'del': L = [x for x in L if x.get('id') != d.get('id')]; msg = '刪掉了'
+        elif op == 'edit':
+            for x in L:
+                if x.get('id') == d.get('id'):
+                    if d.get('name'): x['name'] = str(d['name'])[:40]
+                    if d.get('cat'): x['cat'] = str(d['cat'])[:20]
+            msg = '改好了'
+        else: return jresp({'ok': False, 'message': '不知道要做什麼'})
+        tmp = f.with_suffix('.tmp'); tmp.write_text(json.dumps(L, ensure_ascii=False), encoding='utf-8'); os.replace(tmp, f)
+        return jresp({'ok': True, 'message': msg, 'items': L})
+
     def api_poses(self, req):   # V0.4.06 🦴 骨架庫：存在電腦 Data\poses.json，每支手機都看得到
         E = self.E(); f = E.data / 'poses.json'
         try: L = json.loads(f.read_text(encoding='utf-8'))

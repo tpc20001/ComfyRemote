@@ -201,6 +201,10 @@ def t_ig():
         with _zf.ZipFile(_b, 'w') as z: z.writestr('OpenPoses/坐姿/chair.json', json.dumps({'canvas_width': 512, 'canvas_height': 768, 'people': [{'pose_keypoints_2d': [100, 200, 1] * 18}]})); z.writestr('x/readme.txt', 'hi')
         jj = json.loads(call('/api/poseimp?n=a.zip', _b.getvalue(), raw=True)[1]); assert jj['ok'] and len(jj['items']) == 1 and jj['items'][0]['cat'] == '坐姿' and jj['items'][0]['name'] == 'chair' and jj['items'][0]['w'] == 512, jj
         assert not json.loads(call('/api/poseimp?n=x.json', b'{}', raw=True)[1])['ok']
+        (E.data / 'inputs').mkdir(exist_ok=True); (E.data / 'inputs' / 'cl1.jpg').write_bytes(b'x')   # V0.4.16 衣服庫
+        jo = json.loads(call('/api/outfits', {'op': 'save', 'img': 'cl1.jpg', 'name': '紅洋裝', 'cat': '洋裝'})[1]); assert jo['ok'] and jo['items'][0]['img'] == 'cl1.jpg', jo
+        assert not json.loads(call('/api/outfits', {'op': 'save', 'img': '../x.jpg'})[1])['ok']
+        assert json.loads(call('/api/outfits', {'op': 'del', 'id': jo['items'][0]['id']})[1])['items'] == []
         jt = json.loads(call('/api/tg')[1]); assert jt['ok'] and 'have' in jt and 'api_hash' not in json.dumps(jt), jt   # V0.4.14 Telegram 登入：只回狀態
         import tg as _tgm; assert _tgm.LINK.search('https://t.me/c/123456/78').group(2) == '123456' and _tgm.LINK.search('https://t.me/somechan/9').group(3) == 'somechan'
         pid = j['items'][0]['id']; json.loads(call('/api/poses', {'op': 'edit', 'id': pid, 'cat': '站'})[1]); assert json.loads(call('/api/poses')[1])['items'][0]['cat'] == '站'

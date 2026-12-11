@@ -517,9 +517,23 @@ const PS_PAR=[1,-1,1,2,3,1,5,6,1,8,9,1,11,12,0,0,14,15];
 const PS_STAND=[[0,-155,10],[0,-140,0],[-20,-138,0],[-24,-110,0],[-26,-82,3],[20,-138,0],[24,-110,0],[26,-82,3],[-10,-90,0],[-11,-48,2],[-12,-6,0],[10,-90,0],[11,-48,2],[12,-6,0],[-3,-159,8],[3,-159,8],[-7,-157,0],[7,-157,0]];
 const PS_PRE={'🧍 站好':[],'🙋 揮手':[[5,[20,-138,0]],[6,[36,-160,0]],[7,[40,-188,4]]],'🙌 雙手舉高':[[3,[-26,-165,0]],[4,[-28,-192,0]],[6,[26,-165,0]],[7,[28,-192,0]]],
  '💁 叉腰':[[3,[-38,-112,-4]],[4,[-14,-92,4]],[6,[38,-112,-4]],[7,[14,-92,4]]],'🚶 走路':[[3,[-26,-111,8]],[4,[-24,-84,16]],[6,[24,-111,-8]],[7,[22,-84,-14]],[9,[-11,-50,14]],[10,[-12,-8,4]],[12,[11,-49,-10]],[13,[12,-8,-22]]],
- '🪑 坐著':[[8,[-10,-60,0]],[9,[-11,-60,40]],[10,[-12,-20,42]],[11,[10,-60,0]],[12,[11,-60,40]],[13,[12,-20,42]],[0,[0,-125,10]],[1,[0,-110,0]],[2,[-20,-108,0]],[3,[-24,-80,6]],[4,[-20,-62,26]],[5,[20,-108,0]],[6,[24,-80,6]],[7,[20,-62,26]],[14,[-3,-129,8]],[15,[3,-129,8]],[16,[-7,-127,0]],[17,[7,-127,0]]]};
+ '🪑 坐著':[[8,[-10,-60,0]],[9,[-11,-60,40]],[10,[-12,-20,42]],[11,[10,-60,0]],[12,[11,-60,40]],[13,[12,-20,42]],[0,[0,-125,10]],[1,[0,-110,0]],[2,[-20,-108,0]],[3,[-24,-80,6]],[4,[-20,-62,26]],[5,[20,-108,0]],[6,[24,-80,6]],[7,[20,-62,26]],[14,[-3,-129,8]],[15,[3,-129,8]],[16,[-7,-127,0]],[17,[7,-127,0]]],
+ // V0.4.16 更多現成動作
+ '🏃 跑步':[[3,[-26,-116,14]],[4,[-20,-100,30]],[6,[26,-114,-12]],[7,[24,-94,-4]],[9,[-11,-62,28]],[10,[-12,-30,22]],[12,[11,-50,-14]],[13,[12,-14,-34]]],
+ '🦘 跳起來':[[3,[-34,-160,0]],[4,[-48,-180,0]],[6,[34,-160,0]],[7,[48,-180,0]],[9,[-12,-52,8]],[10,[-12,-22,-18]],[12,[12,-52,8]],[13,[12,-22,-18]]],
+ '🏋 蹲下':[[8,[-12,-50,-10]],[11,[12,-50,-10]],[9,[-16,-40,26]],[10,[-14,-6,0]],[12,[16,-40,26]],[13,[14,-6,0]],[0,[0,-115,18]],[1,[0,-100,8]],[2,[-20,-98,8]],[5,[20,-98,8]],[3,[-22,-82,30]],[4,[-20,-80,56]],[6,[22,-82,30]],[7,[20,-80,56]],[14,[-3,-119,16]],[15,[3,-119,16]],[16,[-7,-117,8]],[17,[7,-117,8]]],
+ '🧎 跪著':[[8,[-10,-48,0]],[11,[10,-48,0]],[9,[-11,-6,6]],[10,[-12,-4,-36]],[12,[11,-6,6]],[13,[12,-4,-36]],[0,[0,-113,10]],[1,[0,-98,0]],[2,[-20,-96,0]],[3,[-24,-68,0]],[4,[-26,-40,3]],[5,[20,-96,0]],[6,[24,-68,0]],[7,[26,-40,3]],[14,[-3,-117,8]],[15,[3,-117,8]],[16,[-7,-115,0]],[17,[7,-115,0]]],
+ '🧘 盤腿坐':[[8,[-10,-14,0]],[11,[10,-14,0]],[9,[-34,-8,10]],[10,[8,-4,16]],[12,[34,-8,10]],[13,[-8,-4,18]],[0,[0,-79,10]],[1,[0,-64,0]],[2,[-20,-62,0]],[5,[20,-62,0]],[3,[-28,-36,6]],[4,[-32,-12,10]],[6,[28,-36,6]],[7,[32,-12,10]],[14,[-3,-83,8]],[15,[3,-83,8]],[16,[-7,-81,0]],[17,[7,-81,0]]],
+ '🛌 躺著':[[1,[-62,-10,0]],[0,[-76,-18,0]],[2,[-60,-8,20]],[5,[-60,-8,-20]],[3,[-34,-6,24]],[4,[-8,-6,26]],[6,[-34,-6,-24]],[7,[-8,-6,-26]],[8,[-12,-8,10]],[11,[-12,-8,-10]],[9,[30,-8,11]],[10,[72,-6,12]],[12,[30,-8,-11]],[13,[72,-6,-12]],[14,[-77,-20,3]],[15,[-77,-20,-3]],[16,[-74,-12,7]],[17,[-74,-12,-7]]],
+ '🙆 雙手抱胸':[[3,[-26,-112,10]],[4,[8,-116,16]],[6,[26,-112,10]],[7,[-8,-118,14]]],
+ '👍 比讚':[[3,[-26,-112,8]],[4,[-24,-118,30]]],
+ '👉 指前方':[[3,[-22,-138,28]],[4,[-22,-138,56]]],
+ '🤳 自拍':[[3,[-30,-150,20]],[4,[-26,-170,40]]],
+ '🙇 鞠躬':[[1,[0,-128,30]],[0,[0,-132,46]],[2,[-20,-126,28]],[5,[20,-126,28]],[3,[-22,-102,34]],[4,[-22,-80,36]],[6,[22,-102,34]],[7,[22,-80,36]],[14,[-3,-136,46]],[15,[3,-136,46]],[16,[-7,-136,36]],[17,[7,-136,36]]],
+ '🕺 跳舞':[[3,[-38,-150,0]],[4,[-54,-168,0]],[6,[40,-126,4]],[7,[54,-110,8]],[12,[22,-50,4]],[13,[30,-8,0]]],
+ '🥋 出拳':[[3,[-22,-130,24]],[4,[-20,-136,52]],[6,[26,-116,14]],[7,[10,-140,20]],[9,[-16,-48,14]],[10,[-18,-6,20]],[12,[16,-48,-10]],[13,[18,-6,-18]]]};
 if(LS.get('scat','')==='cloud')LS.set('scat','diag');
-let PS={src:['m','ope','lib'].includes(LS.get('psrc','m'))?LS.get('psrc','m'):'m',P:null,yaw:0,pitch:0,sel:-1,vz:1,vx:0,vy:0,gnd:LS.get('psgnd','1')!=='0',ptr:new Map()};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen()});
+let PS={src:['m','ope','lib'].includes(LS.get('psrc','m'))?LS.get('psrc','m'):'m',P:null,yaw:0,pitch:0,sel:-1,vz:1,vx:0,vy:0,gnd:LS.get('psgnd','1')!=='0',ptr:new Map()};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen();if(e.target&&e.target.id==='goutb')ofOpen()});
 function psGround(){if(!PS.gnd||!PS.P)return;const m=Math.max(...PS.P.slice(0,14).map(p=>p[1]));if(Math.abs(m)>.01)PS.P=PS.P.map(p=>[p[0],p[1]-m,p[2]])}   // V0.4.02 腳踩地板：最低的關節貼地（坐著不會飛在空中）
 function psReset(k){PS.X=null;PS.P=PS_STAND.map(p=>p.slice());for(const [i,v] of (PS_PRE[k]||[]))PS.P[i]=v.slice();PS.sel=-1;psGround()}
 function psProj(p,W,H,v){v=v||{vz:1,vx:0,vy:0};const cy=Math.cos(PS.yaw),sy=Math.sin(PS.yaw),cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);
@@ -602,6 +616,29 @@ async function tgPaint(j){const W=$('#tgW');if(!W)return;if(!j)try{j=await api('
   const on=(id,f)=>{const b=$('#'+id);if(b)b.onclick=()=>f(b)};
   on('tgA',b=>go({a:'api',api_id:$('#tgI').value,api_hash:$('#tgH').value},b));on('tgNb',b=>go({a:'phone',phone:$('#tgN').value},b));on('tgCb',b=>go({a:'code',code:$('#tgC').value},b));
   on('tgPb',b=>go({a:'pw',pw:$('#tgP').value},b));on('tgOut',b=>{if(confirm('登出 Telegram？'))go({a:'logout'},b)});on('tgRe',()=>tgPaint({...j,api:false,message:''}))}
+// ---- V0.4.16 👗 衣服庫：衣服照片分類存起來（存在電腦），點一下當參考圖、提示詞空的就填「讓人物換上參考圖的衣服」
+const OF_CATS=['上衣','褲子裙子','洋裝','外套','制服','泳裝','睡衣','鞋子包包','配件','其他'];let OF={cat:'',q:''};
+async function ofOpen(){let ov=$('#ofOv');if(!ov){ov=document.createElement('div');ov.id='ofOv';ov.style.cssText='position:fixed;inset:0;z-index:10050;background:var(--bg,#0d0f14);overflow:auto;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 20px';document.body.appendChild(ov)}ov.style.display='block';
+  ov.innerHTML='<div class="mu" style="padding:12px">讀取衣服庫…</div>';const j=await api('/api/outfits');const L=(j&&j.items)||[];const cats=OF_CATS.concat([...new Set(L.map(x=>x.cat))].filter(c=>!OF_CATS.includes(c))).filter(c=>L.some(x=>x.cat===c));const cur=cats.includes(OF.cat)?OF.cat:'';
+  ov.innerHTML=`<div class="row" style="gap:6px;align-items:center;margin-bottom:8px"><b style="flex:1;font-size:17px">👗 衣服庫 <span class="mu">${L.length} 件</span></b><button class="pill acc" id="ofAdd">📷 加衣服照片</button>${GREF?'<button class="pill" id="ofRef">＋ 現在的參考圖</button>':''}<button class="pill" id="ofX">✕</button></div>
+   <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="pill ${cur?'':'acc'}" data-oc="">全部</button>${cats.map(c=>`<button class="pill ${c===cur?'acc':''}" data-oc="${esc(c)}">${esc(c)} <small>${L.filter(x=>x.cat===c).length}</small></button>`).join('')}</div>
+   <input id="ofQ" class="gsel" style="width:100%;margin-bottom:8px" placeholder="🔎 找名字" value="${esc(OF.q)}">
+   <div id="ofG" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">${L.filter(x=>(!cur||x.cat===cur)&&(!OF.q||String(x.name).toLowerCase().includes(OF.q.toLowerCase()))).map(x=>`<div class="ofI" data-id="${x.id}" style="position:relative;border-radius:10px;overflow:hidden;cursor:pointer;aspect-ratio:3/4;background:#111"><img src="${IMGT('inputs/'+x.img)}" loading="lazy" style="width:100%;height:100%;object-fit:cover"><small style="position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);padding:2px 4px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.name)}</small><button data-del="${x.id}" style="position:absolute;top:2px;right:2px;border:0;background:rgba(0,0,0,.55);color:#fff;border-radius:50%;width:24px;height:24px">✕</button><button data-ed="${x.id}" style="position:absolute;top:2px;left:2px;border:0;background:rgba(0,0,0,.55);color:#fff;border-radius:50%;width:24px;height:24px">✎</button></div>`).join('')||'<div class="mu" style="grid-column:1/-1;padding:16px;line-height:1.7">還沒有衣服。按「📷 加衣服照片」選幾張衣服照片（網拍圖、平拍、別人穿的都可以，一次可以選很多張），分類存起來；之後點一下就當參考圖，幫照片裡的人換上。</div>'}</div>
+   <input type="file" id="ofF" accept="image/*" multiple style="display:none"><div id="ofM" class="mu" style="margin-top:8px"></div>`;
+  const cat=d=>{const v=prompt('存到哪個分類？（'+OF_CATS.join('、')+'，或自己打新的）',d||LS.get('ofcat','上衣'));if(v===null)return null;const c=v.trim()||'其他';LS.set('ofcat',c);return c};
+  $('#ofX').onclick=()=>{ov.style.display='none'};ov.querySelectorAll('[data-oc]').forEach(b=>b.onclick=()=>{OF.cat=b.dataset.oc;ofOpen()});
+  {const q=$('#ofQ');let tm=0;q.oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>{OF.q=q.value.trim();ofOpen().then(()=>{const q2=$('#ofQ');if(q2){q2.focus();q2.setSelectionRange(q2.value.length,q2.value.length)}})},350)}}
+  if($('#ofRef'))$('#ofRef').onclick=async()=>{const n=prompt('這件衣服叫什麼？','衣服');if(n===null)return;const c=cat();if(c===null)return;const r=await api('/api/outfits',{op:'save',img:GREF,name:n.trim()||'衣服',cat:c});toast(r.message||'',3000);ofOpen()};
+  $('#ofAdd').onclick=()=>$('#ofF').click();
+  $('#ofF').onchange=async()=>{const fs=[...$('#ofF').files];if(!fs.length)return;const c=cat();if(c===null)return;let ok=0,bad=0;
+    for(let i=0;i<fs.length;i++){$('#ofM').textContent=`上傳 ${i+1}／${fs.length}…`;try{const bl=await shrink(fs[i]),r=await api('/api/gen_upload',await bl.arrayBuffer(),true);if(!r.ok)throw 0;const s=await api('/api/outfits',{op:'save',img:r.img,name:fs[i].name.replace(/\.[^.]+$/,'').slice(0,30),cat:c});if(!s.ok)throw 0;ok++}catch(e){bad++}}
+    toast(`👗 存進「${c}」${ok} 件${bad?'，失敗 '+bad:''}`,4000);OF.cat=c;ofOpen()};
+  $('#ofG').onclick=async e=>{const d=e.target.closest('[data-del]'),ed=e.target.closest('[data-ed]');
+    if(d){e.stopPropagation();if(!confirm('從衣服庫刪掉這件？'))return;await api('/api/outfits',{op:'del',id:d.dataset.del});return ofOpen()}
+    if(ed){e.stopPropagation();const x=L.find(y=>y.id===ed.dataset.ed);const n=prompt('名字',x.name);if(n===null)return;const c=cat(x.cat);if(c===null)return;await api('/api/outfits',{op:'edit',id:x.id,name:n.trim()||x.name,cat:c});return ofOpen()}
+    const it=e.target.closest('.ofI');if(!it)return;const x=L.find(y=>y.id===it.dataset.id);if(!x)return;
+    GREF=x.img;LS.set('gref',GREF);gRef();const g=$('#gp');if(g&&!g.value.trim()){g.value='讓人物換上參考圖的衣服';g.dispatchEvent(new Event('input'))}
+    ov.style.display='none';toast(`👗 用「${x.name}」當參考圖：按「開始」就幫照片裡的人換上`,4500)}}
 async function psDetect(){const nm=(GIMGS||[]).find(x=>typeof x==='string'&&x);if(!nm)return toast('先在「🎨 生圖」放一張照片，再按偵測',4000);
   const b=$('#psDet');if(b){b.disabled=true;b.textContent='🔍 抓骨架中…（ComfyUI）'}let j=null;try{j=await api(U('/api/posedet',{img:nm}))}catch(e){}
   if(b){b.disabled=false;b.textContent='🔍 偵測原圖姿勢'}
@@ -1211,7 +1248,7 @@ async function rGen(again){if(again)return gJobs();
   <div id="gpkx"></div>
   <div class="gtabs" id="gtabs"><button data-gt="pk">🏷 積木</button><button data-gt="pl">📚 範本</button><button data-gt="tool">🧰 工具箱</button><button data-gt="fav">⭐ 常用</button></div>
   <div class="gtp" data-gp="tool"><div class="gtool" id="gtool"></div></div><div class="gtp" data-gp="pk"><div id="gpk"></div></div><div class="gtp" data-gp="pl"><div id="gpl"></div></div><div class="gtp" data-gp="fav"><div class="gpls" id="gpls"></div></div>
-  <div class="gtcat" id="gvact"></div><div class="gref" id="gref"></div><div id="gpose" style="margin:6px 0"><button class="pill" id="gposeb">🦴 擺姿勢（照骨架改動作）</button></div><input type="file" id="grf" accept="image/*" style="display:none"><div class="gppl" id="gppl"></div><div class="gtpl" id="gtpl"></div>
+  <div class="gtcat" id="gvact"></div><div class="gref" id="gref"></div><div id="gpose" style="margin:6px 0"><button class="pill" id="gposeb">🦴 擺姿勢（照骨架改動作）</button> <button class="pill" id="goutb">👗 衣服庫（換衣服）</button></div><input type="file" id="grf" accept="image/*" style="display:none"><div class="gppl" id="gppl"></div><div class="gtpl" id="gtpl"></div>
   <div class="mu" id="gh3" style="display:none"><a href="javascript:void(0)" id="gh3b">📝 插入 H3 提示詞格式</a>　分鏡＋對白＋聲音寫在一起；英文描述效果最好，對白可以用中文</div>
   <details id="gnd"><summary class="mu">＋ 負面提示詞</summary><textarea id="gn" rows="2"></textarea></details></section>
   <section class="gcard"><div class="ghd"><span class="gnum">3</span><b>流程與設定</b></div>
