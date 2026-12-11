@@ -502,6 +502,24 @@ class WebServer:
             return jresp({'ok': True, 'img': E.gen_save_input(b, f'{p.stem[:20]} 第 {t:.1f} 秒'), 'dur': I['dur']})
         except Exception as ex: return self._gen_err(ex)
 
+    def api_vtrim(self, req):   # V0.4.25 ✂ 影片剪片段：從第幾秒開始、取幾秒（短一點省顯示卡記憶體、比較容易成功）
+        E = self.E(); d = req.json() or {}; nm = str(d.get('img') or ''); p = E.data / 'inputs' / nm
+        if not re.fullmatch(r'[\w.\-]+', nm) or not p.is_file(): return jresp({'ok': False, 'message': '找不到這支影片'})
+        try:
+            I = E.video_info(p); st = max(0.0, min(float(d.get('s') or 0), max(0.0, I['dur'] - 0.5))); du = max(0.5, min(float(d.get('d') or 5), I['dur'] - st, 120.0))
+            ff = E._ffmpeg()
+            if not ff: return jresp({'ok': False, 'message': '找不到 ffmpeg'})
+            import tempfile, subprocess as sp
+            out = Path(tempfile.mkdtemp()) / 'cut.mp4'
+            r = sp.run([str(ff), '-v', 'error', '-y', '-ss', f'{st:.3f}', '-i', str(p), '-t', f'{du:.3f}', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', str(out)],
+                       capture_output=True, timeout=600, stdin=sp.DEVNULL, **({'creationflags': 0x08000000} if os.name == 'nt' else {}))
+            if not out.is_file() or out.stat().st_size < 1000: return jresp({'ok': False, 'message': '剪不出來：' + r.stderr.decode('utf-8', 'replace')[-200:]})
+            nm2 = E.gen_save_input(out.read_bytes(), f'{p.stem[:20]} 第 {st:.1f}～{st + du:.1f} 秒')
+            try: out.unlink(); out.parent.rmdir()
+            except Exception: pass
+            return jresp({'ok': True, 'img': nm2, 's': st, 'd': du, 'dur': I['dur']})
+        except Exception as ex: return self._gen_err(ex)
+
     def api_dl2gen(self, req):   # V0.4.20 「⬇ 下載」的檔（影片、照片）直接放進生圖（例如當跳舞影片）
         p = self.E().igdl().file(str((req.json() or {}).get('f') or ''))
         if not p: return jresp({'ok': False, 'message': '找不到這個檔'})
