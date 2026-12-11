@@ -139,7 +139,7 @@ class IGDL:
             except ValueError: pass
         return a
 
-    def _ytdlp_one(self, url, opt=None, ig_ck=False):
+    def _ytdlp_one(self, url, opt=None, no_ck=False):
         """不是 IG 的網址：交給 yt-dlp（YouTube、TikTok、FB、X、Threads、小紅書、B 站、Telegram 公開頻道…都認得）。影片存 MP4、照片存原本的格式."""
         y = self._ytdlp_get()
         if y is None: return {'ok': False, 'url': url, 'message': '沒有 yt-dlp（自動下載失敗，電腦連得到 GitHub 嗎？）'}
@@ -152,8 +152,7 @@ class IGDL:
         ff = self._experiment_ffmpeg()
         if ff: a += ['--ffmpeg-location', str(ff)]
         ck = self._cookies_txt(); tmpck = None
-        if ig_ck: tmpck = self._ig_netscape()
-        if tmpck: a += ['--cookies', str(tmpck)]
+        if no_ck: pass   # V0.4.17 IG：不給 yt-dlp 任何登入
         elif ck.is_file() and ck.stat().st_size > 20: a += ['--cookies', str(ck)]
         a.append(url)
         self.st['prog'] = {'msg': f'{site}：下載中…'}
@@ -242,235 +241,74 @@ class IGDL:
 
     def _ig_cookie_path(self): return self.E.data / 'ig_cookie.json'
 
-    def _ig_cookie_get(self):
-        try: return str(json.loads(self._ig_cookie_path().read_text(encoding='utf-8')).get('sessionid') or '').strip()
-        except Exception: return ''
-
-    def _ig_cookie_extra(self):
-        try: d = json.loads(self._ig_cookie_path().read_text(encoding='utf-8'))
-        except Exception: return {}
-        return {k: str(d[k]) for k in ('csrftoken', 'ds_user_id') if d.get(k)}
-
-    def _ig_cookie_set(self, v):
-        """使用者自己貼的 IG sessionid（只存在這台電腦的 _DB_SSD，不會從網頁讀回來；空白＝刪掉）."""
-        v = str(v or '').strip().strip('"').strip()
-        ex = {}                                                                  # V0.3.94 跟 YT Download 一樣：sessionid＋csrftoken＋ds_user_id（剛改密碼／解鎖的帳號只貼 sessionid 常常不認）
-        for k_ in ('csrftoken', 'ds_user_id'):
-            m2 = re.search(k_ + r'\s*[=:\t]\s*"?([A-Za-z0-9%:._\-]+)', v)
-            if m2: ex[k_] = m2.group(1)
-        m_ = re.search(r'sessionid\s*[=:\t]\s*"?([^;\s"]+)', v)
-        if m_: v = m_.group(1)
-        p_ = self._ig_cookie_path()
-        if not v:
-            try: p_.unlink()
-            except Exception: pass
-            return {'ok': True, 'set': False, 'message': '已刪掉 IG 登入 Cookie'}
-        if len(v) < 20 or not re.fullmatch(r'[A-Za-z0-9%:._\-]+', v): return {'ok': False, 'message': '這看起來不像 IG 的 sessionid（應該是一長串英數字，中間常有 %3A）'}
-        p_.parent.mkdir(parents=True, exist_ok=True); t_ = p_.with_suffix('.tmp'); t_.write_text(json.dumps({'sessionid': v, **ex, 't': time.time()}), encoding='utf-8'); os.replace(str(t_), str(p_))
-        threading.Thread(target=self._ig_whoami, name='IGWho', daemon=True).start()
-        return {'ok': True, 'set': True, 'message': '✔ 存好了：之後下載 IG 會用這個登入（只存在這台電腦）' + ('' if ex.get('csrftoken') else '。如果還是說過期：連 csrftoken、ds_user_id 一起貼（整串 Cookie 貼進來也可以）')}
-
-    def _ig_netscape(self):
-        """V0.4.09 把你貼的 IG 登入（sessionid＋csrftoken＋ds_user_id）暫時寫成 yt-dlp 看得懂的 cookies.txt；用完就刪."""
-        sid = self._ig_cookie_get()
-        if not sid: return None
-        X = {'sessionid': sid, **self._ig_cookie_extra()}
-        exp = int(time.time()) + 86400 * 30
-        lines = ['# Netscape HTTP Cookie File'] + [f'.instagram.com\tTRUE\t/\tTRUE\t{exp}\t{k}\t{v}' for k, v in X.items() if v]
-        f = self.E.data / f'_igck_{os.getpid()}_{int(time.time() * 1000) % 100000}.txt'
-        try: f.write_text('\n'.join(lines) + '\n', encoding='utf-8'); return f
-        except Exception: return None
-
     def _ig_cookie_info(self):
-        v = self._ig_cookie_get()
-        try: d = json.loads(self._ig_cookie_path().read_text(encoding='utf-8'))
-        except Exception: d = {}
-        return {'ok': True, 'set': bool(v), 't': float(d.get('t') or 0), 'user': d.get('user') or '', 'valid': d.get('valid'), 'ck_t': d.get('ck_t') or 0, 'why': d.get('why') or '', 'chk': bool(getattr(self, '_who_busy', False))}
+        return self.igs().info()   # V0.4.17
 
-    def _ig_whoami(self):
-        """V0.3.95 用存的登入問 IG「我是誰」：存進去（username、還有效嗎）。只在剛存好、或按「重新檢查」時問一次."""
-        import urllib.request, http.cookiejar
-        sid = self._ig_cookie_get(); X = self._ig_cookie_extra(); p_ = self._ig_cookie_path()
-        if not sid: return
-        uid = X.get('ds_user_id') or re.split(r'%3A|:', sid)[0]
-        ck = '; '.join(f'{k}={v}' for k, v in {'sessionid': sid, **X}.items())
-        H = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36', 'X-IG-App-ID': self._IG_APP, 'Cookie': ck, 'Accept': '*/*', 'X-Requested-With': 'XMLHttpRequest', 'Referer': self._IG_BASE + '/'}
-        if X.get('csrftoken'): H['X-CSRFToken'] = X['csrftoken']
-        user, valid, why = '', None, []
-        self._who_busy = True
-        try:
-            for path, pick in (('/api/v1/accounts/edit/web_form_data/', lambda j: (j.get('form_data') or {}).get('username')),   # V0.4.09 網頁版自己用的「我的帳號」：網頁登入一定認
-                               (f'/api/v1/users/{uid}/info/', lambda j: (j.get('user') or {}).get('username'))):
-                try:
-                    r = urllib.request.urlopen(urllib.request.Request(self._IG_BASE + path, headers=H), timeout=15)
-                    raw = r.read().decode('utf-8', 'ignore')
-                    try: j = json.loads(raw)
-                    except ValueError: why.append('IG 回了網頁不是資料（多半要先在瀏覽器確認「是你本人」）'); continue
-                    user = pick(j) or ''
-                    if user: valid = True; break
-                    why.append('IG 沒給帳號名稱')
-                except Exception as ex:
-                    code = getattr(ex, 'code', 0)
-                    if code in (401, 403): valid = False; why.append(f'IG 回 HTTP {code}（不認這組登入）')
-                    elif 'login' in str(getattr(ex, 'url', '') or ''): valid = False; why.append('被轉去登入頁')
-                    else: why.append(f'{type(ex).__name__}: {str(ex)[:80]}')
-            if user: valid = True
-        finally: self._who_busy = False
-        try:
-            d = json.loads(p_.read_text(encoding='utf-8')); d.update(user=user or d.get('user') or '', valid=valid, ck_t=time.time(), why='' if user else '；'.join(dict.fromkeys(why))[:300])
-            t_ = p_.with_suffix('.tmp'); t_.write_text(json.dumps(d), encoding='utf-8'); os.replace(str(t_), str(p_))
-        except Exception: pass
-        try: self.E.log.w(f'IG 登入：' + (f'@{user}（有效）' if valid else '已過期或被登出，要重新貼' if valid is False else '問不到 IG（網路？），先當作還能用'))
-        except Exception: pass
+    def igs(self):
+        g = getattr(self, '_igs', None)
+        if g is None:
+            import igsafe
+            g = self._igs = igsafe.IGSafe(self.E)
+        return g
 
-    def _igdl_one(self, url):
-        import urllib.request, urllib.parse, http.cookiejar
-        m = self._IGDL_RE.search(url or '')
-        if not m: return {'ok': False, 'url': url, 'message': '✖ 看不懂這個 IG 網址'}
-        code = m.group(2); base = self._IG_BASE
-        UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36'
-        sid0 = self._ig_cookie_get()
-        def _get(use_ck):
-            cj = http.cookiejar.CookieJar(); op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-            H = {'User-Agent': UA, 'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8', 'X-IG-App-ID': self._IG_APP, 'Referer': f'{base}/p/{code}/'}
-            media = None; why = ''; tries = []
-            sid_ = sid0 if use_ck else ''                                            # TK_V1.0.80 使用者自己貼的 IG 登入 Cookie（選用，只存在這台電腦）
-            if sid_:
-                try:
-                    from urllib.parse import urlparse as _up
-                    dom = _up(base).hostname or 'www.instagram.com'; dom = '.instagram.com' if dom.endswith('instagram.com') else dom
-                    cj.set_cookie(http.cookiejar.Cookie(0, 'sessionid', sid_, None, False, dom, True, dom.startswith('.'), '/', True, base.startswith('https'), None, False, None, None, {}))
-                    X_ = self._ig_cookie_extra()
-                    for k_, v_ in X_.items(): cj.set_cookie(http.cookiejar.Cookie(0, k_, v_, None, False, dom, True, dom.startswith('.'), '/', True, base.startswith('https'), None, False, None, None, {}))
-                    uid_ = X_.get('ds_user_id') or re.split(r'%3A|:', sid_)[0]
-                    if uid_.isdigit() and 'ds_user_id' not in X_: cj.set_cookie(http.cookiejar.Cookie(0, 'ds_user_id', uid_, None, False, dom, True, dom.startswith('.'), '/', True, base.startswith('https'), None, False, None, None, {}))
-                except Exception: pass
-            home = ''
-            try: home = op.open(urllib.request.Request(f'{base}/', headers={'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Site': 'none'}), timeout=20).read(3 << 20).decode('utf-8', 'ignore')   # 拿 csrftoken＋LSD（不登入）
-            except Exception: pass
-            csrf = (self._ig_cookie_extra().get('csrftoken') if sid_ else '') or next((c.value for c in cj if c.name == 'csrftoken'), '')
-            mm_ = re.search(r'\["LSD",\[\],\{"token":"([^"]+)"', home) or re.search(r'"lsd":\{"token":"([^"]+)"', home)
-            lsd = mm_.group(1) if mm_ else ''
-            if sid_:                                                                # 登入模式：先用 v1 媒體資訊（登入才給）
-                try:
-                    AL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'; mid = 0
-                    for ch_ in code[:11]: mid = mid * 64 + AL.index(ch_)
-                    for host_, ua_, app_ in ((base, UA, self._IG_APP), (base.replace('://www.', '://i.'), 'Instagram 309.1.0.41.113 Android (31/12; 420dpi; 1080x2400; samsung; SM-G991B; o1s; exynos2100; zh_TW; 541635890)', '567067343352427')):
-                        try:
-                            h4 = {'User-Agent': ua_, 'X-IG-App-ID': app_, 'X-CSRFToken': csrf or 'missing', 'Accept': '*/*', 'Referer': f'{base}/p/{code}/', 'X-Requested-With': 'XMLHttpRequest'}
-                            j = json.loads(op.open(urllib.request.Request(f'{host_}/api/v1/media/{mid}/info/', headers=h4), timeout=25).read().decode('utf-8', 'ignore'))
-                            it = (j.get('items') or [None])[0]
-                            fl = self._ig_v1_items(it) if it else []
-                            if fl: media = {'_flat': fl, 'owner': {'username': ((it.get('user') or {}).get('username') or '')}, 'taken_at': it.get('taken_at')}; break
-                            tries.append('登入 v1 沒給資料')
-                        except Exception as ex: tries.append(f'登入 v1：{ex}')
-                except Exception as ex: tries.append(f'登入 v1：{ex}')
-            for ep, nm_ in (('/api/graphql', 'PolarisPostActionLoadPostQueryQuery'), ('/graphql/query', 'PolarisPostActionLoadPostQueryQuery')):   # ⓪ 2026 新版（IG 網頁自己用的那個查詢）
-                if media: break
-                try:
-                    vars_ = {'shortcode': code, '__relay_internal__pv__PolarisAIGMMediaWebLabelEnabledrelayprovider': False}
-                    bd = {'variables': json.dumps(vars_), 'doc_id': '27128499623469141', 'fb_api_caller_class': 'RelayModern', 'fb_api_req_friendly_name': nm_, 'server_timestamps': 'true'}
-                    if lsd: bd['lsd'] = lsd
-                    h3 = dict(H, **{'Accept': '*/*', 'Content-Type': 'application/x-www-form-urlencoded', 'Origin': base, 'X-ASBD-ID': '129477', 'X-IG-WWW-Claim': '0', 'X-CSRFToken': csrf or 'missing',
-                                    'X-FB-Friendly-Name': nm_, 'X-Requested-With': 'XMLHttpRequest', 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Site': 'same-origin'})
-                    if lsd: h3['X-FB-LSD'] = lsd
-                    j = json.loads(op.open(urllib.request.Request(base + ep, data=urllib.parse.urlencode(bd).encode(), headers=h3), timeout=25).read().decode('utf-8', 'ignore'))
-                    it = ((((j.get('data') or {}).get('xdt_api__v1__media__shortcode__web_info')) or {}).get('items') or [None])[0]
-                    if it:
-                        fl = self._ig_v1_items(it)
-                        if fl: media = {'_flat': fl, 'owner': {'username': ((it.get('user') or it.get('owner') or {}).get('username') or '')}, 'taken_at': it.get('taken_at')}
-                    if not media: tries.append(f'{ep} 沒給資料')
-                except Exception as ex: tries.append(f'{ep}：{ex}')
-            if not media:
-              try:                                                                    # ① 舊版公開貼文 GraphQL（不用登入）
-                  body = urllib.parse.urlencode({'variables': json.dumps({'shortcode': code, 'fetch_tagged_user_count': None, 'hoisted_comment_id': None, 'hoisted_reply_id': None}),
-                                                 'doc_id': '8845758582119845'}).encode()
-                  h2 = dict(H, **{'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRFToken': csrf or 'missing', 'X-Requested-With': 'XMLHttpRequest'})
-                  j = json.loads(op.open(urllib.request.Request(f'{base}/graphql/query', data=body, headers=h2), timeout=25).read().decode('utf-8', 'ignore'))
-                  media = ((j.get('data') or {}).get('xdt_shortcode_media')) or ((j.get('data') or {}).get('shortcode_media'))
-                  if not media: why = 'IG 沒給這則的資料（可能是私人帳號、已刪除，或 IG 暫時擋了）'
-              except Exception as ex: why = f'讀不到 IG 資料：{ex}'
-            if not media:                                                           # ② 嵌入頁（embed）
-                try:
-                    pg = op.open(urllib.request.Request(f'{base}/p/{code}/embed/captioned/', headers={'User-Agent': UA, 'Accept-Language': 'zh-TW,zh;q=0.9'}), timeout=25).read().decode('utf-8', 'ignore')
-                    mm = re.search(r'"contextJSON"\s*:\s*("(?:\\.|[^"\\])*")', pg)
-                    if mm:
-                        try:
-                            cj_ = json.loads(json.loads(mm.group(1)))
-                            media = ((cj_.get('context') or {}).get('media')) or (((cj_.get('gql_data') or {}).get('shortcode_media')))
-                        except Exception: media = None
-                    if not media:
-                        vids = [json.loads('"' + v + '"') for v in re.findall(r'"video_url"\s*:\s*"((?:\\.|[^"\\])*)"', pg)]
-                        imgs = [_unesc(u) for u in re.findall(r'class="EmbeddedMediaImage"[^>]*src="([^"]+)"', pg)]
-                        us = re.search(r'class="UsernameText"[^>]*>([^<]+)<', pg)
-                        if vids or imgs: media = {'_flat': [(True, v) for v in vids] + [(False, i) for i in imgs], 'owner': {'username': (us.group(1).strip() if us else '')}}
-                    if not media and not why: why = '嵌入頁也找不到照片／影片'
-                except Exception as ex: why = why or f'讀不到 IG 嵌入頁：{ex}'
-            return media, why, tries, op
-        media = None; why = ''; tries = []; sid_ = ''
-        for use_ck in ((False, True) if sid0 else (False,)):                   # TK_V1.0.81 先不登入試（之前不登入抓得到），不行才用你貼的 Cookie
-            media, w_, t_, op = _get(use_ck)
-            tries += [('〔登入〕' if use_ck else '') + x for x in t_]
-            if w_: why = (('〔登入〕' if use_ck else '') + w_) if not why else why
-            if media: break
-            sid_ = sid0 if use_ck else ''
-        if not media:
-            tl = '；'.join(x[:70] for x in tries[:5])
-            if tries and all('urlopen error' in x for x in tries) and 'urlopen error' in (why or 'urlopen error'):
-                return {'ok': False, 'url': url, 'message': f'✖ IG {code}：連不上 IG（網路斷了或被擋），晚點再試'}
-            return {'ok': False, 'url': url, 'message': f'✖ IG {code}：{why or "抓不到"}' + (f'（試過：{tl}）' if tl else '') +
-                    ('（已用你貼的 IG 登入 Cookie 也抓不到：Cookie 可能過期了，重新貼一次）' if sid_ else '（沒登入抓不到：IG 最近常擋沒登入的下載。可以在「📸 IG」頁下面的「IG 登入（選用）」貼上你的 IG Cookie 再試）')}
-        items = media.get('_flat') or self._ig_items(media)
-        user = str(((media.get('owner') or {}).get('username')) or 'ig')
-        try: ts = float(media.get('taken_at_timestamp') or media.get('taken_at') or 0) or time.time()
-        except Exception: ts = time.time()
-        if not items: return {'ok': False, 'url': url, 'message': f'✖ @{user} 這則沒有照片或影片'}
-        d = self._igdl_dir(); d.mkdir(parents=True, exist_ok=True)
-        safe = re.sub(r'[^\w.\-]+', '_', user) or 'ig'; stamp = datetime.fromtimestamp(ts).strftime('%Y%m%d_%H%M%S')
-        def good(p, vid):
-            try:
-                with open(p, 'rb') as fh: h_ = fh.read(12)
-                return (h_[4:8] == b'ftyp') if vid else (h_[:3] == b'\xff\xd8\xff' or h_[:4] == b'RIFF' or h_[:8] == b'\x89PNG\r\n\x1a\n')
-            except Exception: return False
-        saved = []; bad = 0; n_ = len(items)
-        for i, (vid, u) in enumerate(items, 1):
-            ext = '.mp4' if vid else '.jpg'
-            out = d / (f'{safe}_{stamp}' + (f'_{i}' if n_ > 1 else '') + ext); k_ = 2
-            while out.exists():
-                out = d / (f'{safe}_{stamp}' + (f'_{i}' if n_ > 1 else '') + f'_{k_}{ext}'); k_ += 1
+    def _igdl_one(self, url, opt=None):
+        """V0.4.17 照搬 YT Download：① 不登入嵌入頁 ② 不登入 yt-dlp ③ 最後才用小號 API；被擋就停、要等很久就回去排隊."""
+        import igsafe, urllib.request
+        G = self.igs(); k = igsafe.ig_code(url)
+        if not k: return {'ok': False, 'url': url, 'message': '✖ 看不懂這個 IG 網址'}
+        d = None; why = []
+        def cool(e): return {'ok': False, 'url': url, 'cool': getattr(e, 'until', 0) or time.time() + 600, 'message': '⏸ ' + igsafe.friendly(e)}
+        if not k.get('pk'):
+            try: d = G.pub(url)
+            except igsafe.IGErr as e:
+                if e.kind == 'IG_COOL': return cool(e)
+                why.append('不登入：' + igsafe.friendly(e))
+            if not d:
+                r = self._ytdlp_one(url.split('?')[0], opt, no_ck=True)   # 不登入的 yt-dlp（IG 的登入不交給 yt-dlp）
+                if r.get('ok'): r['message'] = r.get('message', '') + '（不登入）'; return r
+                why.append('yt-dlp（不登入）：' + str(r.get('message'))[:120])
+        if not d:
+            if not G.has(): return {'ok': False, 'url': url, 'message': '✖ IG：' + ('；'.join(why) or '抓不到') + ('。限時動態要登入：' if k.get('pk') else '。') + '要的話到「設定 → ⬇ 下載與 IG 登入」貼小號的三個值'}
+            st = G._st()
+            if float(st.get('igBlock') or 0) > time.time() + 86400: return {'ok': False, 'url': url, 'message': '✖ ' + (st.get('igWhy') or 'IG 登入停用中') + ('（不登入：' + '；'.join(why) + '）' if why else '')}
+            try: d = G.acc(url)
+            except igsafe.IGErr as e:
+                if e.kind == 'IG_COOL': return cool(e)
+                return {'ok': False, 'url': url, 'message': '✖ ' + igsafe.friendly(e)}
+        items = d.get('items') or []
+        if not items: return {'ok': False, 'url': url, 'message': '✖ 這則沒有照片或影片'}
+        user = d.get('user') or 'ig'; ts = float(d.get('t') or 0) or time.time()
+        dd = self._igdl_dir(); dd.mkdir(parents=True, exist_ok=True)
+        safe = re.sub(r'[^\w.\-]+', '_', user) or 'ig'; stamp = datetime.fromtimestamp(ts).strftime('%Y%m%d_%H%M%S'); n_ = len(items); saved = []; bad = 0
+        for i, it in enumerate(items, 1):
+            vid = it['video']; ext = '.mp4' if vid else '.jpg'
+            out = dd / (f'{safe}_{d.get("code") or stamp}' + (f'_{i:02d}' if n_ > 1 else '') + ext); kk = 2
+            while out.exists(): out = out.with_name(out.stem + f'_{kk}' + ext); kk += 1
             tmp = out.with_suffix('.part')
-            try:
-                with op.open(urllib.request.Request(u, headers={'User-Agent': UA, 'Referer': base + '/'}), timeout=60) as r, open(tmp, 'wb') as f:
+            try:   # 檔案在 CDN：一般下載，不用帶 IG 的 cookie
+                with urllib.request.urlopen(urllib.request.Request(it['url'], headers={'User-Agent': igsafe.UA, 'Referer': 'https://www.instagram.com/'}), timeout=60) as r, open(tmp, 'wb') as f:
                     while True:
                         b = r.read(1 << 20)
                         if not b: break
                         f.write(b)
-                if good(tmp, vid):
-                    if not vid:                                                 # 有時給的是 webp／png：照真正格式存（還是叫 .jpg 會打不開）
-                        with open(tmp, 'rb') as fh: h_ = fh.read(12)
-                        if h_[:4] == b'RIFF': out = out.with_suffix('.webp')
-                        elif h_[:4] == b'\x89PNG': out = out.with_suffix('.png')
-                    os.replace(tmp, out)
-                    try: os.utime(out, (ts, ts))                                # 檔案時間＝貼文時間
-                    except Exception: pass
-                    saved.append(out)
-                else: bad += 1
+                with open(tmp, 'rb') as fh: h_ = fh.read(12)
+                ok = (h_[4:8] == b'ftyp') if vid else (h_[:3] == b'\xff\xd8\xff' or h_[:4] == b'RIFF' or h_[:4] == b'\x89PNG')
+                if not ok: bad += 1; continue
+                if not vid and h_[:4] == b'RIFF': out = out.with_suffix('.webp')
+                elif not vid and h_[:4] == b'\x89PNG': out = out.with_suffix('.png')
+                os.replace(tmp, out)
+                try: os.utime(out, (ts, ts))
+                except Exception: pass
+                saved.append(out)
             except Exception: bad += 1
             finally:
                 try:
                     if tmp.exists(): tmp.unlink()
                 except Exception: pass
-        if not saved:
-            y, _dn = self._ytdlp_paths()
-            if y is not None and any(v for v, _ in items):                       # ③ 影片最後試 yt-dlp
-                tmpl = str(d / f'{safe}_{stamp}_%(autonumber)s.%(ext)s')
-                try: subprocess.run([str(y), '--no-part', '-o', tmpl, url.split('?')[0]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600, **_no_window_kwargs(low_priority=True))
-                except Exception: pass
-                saved = [p for p in d.glob(f'{safe}_{stamp}_*') if p.suffix.lower() in ('.mp4', '.jpg', '.webp')]
-        if not saved: return {'ok': False, 'url': url, 'message': f'✖ @{user} 這則 {n_} 個檔案都沒下載成功（IG 可能暫時擋了，晚點再試）'}
+        if not saved: return {'ok': False, 'url': url, 'message': f'✖ @{user}：{n_} 個檔案都沒下載成功'}
         nj = sum(1 for p in saved if p.suffix.lower() != '.mp4'); nv = len(saved) - nj; mb = sum(p.stat().st_size for p in saved) / 1e6
         return {'ok': True, 'url': url, 'file': saved[0].name, 'files': [p.name for p in saved], 'mb': round(mb, 1),
-                'message': f'✔ IG @{user}：' + '、'.join(x for x in [f'{nj} 張照片' if nj else '', f'{nv} 部影片' if nv else ''] if x) + f'（{mb:.1f} MB）→ {d}' + (f'（另有 {bad} 個沒下載成功）' if bad else '')}
+                'message': f'✔ IG @{user}：' + '、'.join(x for x in [f'{nj} 張照片' if nj else '', f'{nv} 部影片' if nv else ''] if x) + f'（{mb:.1f} MB）' + ('（用小號）' if not d.get('anon', True) else '') + (f'（另有 {bad} 個沒下載成功）' if bad else '')}
 
     # ---- 網址 → 排隊下載（跟 TikLive 一樣：一次一個，做完的留 50 筆給手機看）
     _ANY_RE = re.compile(r'https?://[^\s<>"\'，。、）)]+')
@@ -507,7 +345,8 @@ class IGDL:
             while True:
                 with st['lock']:
                     if not st['q']: st['run'] = False; return
-                    job = st['q'][0]
+                    now_ = time.time(); job = next((x for x in st['q'] if float(x.get('nb') or 0) <= now_), None)
+                if job is None: time.sleep(min(60, max(5, min(float(x.get('nb') or 0) for x in st['q']) - time.time()))); continue
                 job['msg'] = '下載中'
                 ig = bool(self._IGDL_RE.search(job['url']))
                 o = job.get('opt') or {}
@@ -515,15 +354,13 @@ class IGDL:
                 tgl = (not ig) and self._site(job['url']) == 'telegram'
                 try:
                     if tgl and self.E.tg().logged_in(): r = self.E.tg().download(job['url'], self._igdl_dir(), lambda m: self.st.__setitem__('prog', {'msg': m}))   # V0.4.14 有登入 Telegram → 私人頻道、大影片都抓得到
-                    else: r = self._igdl_one(job['url']) if ig else self._ytdlp_one(job['url'], o)
+                    else: r = self._igdl_one(job['url'], o) if ig else self._ytdlp_one(job['url'], o)
                     if tgl and not r.get('ok') and not self.E.tg().logged_in(): r['message'] = str(r.get('message')) + '（私人頻道要先到「設定 → ⬇ 下載與 IG 登入」登入 Telegram）'
                 except Exception as ex: r = {'ok': False, 'url': job['url'], 'message': f'下載失敗：{ex}'}
-                if ig and not r.get('ok') and '看不懂' not in str(r.get('message')):   # V0.4.09 自己抓不到（401、沒給資料…）→ 換 yt-dlp＋你貼的 IG 登入再試一次
-                    try:
-                        r2 = self._ytdlp_one(job['url'], o, ig_ck=True)
-                        if r2.get('ok'): r2['message'] = r2.get('message', '') + '（IG 自己抓不到，改用 yt-dlp 抓到了）'; r = r2
-                        else: r['message'] = str(r.get('message')) + '；yt-dlp 也試了：' + str(r2.get('message'))[:200]
-                    except Exception: pass
+                if r.get('cool') and job.get('tries', 0) < 4:   # V0.4.17 IG 暫停中：回去排隊，時間到自己繼續（一則最多自動 4 次）
+                    job['nb'] = float(r['cool']); job['tries'] = job.get('tries', 0) + 1; job['msg'] = r.get('message', '')
+                    with st['lock']: st['q'] = [x for x in st['q'] if x is not job] + [job]
+                    continue
                 r['t'] = time.time(); r['src'] = 'ig' if ig else self._site(job['url'])
                 if r.get('ok') and not r.get('files') and r.get('file'): r['files'] = [r['file']]
                 if r.get('ok'): self._to_gen(r)

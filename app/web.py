@@ -903,8 +903,11 @@ class WebServer:
     def api_igck(self, req):
         g = self.E().igdl()
         if req.method != 'POST': return jresp(g._ig_cookie_info())               # 只回「有沒有存」，不回內容
-        if (req.json() or {}).get('recheck'): g._ig_whoami(); return jresp(g._ig_cookie_info())
-        return jresp(g._ig_cookie_set((req.json() or {}).get('v', '')))
+        d = req.json() or {}; G = g.igs()   # V0.4.17 照搬 YT Download：三個值一起貼，問帳號也過閘門
+        if d.get('recheck'): threading.Thread(target=G.whoami, daemon=True).start(); return jresp({**G.info(), 'chk': True})
+        r = G.set_ck({k: d.get(k) for k in ('sessionid', 'csrftoken', 'ds_user_id')} if any(d.get(k) for k in ('sessionid', 'csrftoken', 'ds_user_id')) else {'sessionid': d.get('v', '')})
+        if r.get('ok') and r.get('set'): threading.Thread(target=G.whoami, daemon=True).start()
+        return jresp({**G.info(), **r})
 
     def api_igthumb(self, req):
         t = self.E().igdl().thumb(req.q('f'))

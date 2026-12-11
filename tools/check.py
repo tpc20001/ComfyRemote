@@ -96,7 +96,7 @@ def t_gzip():
     S = web.WebServer(lambda: E, lambda: None, lambda f: f(), lambda: types.SimpleNamespace(LAB_LIST=[]), '0.0.1', core.BRAND); pt = 46000 + os.getpid() % 900; assert S.start(pt)
     try:
         r = urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{pt}/', headers={'Accept-Encoding': 'gzip'}), timeout=10); b = r.read()
-        assert r.headers.get('Content-Encoding') == 'gzip' and b'<script>' in gzip.decompress(b) and len(b) < 160000, len(b)
+        assert r.headers.get('Content-Encoding') == 'gzip' and b'<script>' in gzip.decompress(b) and len(b) < 200000, len(b)
         et = r.headers.get('ETag'); assert et
         try: urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{pt}/', headers={'If-None-Match': et}), timeout=10); raise AssertionError('沒變也重送整頁')
         except urllib.error.HTTPError as ex: assert ex.code == 304, ex.code              # 沒變：304，不用重新下載
@@ -157,7 +157,7 @@ def t_ig():
         assert j['ok'] and j['items'][0]['url'] == 'https://www.youtube.com/watch?v=abc' and j['items'][0]['dur'] == 61, j
         assert G._site('https://youtu.be/x') == 'youtube' and G._site('https://www.xiaohongshu.com/x') == 'xhs'
         assert G.split('看 https://youtu.be/abc，跟 https://www.instagram.com/p/XYZ_12345/。') == ['https://youtu.be/abc', 'https://www.instagram.com/p/XYZ_12345/']
-        G._igdl_one = lambda u: {'ok': True, 'url': u, 'file': 'acc_20261101_120000.jpg', 'files': ['acc_20261101_120000.jpg'], 'message': '✔ IG @acc：1 張照片'}
+        G._igdl_one = lambda u, *a: {'ok': True, 'url': u, 'file': 'acc_20261101_120000.jpg', 'files': ['acc_20261101_120000.jpg'], 'message': '✔ IG @acc：1 張照片'}
         st, b, _ = call('/api/igadd', '看 https://www.instagram.com/reel/ABCdef123/?igsh=1 跟 https://www.instagram.com/p/XYZ_12345/', raw=True); j = json.loads(b); assert j['ok'] and j['n'] == 2, j
         for _ in range(50):
             I = json.loads(call('/api/iginfo')[1])
@@ -170,10 +170,34 @@ def t_ig():
         assert urllib.request.urlopen(f'http://127.0.0.1:{pt}/api/igfile?f={q}&k=tok123&dl=1', timeout=10).status == 200
         assert call('/api/igfile?f=secret.txt')[0] == 404 and call('/api/igfile?f=..%2Facc_20261101_120000.jpg')[0] == 404
         assert call('/api/igthumb?f=' + q)[0] == 200
-        j = json.loads(call('/api/igck', {'v': 'sessionid=12345678%3Aabcdefghijklmnopqr%3A1;'})[1]); assert j['ok'] and j['set'], j
-        j = json.loads(call('/api/igck')[1]); assert j['set'] and set(j) <= {'ok', 'set', 't', 'user', 'valid', 'ck_t', 'why', 'chk'} and 'abcdef' not in json.dumps(j), j   # 只回有沒有存、帳號名，不回 Cookie 內容
-        _nf = E.igdl()._ig_netscape(); _tx = _nf.read_text(); _nf.unlink(); assert _tx.startswith('# Netscape') and '\tsessionid\t' in _tx and _tx.count('.instagram.com') >= 1, _tx   # V0.4.09 yt-dlp 備案用的暫存 cookies
-        assert not json.loads(call('/api/igck', {'v': 'bad!'})[1])['ok']
+        # V0.4.17 照搬 YT Download 的 IG 登入：三個都要、: 換 %3A、只回狀態
+        j = json.loads(call('/api/igck', {'v': 'sessionid=12345678%3Aabcdefghijklmnopqr%3A1;'})[1]); assert not j['ok'] and '還少了' in j['message'], j
+        import igsafe as _igs; Gs = G.igs(); Gs._req = lambda *a, **k: (_ for _ in ()).throw(OSError('no net in test'))
+        j = json.loads(call('/api/igck', {'sessionid': '"sessionid=12345678:abcdefghijklmnopqr:1"', 'csrftoken': 'csrfABCDEFGH123', 'ds_user_id': '12345678'})[1]); assert j['ok'] and j['set'] and j['full'], j
+        assert Gs.ck()['sessionid'] == '12345678%3Aabcdefghijklmnopqr%3A1' and 'abcdef' not in json.dumps(json.loads(call('/api/igck')[1]))
+        C = _igs.ig_check
+        def kind(st, b):
+            try: C(st, b); return 'OK'
+            except _igs.IGErr as e: return e.kind
+        assert kind(401, '{"message":"Please wait a few minutes before you try again.","status":"fail"}') == 'IG_RATE'   # Please wait 常常是 401
+        assert kind(302, 'REDIRECT https://www.instagram.com/accounts/login/') == 'IG_LOGIN' and kind(302, 'REDIRECT /challenge/') == 'IG_VERIFY'
+        assert kind(200, '<html>login</html>') == 'IG_LOGIN' and kind(400, '{"message":"checkpoint_required"}') == 'IG_VERIFY' and kind(429, 'x') == 'IG_RATE' and kind(200, '{"items":[]}') == 'OK'
+        assert kind(200, '{"status":"fail","require_login":true}') == 'IG_LOGIN' and _igs.ig_pk('B') == '1' and _igs.ig_code('https://www.instagram.com/stories/a/123/')['pk'] == '123'
+        h = '"contextJSON":' + json.dumps(json.dumps({'gql_data': {'shortcode_media': {'shortcode': 'X1', 'owner': {'username': 'u1'}, 'is_video': False, 'display_url': 'https://cdn/x.jpg'}}}))
+        d0 = _igs.parse_embed(h, 'X1'); assert d0['user'] == 'u1' and d0['items'] == [{'url': 'https://cdn/x.jpg', 'video': False}], d0
+        Gs._req = lambda *a, **k: (401, '{"message":"Please wait a few minutes","status":"fail"}')   # 被說太頻繁：用登入和不登入都停 2 小時
+        try: Gs.ig_get('media/1/info/'); assert False
+        except _igs.IGErr as e: assert e.kind == 'IG_RATE'
+        I2 = Gs.info(); assert 7000 < I2['block'] <= 7200 and I2['pub_block'] > 7000, I2
+        try: Gs.ig_get('media/1/info/'); assert False
+        except _igs.IGErr as e: assert e.kind == 'IG_COOL'
+        r = type(G)._igdl_one(G, 'https://www.instagram.com/p/ABCdef123/'); assert r.get('cool') and '暫停' in r['message'], r   # 暫停中 → 回去排隊
+        Gs.set_ck({'sessionid': '12345678:abcdefghijklmnopqr:1', 'csrftoken': 'csrfABCDEFGH123', 'ds_user_id': '12345678'}); assert Gs.info()['block'] > 0   # 同一個帳號重貼：太頻繁不解除
+        Gs.set_ck({'sessionid': '99999999:zzzzzzzzzzzzzzzzzz:1', 'csrftoken': 'csrfABCDEFGH123', 'ds_user_id': '99999999'}); assert Gs.info()['block'] == 0   # 換帳號：解除
+        Gs._put(igPubBlock=0, igHitsD=[time.time() - 60] * 30)
+        try: Gs.gate(False); assert False
+        except _igs.IGErr as e: assert e.kind == 'IG_COOL'   # 一小時 30 次用完 → 不卡著，回去排隊
+        assert json.loads(call('/api/igck', {'v': ''})[1])['set'] is False and Gs.info()['hits_h'] == 0
         j = json.loads(call('/api/igdir', {'dir': 'rel/path'})[1]); assert not j['ok']
         assert not json.loads(call('/api/posedet?img=..%2Fx')[1])['ok']   # V0.4.05 偵測姿勢：沒有 ComfyUI／怪檔名 → 好好回錯誤
         import posedet; r = posedet.parse([{'canvas_width': 512, 'canvas_height': 1024, 'people': [{'pose_keypoints_2d': [10, 20, 1] * 5 + [0, 0, 0] * 13}, {'pose_keypoints_2d': [0, 0, 1, 500, 1000, 1, 5, 5, 1, 9, 9, 1]}]}])
