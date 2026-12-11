@@ -515,7 +515,7 @@ def summary(api):
             'seeds': len(A['seeds']), 'outputs': [f'{k} {cls(k)}' for k in A['outputs']], 'nodes': len(api)}
 
 
-def _build(wf, image_name='', prompt='', negative='', get_info=None, need_image=True):
+def _build(wf, image_name='', prompt='', negative='', get_info=None, need_image=True, blank=None):
     """一般格式→API、換讀圖節點、填提示詞、只留輸出用得到的節點。回傳 (api, analyze 結果, 說明)。
     image_name：一張（字串）或好幾張（清單）。好幾個讀圖節點時照節點編號由小到大：第 1 張給第一個（圖一）、第 2 張給第二個（圖二）…"""
     api = ui_to_api(wf, get_info) if is_ui_format(wf) else json.loads(json.dumps(wf))
@@ -546,7 +546,7 @@ def _build(wf, image_name='', prompt='', negative='', get_info=None, need_image=
             main = '\n'.join(keep).strip()
             for f in AUDIO_FIELDS:
                 if f in P and not is_link(P[f]): P[f] = got.get(f, '')
-        P[A['pos'][1]] = main if (prompt.strip() or not need_image) else P[A['pos'][1]]
+        P[A['pos'][1]] = main if (prompt.strip() or not need_image) else (blank if blank is not None else P[A['pos'][1]])   # V0.4.34 沒打字：用 blank（中性描述或留白），不用範本自己的預設字
     elif prompt.strip(): notes.append('找不到提示詞節點，提示詞沒用到')
     if A['neg'] and (negative.strip() or not need_image): api[A['neg'][0]]['inputs'][A['neg'][1]] = negative
     api = prune(api, A['outputs'])
@@ -564,9 +564,9 @@ def apply_params(api, params):
     return n
 
 
-def prepare(wf, image_name='', prompt='', negative='', seed=-1, get_info=None, params=None):
+def prepare(wf, image_name='', prompt='', negative='', seed=-1, get_info=None, params=None, blank=None):
     """回傳 (要送的 API 流程, 說明)。wf＝一般格式或 API 格式（不會改到原本的）."""
-    api, A, notes = _build(wf, image_name, prompt, negative, get_info)
+    api, A, notes = _build(wf, image_name, prompt, negative, get_info, blank=blank)
     if params: apply_params(api, params)
     sd = int(seed) if seed is not None and int(seed) >= 0 else random.randint(1, 2 ** 50)
     for k, s in A['seeds']:

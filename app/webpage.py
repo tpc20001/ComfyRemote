@@ -666,7 +666,8 @@ async function tgPaint(j){const W=$('#tgW');if(!W)return;if(!j)try{j=await api('
   on('tgA',b=>go({a:'api',api_id:$('#tgI').value,api_hash:$('#tgH').value},b));on('tgNb',b=>go({a:'phone',phone:$('#tgN').value},b));on('tgCb',b=>go({a:'code',code:$('#tgC').value},b));
   on('tgPb',b=>go({a:'pw',pw:$('#tgP').value},b));on('tgOut',b=>{if(confirm('登出 Telegram？'))go({a:'logout'},b)});on('tgRe',()=>tgPaint({...j,api:false,message:''}))}
 // ---- V0.4.18 🕺 影片換角色：一鍵切到對的流程（SCAIL-2 換掉影片裡的人／Wan Animate 2 照片照著跳）
-const DN_WF=[['🕺 影片換角色（換掉影片裡的人）','換掉影片裡的人','背景、鏡頭、動作都是原影片的，只有人換掉（像「江南大叔 → 黃仁勳」）。SCAIL-2'],['🕺 照片照著影片跳（Wan Animate 2）','讓照片裡的人照著跳','照片的人（或你家的狗）照影片的動作跳，背景照你寫的提示詞。狗不一定成功，可以試']];
+const DN_WF=[['🕺 影片換角色（換掉影片裡的人）','換掉影片裡的人','背景、鏡頭、動作都是原影片的，只有人換掉（像「江南大叔 → 黃仁勳」）。SCAIL-2'],['🕺 照片照著影片跳（Wan Animate 2）','讓照片裡的人照著跳','照片的人照影片的動作跳，背景用照片的（也可以在提示詞寫想要的背景）'],
+  ['🕺 照片照著影片跳（Wan Animate 2）','🐶 讓狗狗（寵物）照著跳','第一格放狗狗照片（全身、清楚，最好是站著或坐著看鏡頭），第二格放人跳舞的影片 → 狗狗學人的動作跳。Wan Animate 2 官方說可以做動物；會先幫你填好提示詞，可以改品種、背景','Character appearance description: the dog in the reference image, keep its breed, fur color and pattern, face, ears and body proportions exactly the same; it stands up on its hind legs and dances like a person, cute and natural. Background description: keep the background of the reference image.']];   // V0.4.34 寵物跳舞：不用 Filmora，本機用 Wan Animate 2（不用抓骨架，動物也可以）
 function dnOpen(){let ov=$('#dnOv');if(!ov){ov=document.createElement('div');ov.id='dnOv';ov.style.cssText='position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center';document.body.appendChild(ov);ov.onclick=e=>{if(e.target===ov)ov.style.display='none'}}ov.style.display='flex';
   const have=n=>(GWFS||[]).some(x=>x.name===n);
   ov.innerHTML=`<div style="background:var(--card,#151821);border-radius:16px 16px 0 0;padding:16px;width:min(560px,100%);max-height:80vh;overflow:auto"><b style="font-size:17px">🕺 影片換角色</b><p class="mu" style="margin:6px 0 10px;line-height:1.6">放兩樣東西就好：<b>第一格放照片</b>（要換上去的人，清楚、正面、全身最好）、<b>第二格放跳舞影片</b>（先用 5 秒左右試；直的影片預設 512×896）。選一種：</p>
@@ -674,7 +675,8 @@ function dnOpen(){let ov=$('#dnOv');if(!ov){ov=document.createElement('div');ov.
    <button class="pill" id="dnX" style="margin-top:6px">取消</button></div>`;
   $('#dnX').onclick=()=>{ov.style.display='none'};
   ov.querySelectorAll('[data-dn]').forEach(b=>b.onclick=()=>{const [n]=DN_WF[+b.dataset.dn];if(!have(n))return toast('還沒有這個流程：開著 ComfyUI 等 1 分鐘，或到「設定 → 流程」按「從官方範本抓」',5000);
-    $('#gw').value=n;LS.set('gwf',n);gWfInfo();ov.style.display='none';toast('🕺 選好了：上面放照片和影片，按「開始」（第一次會比較久）',5000);scrollTo({top:0,behavior:'smooth'})})}
+    $('#gw').value=n;LS.set('gwf',n);gWfInfo();const pt=DN_WF[+b.dataset.dn][3];if(pt){LS.set('gprompt',pt);const g=$('#gp');if(g)g.value=pt}
+    ov.style.display='none';toast(pt?'🐶 選好了：第一格放狗狗照片、第二格放跳舞影片，提示詞已經填好（可以改），按「開始」':'🕺 選好了：上面放照片和影片，按「開始」（第一次會比較久）',6000);scrollTo({top:0,behavior:'smooth'})})}
 // ---- V0.4.28 👗 影片換裝（獨立功能，不跟其他合併，方便知道錯在哪）：影片＋一句話 → 只改衣服顏色、款式、配件
 const VE_WF='👗 影片換裝（打字改衣服、顏色、配件）',VE_EX=[['粉紅色（款式不變）','Change her top to pink, keep the same style and fabric, keep everything else exactly the same'],['加眼鏡','Add black round glasses to the person, keep everything else exactly the same'],['換鞋子','Change the shoes to red high heels, keep everything else exactly the same'],['整套換','Change her outfit to a white summer dress with thin straps, keep face, hair, motion and background the same']];
 function veOpen(){let ov=$('#veOv');if(!ov){ov=document.createElement('div');ov.id='veOv';ov.style.cssText='position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center';document.body.appendChild(ov);ov.onclick=e=>{if(e.target===ov)ov.style.display='none'}}ov.style.display='flex';

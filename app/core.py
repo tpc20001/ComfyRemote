@@ -2883,6 +2883,40 @@ class Engine:
             for k in [k for k in prompt if k not in keep]: prompt.pop(k, None)
         self.log.w(f'生圖：#{jid} 影片換角色：{n} 段的提示詞換成' + ('你打的' if (J.get('prompt') or '').strip() else '中性描述（保留原影片背景）') + (f'、找人的字改成 person' if m else '') + ('、拿掉第一段預覽' if prev else ''))
 
+    def blank_prompt(self, name):
+        """V0.4.34 沒打提示詞時要送什麼：照流程名稱給一句中性描述（保持照片原樣），看不出來就留白——不用範本自己的預設字（那些都是範本例子，不是你要的）."""
+        n = str(name or '')
+        if re.search(r'照著.*跳|Animate', n, re.I): return self.ANIM2_NEUTRAL
+        if re.search(r'換角色|換掉影片裡的人|SCAIL', n, re.I): return self.SCAIL_NEUTRAL
+        if re.search(r'動起來|變影片|圖生影片|首尾|i2v|image.?to.?video|FLF', n, re.I):
+            return 'Natural, gentle motion. Keep the person, face, clothing and background from the image unchanged. Stable camera.'
+        return ''
+
+    ANIM2_NEUTRAL = ('Character appearance description: the character in the reference image, keep the same face, body, fur or hair, and clothing exactly. '
+                     'Background description: keep the background of the reference image.')
+    ANIM2_POSE = 'a reference video of the character performing the movements'
+
+    def _anim2_fix(self, prompt, J, jid):
+        """V0.4.34 照片照著影片跳（Wan Animate 2）：沒打字就不要用範本的「公仔街舞、下雨霓虹街」；描述動作影片的那句（範本寫穿制服的小貓）改成中性."""
+        txt = (J.get('prompt') or '').strip() or self.ANIM2_NEUTRAL; n = m = 0
+        def _set(lk, val):
+            src = prompt.get(str(lk[0])) if comfy.is_link(lk) else None
+            if not src: return 0
+            if src.get('class_type') == 'CLIPTextEncode':
+                t = src['inputs'].get('text')
+                if comfy.is_link(t):
+                    up = prompt.get(str(t[0]))
+                    if up and 'value' in up.get('inputs', {}): up['inputs']['value'] = val; return 1
+                    return 0
+                src['inputs']['text'] = val; return 1
+            return 0
+        for v in prompt.values():
+            if v.get('class_type') != 'WanAnimate2ToVideo': continue
+            ins = v.get('inputs') or {}
+            n += _set(ins.get('positive'), txt)
+            if 'positive_pose' in ins: m += _set(ins.get('positive_pose'), self.ANIM2_POSE)
+        self.log.w(f'生圖：#{jid} 照著跳：{n} 個提示詞換成' + ('你打的' if (J.get('prompt') or '').strip() else '中性描述（照片的人和背景）') + (f'、{m} 個動作影片描述改中性' if m else ''))
+
     def video_info(self, path):
         """影片：共幾格、每秒幾格、長度（秒）、寬高。沒有 ffprobe 會丟錯."""
         fp = self._ffmpeg('ffprobe')
@@ -3047,7 +3081,9 @@ class Engine:
                 mus = '#music' in ptxt; ptxt = ptxt.replace('#music', '').strip()                 # V0.2.53 🎵 配樂開關
                 ptxt = ptpl.replace('{action}', ptxt.strip().rstrip('。.')).replace('{end}', f'{max(1.0, dur - 0.05):.2f}')
                 if mus: ptxt = ptxt.replace('non_diegetic_music: N/A', 'non_diegetic_music: Soft, warm and gentle background music that fits the mood, at a low volume.')       # 只打動作（例如「揮手」）→ 包成完整的 H3 提示詞
-            prompt, info = comfy.prepare(wf, img, ptxt, J['neg'], J['seed'], self._obj_info(C), params=P); self._info_save()
+            blank = None if (ptxt.strip() or cr.get('blank_ok') or (self.TPL_CR.get(J['wf']) or {}).get('blank_ok')) else self.blank_prompt(J['wf'])   # V0.4.34 沒打字：不用範本預設的字
+            if blank is not None: self.log.w(f'生圖：#{jid} 沒打提示詞 → ' + (f'用中性描述「{blank[:40]}…」' if blank else '留白') + '（不用範本自己的預設字）')
+            prompt, info = comfy.prepare(wf, img, ptxt, J['neg'], J['seed'], self._obj_info(C), params=P, blank=blank); self._info_save()
             xs = [x for x in (cr.get('xslots') or []) if isinstance(x, dict)]
             if xs:                                                           # V0.2.35 額外的照片格子：接到指定節點的指定入口（例如 H3 的 last_frame）
                 base = len(comfy.analyze(prompt)['image'])
@@ -3097,6 +3133,9 @@ class Engine:
             if any(v.get('class_type') == 'WanSCAILToVideo' for v in prompt.values()):   # V0.4.30 影片換角色：範本自己的「蘋果園」提示詞、「girl, handkerchief」去背字不能留
                 try: self._scail_fix(prompt, J, jid)
                 except Exception as ex: self.log.w(f'生圖：#{jid} 影片換角色調整失敗（照範本跑）：{ex}')
+            if any(v.get('class_type') == 'WanAnimate2ToVideo' for v in prompt.values()):   # V0.4.34 照片照著影片跳：範本的「公仔、下雨霓虹街、穿制服的小貓」提示詞不能留
+                try: self._anim2_fix(prompt, J, jid)
+                except Exception as ex: self.log.w(f'生圖：#{jid} 照著跳調整失敗（照範本跑）：{ex}')
             if sum(1 for v in prompt.values() if v.get('class_type') == 'WanSCAILToVideo') >= 2 and vid_local is not None:   # V0.4.26 SCAIL-2 長影片：照影片長度自動加段（每段都對照圖一的照片）
                 try:
                     F_ = int(self.video_info(vid_local)['frames']); L1 = 81
