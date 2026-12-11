@@ -1016,22 +1016,44 @@ function gSlots(w){const box=$('#gpicks');if(!box)return;const n=w.n_img||0,T=w.
   $('#gp').placeholder=hv?'描述主角長相＋背景（不要寫動作，動作照影片）。例如：Character appearance description: 一隻白色小型貴賓狗，捲毛、黑眼睛。Background description: 明亮的現代廚房':(w.cr||{}).placeholder||(n>1?'例如：讓圖1的人穿上圖2的衣服':'想怎麼改？例如：把衣服換成紅色連身裙');
   for(let i=1;i<n;i++){const d=document.createElement('div');d.className='drop sx';d.dataset.i=i;box.appendChild(d);const vk=(w.kinds||[])[i]==='video';
     const f=document.createElement('input');f.type='file';f.accept=vk?'video/*':'image/*';f.multiple=true;f.style.display='none';d.after(f);d.onclick=()=>f.click();
-    f.onchange=()=>{const F=[...f.files];if(F.length){GSF[i]=F;gPrevSlot(i)}};gPrevSlot(i)}gPrev()}
+    f.onchange=()=>{const F=[...f.files];if(F.length){GSF[i]=F;gPrevSlot(i);gSlotUp(i)}};gPrevSlot(i)}gPrev()}
+async function gSlotUp(i){const F=(GSF[i]||[]).slice();if(!F.length)return;const out=[];   // V0.4.26 其他格（例如跳舞影片）選了就先傳到電腦：重新整理、更新後還在
+  for(const f of F){try{const b=ISV(f.name||'')||/^video\//.test(f.type)?f:await shrink(f);const r=await api('/api/gen_upload',await b.arrayBuffer(),true);if(!r||!r.ok)return;out.push(r.img)}catch(e){return}}
+  if(GSF[i]&&GSF[i][0]===F[0]){GSF[i]=[];GSI[i]=out;LS.set('gslots',GSI);gPrevSlot(i)}}
 function gPrevSlot(i){const d=$(`#gpicks .drop.sx[data-i="${i}"]`);if(!d)return;const w=gWf(),t=(w.slots||[])[i]||('圖'+(i+1));const F=GSF[i]||[],I=GSI[i]||[];
   const src=F.length?F.map(f=>URL.createObjectURL(f)):I.map(n=>ISV(n)?IMGU('inputs/'+n):IMGT('inputs/'+n));const vk=(w.kinds||[])[i]==='video';
   d.innerHTML=`<div class="slt">${esc(t)}</div>`+(src.length?(vk?`<video src="${src[0]}#t=0.5" muted playsinline preload="metadata" style="max-width:100%;max-height:22vh;border-radius:8px;display:block;margin:0 auto"></video>`:`<img src="${src[0]}">`)+(src.length>1?`<div class="mu">共 ${src.length} 個</div>`:'<div class="mu">點一下換</div>'):`<div style="padding:16px 0">${vk?'🎬 點這裡選影片':'📷 點這裡選'}${/首尾幀/.test(w.name)&&i===1?'<div class="mu" style="font-size:11.5px;margin-top:6px">不選也可以：按開始會先用改圖做出結束畫面</div>':''}${/合併/.test(w.name)?'<div class="mu" style="font-size:11.5px;margin-top:6px">可以一次選好幾張（例如好幾件衣服），每張各做一次</div>':''}</div>`);
   const v=d.querySelector('video');if(v)v.onloadedmetadata=()=>{const m=d.querySelector('.mu');if(m&&v.duration)m.textContent=`影片 ${Math.round(v.duration)} 秒 · 點一下換`;
-    if(v.duration&&!d.querySelector('.vtrim')){const b=document.createElement('button');b.className='pill vtrim'+(v.duration>8?' acc':'');b.style.cssText='margin-top:6px';b.textContent=v.duration>8?`✂ 剪一段（太長，建議 5 秒）`:'✂ 剪一段';b.onclick=e=>{e.stopPropagation();vTrim(i,v.duration)};d.appendChild(b)}}}
+    if(v.duration&&!d.querySelector('.vtrim')){const b=document.createElement('button');b.className='pill vtrim'+(v.duration>8?' acc':'');b.style.cssText='margin-top:6px';b.textContent=v.duration>8?`✂ 選片段（太長，建議先 5 秒）`:'✂ 選片段';b.onclick=e=>{e.stopPropagation();vTrim(i,v.duration)};d.appendChild(b)}}}
 // V0.4.25 ✂ 影片剪片段：先上傳（還沒上傳的話）→ 電腦用 ffmpeg 剪 → 換成剪好的
-async function vTrim(i,dur){const s0=prompt(`影片共 ${Math.round(dur)} 秒。從第幾秒開始？（例如 3 或 1:05）`,LS.get('vtS','0'));if(s0===null)return;const d0=prompt('要幾秒？（建議 5 秒先試；越長越吃顯示卡記憶體、越容易失敗）',LS.get('vtD','5'));if(d0===null)return;
-  const sec=x=>{x=String(x).trim();const m=x.split(':').map(Number);return m.length>1?m[0]*60+m[1]:parseFloat(x)||0};LS.set('vtS',s0);LS.set('vtD',d0);
-  let nm=(GSI[i]||[])[0];if((GSF[i]||[]).length){toast('上傳影片中…',3000);const f=GSF[i][0];const r=await api('/api/gen_upload',await f.arrayBuffer(),true);if(!r||!r.ok)return toast('✖ 上傳失敗：'+((r&&r.message)||''),4000);nm=r.img}
-  if(!nm)return toast('先選影片',2000);toast('✂ 電腦剪片中…',4000);const r=await api('/api/vtrim',{img:nm,s:sec(s0),d:sec(d0)});if(!r||!r.ok)return toast('✖ '+((r&&r.message)||'剪不出來'),5000);
-  GSF[i]=[];GSI[i]=[r.img];LS.set('gslots',GSI);gPrevSlot(i);toast(`✂ 剪好了：第 ${r.s.toFixed(1)}～${(r.s+r.d).toFixed(1)} 秒（${r.d.toFixed(1)} 秒）`,4000)}
+async function vTrim(i,dur){   // V0.4.26 拖拉選範圍、播放這一段、確定再剪（電腦用 ffmpeg 剪，聲音留著）
+  const F=(GSF[i]||[])[0],nm=(GSI[i]||[])[0];if(!F&&!nm)return toast('先選影片',2000);const src=F?URL.createObjectURL(F):IMGU('inputs/'+nm);
+  let ov=$('#vtOv');if(!ov){ov=document.createElement('div');ov.id='vtOv';ov.style.cssText='position:fixed;inset:0;z-index:10060;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:12px';document.body.appendChild(ov)}ov.style.display='flex';
+  const fmt=t=>{t=Math.max(0,t);const m=Math.floor(t/60),x=(t-m*60).toFixed(1);return (m?m+':'+(x<10?'0':''):'')+x+' 秒'};
+  ov.innerHTML=`<div style="background:var(--card,#151821);border-radius:16px;padding:14px;width:min(560px,100%);max-height:96vh;overflow:auto"><b style="font-size:17px">✂ 選要用的片段</b>
+    <video id="vtV" src="${src}" playsinline preload="auto" style="width:100%;max-height:48vh;background:#000;border-radius:10px;margin-top:8px"></video>
+    <div class="row" style="gap:8px;align-items:center;margin-top:8px"><span class="mu" style="width:3.5em">開始</span><input type="range" id="vtA" min="0" max="${dur}" step="0.1" value="0" style="flex:1"><b id="vtAt" style="width:5.5em;text-align:right"></b></div>
+    <div class="row" style="gap:8px;align-items:center"><span class="mu" style="width:3.5em">結束</span><input type="range" id="vtB" min="0" max="${dur}" step="0.1" value="${Math.min(dur,5)}" style="flex:1"><b id="vtBt" style="width:5.5em;text-align:right"></b></div>
+    <div id="vtInfo" class="mu" style="margin:6px 0;line-height:1.6"></div>
+    <label class="row" style="gap:6px"><input type="checkbox" id="vt16" ${LS.get('vt16',true)?'checked':''}> 轉成 16 格／秒（模型本來就是 16 格，時間省一半，動作幾乎看不出差別）</label>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px"><button class="pill" id="vtP">▶ 播放這段</button><button class="pill" id="vtAll">整段（不剪）</button><button class="pill" id="vtX">取消</button><button class="btn" id="vtGo" style="flex:1">✔ 用這段</button></div></div>`;
+  const V=$('#vtV'),A=$('#vtA'),B=$('#vtB');let stopAt=null;
+  const info=()=>{let a=+A.value,b=+B.value;if(b-a<0.5){b=Math.min(dur,a+0.5);B.value=b}$('#vtAt').textContent=fmt(a);$('#vtBt').textContent=fmt(b);const len=b-a,fr=Math.round(len*($('#vt16').checked?16:30)),seg=Math.max(1,1+Math.ceil(Math.max(0,fr-81)/76));
+    $('#vtInfo').innerHTML=`選了 <b>${fmt(len)}</b>（約 ${fr} 格 → 分 <b>${seg}</b> 段做，每段都對照你的照片）${len>8?'<br>⚠ 第一次建議先選 5 秒左右試，成功再做長的':''}`};
+  A.oninput=()=>{if(+A.value>=+B.value-0.5)B.value=Math.min(dur,+A.value+0.5);V.pause();V.currentTime=+A.value;info()};B.oninput=()=>{if(+B.value<=+A.value+0.5)A.value=Math.max(0,+B.value-0.5);V.pause();V.currentTime=+B.value;info()};
+  $('#vt16').onchange=e=>{LS.set('vt16',e.target.checked);info()};V.ontimeupdate=()=>{if(stopAt!=null&&V.currentTime>=stopAt){V.currentTime=+A.value}};
+  $('#vtP').onclick=()=>{if(!V.paused&&stopAt!=null){V.pause();stopAt=null;$('#vtP').textContent='▶ 播放這段';return}V.currentTime=+A.value;stopAt=+B.value;V.play();$('#vtP').textContent='⏸ 停'};
+  $('#vtAll').onclick=()=>{A.value=0;B.value=dur;V.currentTime=0;info()};$('#vtX').onclick=()=>{V.pause();ov.style.display='none';if(F)URL.revokeObjectURL(src)};
+  $('#vtGo').onclick=async()=>{V.pause();const a=+A.value,b=+B.value,f16=$('#vt16').checked;if(a<0.05&&b>dur-0.1&&!f16){ov.style.display='none';return toast('整段不剪：照原本的影片跑',2500)}
+    const g=$('#vtGo');g.disabled=true;let name=nm;if(F){g.textContent='上傳影片中…';const r=await api('/api/gen_upload',await F.arrayBuffer(),true);if(!r||!r.ok){g.disabled=false;g.textContent='✔ 用這段';return toast('✖ 上傳失敗：'+((r&&r.message)||''),4000)}name=r.img}
+    g.textContent='電腦剪片中…';const r=await api('/api/vtrim',{img:name,s:a,d:b-a,f16});if(!r||!r.ok){g.disabled=false;g.textContent='✔ 用這段';return toast('✖ '+((r&&r.message)||'剪不出來'),5000)}
+    ov.style.display='none';if(F)URL.revokeObjectURL(src);GSF[i]=[];GSI[i]=[r.img];LS.set('gslots',GSI);gPrevSlot(i);toast(`✂ 好了：${fmt(r.s)}～${fmt(r.s+r.d)}${f16?'（16 格／秒）':''}`,4000)};
+  V.onloadedmetadata=()=>{V.currentTime=0};info()}
 // 已選照片：GIMGS＝已經上傳過的（之前選的、再跑一次帶回來的），GFILES＝這次新選、還沒上傳的；顯示時接在一起，新選的接在後面（不會換掉舊的），每張右上角 ✕ 拿掉
 function gSrcList(){return GIMGS.map(n=>({u:IMGU('inputs/'+n),t:IMGT('inputs/'+n),tag:(/_f(\d{4,})\.\w+$/.exec(n)||[])[1]})).concat(GFILES.map(f=>({u:f._u||(f._u=URL.createObjectURL(f)),tag:f._tag&&f._tag.slice(1)})))}
 // V0.2.22 選好照片就先在背景上傳到電腦（切去別的 App、頁面重新載入，選好的照片還在；按開始也比較快）
-function gBgUp(f){if(f._p||!f||!(f instanceof Blob))return;f._p=(async()=>{const blob=await shrink(f);const r=await api(f._tag?U('/api/gen_upload',{tag:f._tag}):'/api/gen_upload',await blob.arrayBuffer(),true);if(!r.ok)throw new Error(r.message||'');return r.img})();
+function gFlush(){let ch=false;while(GFILES.length&&GFILES[0]&&GFILES[0]._name){GIMGS.push(GFILES.shift()._name);ch=true}if(ch){LS.set('gimgs',GIMGS);try{gPrev()}catch(e){}}}   // V0.4.26 傳好的照片改成電腦上的檔：重新整理、更新後還在
+function gBgUp(f){if(f._p||!f||!(f instanceof Blob))return;f._p=(async()=>{const blob=await shrink(f);const r=await api(f._tag?U('/api/gen_upload',{tag:f._tag}):'/api/gen_upload',await blob.arrayBuffer(),true);if(!r.ok)throw new Error(r.message||'');f._name=r.img;setTimeout(gFlush,0);return r.img})();
   f._p.then(nm=>{if(f._taken)return;const i=GFILES.indexOf(f);if(i<0)return;GFILES.splice(i,1);GIMGS.push(nm);LS.set('gimgs',GIMGS);if(GMASK.has(f)){const b=GMASK.get(f);GMASK.delete(f);GMASK.set(nm,b);gMaskSave(nm,b)}if(CUR==='gen')gPrev()}).catch(()=>{f._p=null})}
 function gAddFiles(F){if(!F.length)return;GFILES=GFILES.concat(F);F.forEach(gBgUp);gPrev();const n=GIMGS.length+GFILES.length;if(n>F.length)toast(`✔ 加了 ${F.length} 張，現在共 ${n} 張（✕ 可以拿掉）`,2500)}
 function gDel(k){GMASK.delete(gKey(k));{const M=LS.get('gmask',{});delete M[gKey(k)];LS.set('gmask',M)}if(k<GIMGS.length){GIMGS.splice(k,1);LS.set('gimgs',GIMGS)}else GFILES.splice(k-GIMGS.length,1);gPrev()}

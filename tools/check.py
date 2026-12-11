@@ -235,6 +235,15 @@ def t_ig():
         jm = json.loads(call('/api/outfits', {'op': 'merge', 'items': [{'id': 'zz1', 'name': 'a', 'cat': 'b', 'img': 'cl1.jpg', 't': 1}, {'id': 'zz2', 'img': '../x.jpg'}]})[1]); assert jm['ok'] and 'zz1' in [x['id'] for x in jm['items']] and 'zz2' not in [x['id'] for x in jm['items']], jm   # V0.4.21 還原衣服庫
         call('/api/outfits', {'op': 'del', 'id': 'zz1'}); assert not json.loads(call('/api/vframe?img=..%2Fx&t=1')[1])['ok']
         assert not json.loads(call('/api/vtrim', {'img': '../x.mp4', 's': 0, 'd': 5})[1])['ok']   # V0.4.25 剪片：怪檔名擋掉
+        import comfy as _cf   # V0.4.26 SCAIL-2 長影片分段：假的兩段流程複製成 4 段，每段都接圖一、接上一段
+        api = {'30': {'class_type': 'LoadImage', 'inputs': {'image': 'a.png'}}, 'u': {'class_type': 'UNETLoader', 'inputs': {}},
+               'p1': {'class_type': 'PrimitiveInt', 'inputs': {'value': 1}}, 'p2': {'class_type': 'PrimitiveInt', 'inputs': {'value': 2}},
+               'A': {'class_type': 'WanSCAILToVideo', 'inputs': {'reference_image': ['30', 0], 'seg': ['p1', 0]}}, 'dA': {'class_type': 'VAEDecode', 'inputs': {'samples': ['A', 0]}},
+               'B': {'class_type': 'WanSCAILToVideo', 'inputs': {'reference_image': ['30', 0], 'seg': ['p2', 0], 'previous_frames': ['dA', 0], 'model': ['u', 0]}},
+               'dB': {'class_type': 'VAEDecode', 'inputs': {'samples': ['B', 0]}}, 'ct': {'class_type': 'ColorTransfer', 'inputs': {'image_target': ['dB', 0], 'image_ref': ['dA', 0]}},
+               'bt': {'class_type': 'BatchImagesNode', 'inputs': {'images.image0': ['dA', 0], 'images.image1': ['ct', 0]}}, 'sv': {'class_type': 'SaveVideo', 'inputs': {'video': ['bt', 0]}}}
+        assert _cf.scail_unroll(api, 4) == 4 and api['B_s4']['inputs']['previous_frames'] == ['dB_s3', 0] and api['B_s4']['inputs']['reference_image'] == ['30', 0] and api['B_s4']['inputs']['model'] == ['u', 0]
+        assert api['p2_s4']['inputs']['value'] == 4 and api['bt']['inputs']['images.image3'] == ['ct_s4', 0] and 'u_s3' not in api, api
         assert json.loads(call('/api/outfits', {'op': 'del', 'id': jo['items'][0]['id']})[1])['items'] == []
         jt = json.loads(call('/api/tg')[1]); assert jt['ok'] and 'have' in jt and 'api_hash' not in json.dumps(jt), jt   # V0.4.14 Telegram 登入：只回狀態
         import tg as _tgm; assert _tgm.LINK.search('https://t.me/c/123456/78').group(2) == '123456' and _tgm.LINK.search('https://t.me/somechan/9').group(3) == 'somechan'

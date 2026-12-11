@@ -274,6 +274,13 @@ def flatten_subgraphs(wf):
                 if src is not None: inp['link'] = new_link(src[0], src[1], m['id'], ts, inp.get('type'))
                 elif k in wpos and wpos[k] < len(wvals) and isinstance(inp.get('widget'), dict):
                     m.setdefault('_wset', {})[inp['widget'].get('name') or inp.get('name')] = wvals[wpos[k]]   # 外面子圖節點上的值 → 蓋掉裡面那個欄位（照名字）
+                elif k in wpos and wpos[k] < len(wvals) and inp.get('name') and wvals[wpos[k]] is not None:   # V0.4.26 裡面是「插座」不是欄位（例如 ComfyMathExpression 的 values.b）：一樣把外面的值放進去
+                    m.setdefault('_wset', {})[inp['name']] = wvals[wpos[k]]
+                elif not isinstance(inp.get('widget'), dict) and inp.get('name'):   # V0.4.26 外面沒有值：同一個子圖輸入也接到裡面某個「欄位」→ 之後換成那個欄位的值（例如 SCAIL-2 的 length 81、previous_frame_count 5）
+                    for t2, ts2 in in_tgt.get(k, []):
+                        m2, inp2 = tin(t2, ts2)
+                        if m2 is not None and isinstance((inp2 or {}).get('widget'), dict):
+                            m.setdefault('_wfrom', {})[inp['name']] = [m2['id'], inp2['widget'].get('name') or inp2.get('name')]; break
                 if lab and str(m.get('type', '')).startswith('Primitive') and not m.get('title'): m['title'] = lab
         # 外面接「子圖輸出」的線 → 改從裡面真正的來源出來
         for k, L in list(links.items()):
@@ -395,6 +402,10 @@ def ui_to_api(ui, get_info=None):
             inputs[nm] = [r[0], r[1]]
         api[nid] = {'class_type': t, 'inputs': inputs, '_meta': {'title': n.get('title') or t}}
         if missing: api[nid]['_missing'] = True
+    for n in ui.get('nodes') or []:                                         # V0.4.26 子圖插座沒值：拿同一個子圖輸入接到的那個欄位的值（或線）
+        for k, (sid, wn) in ((n.get('_wfrom') or {}).items()):
+            me = api.get(str(n.get('id'))); sib = api.get(str(sid))
+            if me is not None and sib is not None and k not in me['inputs'] and wn in sib['inputs']: me['inputs'][k] = sib['inputs'][wn]
     for v in api.values():                                                  # 指到被丟掉節點的線拿掉
         for k in [k for k, x in v['inputs'].items() if is_link(x) and str(x[0]) not in api]: v['inputs'].pop(k)
     return api
@@ -847,3 +858,55 @@ def output_files(hist):
     for f in (out or F):
         if f not in seen: seen.add(f); R.append(f)
     return R
+
+
+def scail_unroll(api, n_seg):
+    """V0.4.26 SCAIL-2 長影片：範本只有 2 段（第 2 段接第 1 段的畫面）；照影片長度把「第 2 段」複製成第 3、4…段，
+    每段：段數＋1、previous_frames 接上一段解碼的畫面、參考照片／衣服照樣接「圖一」（不會越跑越不像）、最後全部接在一起。回傳實際段數."""
+    sc = [k for k, v in api.items() if v.get('class_type') == 'WanSCAILToVideo']
+    B = next((k for k in sc if is_link((api[k].get('inputs') or {}).get('previous_frames'))), None)
+    if B is None or n_seg <= 2: return min(2, n_seg)
+    kids = {}
+    for k, v in api.items():
+        for x in (v.get('inputs') or {}).values():
+            if is_link(x): kids.setdefault(str(x[0]), set()).add(k)
+    def desc(s):
+        out, st = set(), [s]
+        while st:
+            n = st.pop()
+            for c in kids.get(n, ()):
+                if c not in out: out.add(c); st.append(c)
+        return out
+    def anc(s):
+        out, st = set(), [s]
+        while st:
+            n = st.pop()
+            for x in (api[n].get('inputs') or {}).values():
+                if is_link(x) and str(x[0]) not in out and str(x[0]) in api: out.add(str(x[0])); st.append(str(x[0]))
+        return out
+    A = next(k for k in sc if k != B)
+    anA = anc(A)
+    idx = next((k for k in anc(B) - anA if api[k].get('class_type') == 'PrimitiveInt' and (api[k].get('inputs') or {}).get('value') == 2), None)
+    if idx is None: return 2
+    prevsrc = str(api[B]['inputs']['previous_frames'][0])
+    batch = next((k for k in desc(B) if api[k].get('class_type') == 'BatchImagesNode'), None)
+    if batch is None: return 2
+    sink = desc(batch) | {batch}
+    D = ({idx} | desc(idx) | {B} | desc(B)) - sink
+    dec = next((k for k in D if api[k].get('class_type') == 'VAEDecode' and k in desc(B)), None)
+    tail = next((str(v[0]) for kk, v in (api[batch].get('inputs') or {}).items() if is_link(v) and str(v[0]) in D), None)
+    if dec is None or tail is None: return 2
+    prev_dec = dec; nxt = max([int(m.group(1)) for kk in api[batch]['inputs'] for m in [re.match(r'images\.image(\d+)$', kk)] if m] or [1]) + 1
+    for i in range(3, n_seg + 1):
+        M = {k: f'{k}_s{i}' for k in D}
+        for k in D:
+            v = json.loads(json.dumps(api[k])); ins = v.get('inputs') or {}
+            for kk, x in list(ins.items()):
+                if is_link(x) and str(x[0]) in M: ins[kk] = [M[str(x[0])], x[1]]
+            if k == idx: ins['value'] = i
+            if k == B: ins['previous_frames'] = [prev_dec, api[B]['inputs']['previous_frames'][1]]
+            v.setdefault('_meta', {})['title'] = f'{(v.get("_meta") or {}).get("title") or v.get("class_type")}（第 {i} 段）'
+            api[M[k]] = v
+        api[batch]['inputs'][f'images.image{nxt}'] = [M[tail], 0]; nxt += 1
+        prev_dec = M[dec]
+    return n_seg

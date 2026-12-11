@@ -506,12 +506,12 @@ class WebServer:
         E = self.E(); d = req.json() or {}; nm = str(d.get('img') or ''); p = E.data / 'inputs' / nm
         if not re.fullmatch(r'[\w.\-]+', nm) or not p.is_file(): return jresp({'ok': False, 'message': '找不到這支影片'})
         try:
-            I = E.video_info(p); st = max(0.0, min(float(d.get('s') or 0), max(0.0, I['dur'] - 0.5))); du = max(0.5, min(float(d.get('d') or 5), I['dur'] - st, 120.0))
+            I = E.video_info(p); st = max(0.0, min(float(d.get('s') or 0), max(0.0, I['dur'] - 0.5))); du = max(0.5, min(float(d.get('d') or 5), I['dur'] - st, 600.0))
             ff = E._ffmpeg()
             if not ff: return jresp({'ok': False, 'message': '找不到 ffmpeg'})
             import tempfile, subprocess as sp
             out = Path(tempfile.mkdtemp()) / 'cut.mp4'
-            r = sp.run([str(ff), '-v', 'error', '-y', '-ss', f'{st:.3f}', '-i', str(p), '-t', f'{du:.3f}', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', str(out)],
+            r = sp.run([str(ff), '-v', 'error', '-y', '-ss', f'{st:.3f}', '-i', str(p), '-t', f'{du:.3f}', *(['-r', '16'] if d.get('f16') else []), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', str(out)],
                        capture_output=True, timeout=600, stdin=sp.DEVNULL, **({'creationflags': 0x08000000} if os.name == 'nt' else {}))
             if not out.is_file() or out.stat().st_size < 1000: return jresp({'ok': False, 'message': '剪不出來：' + r.stderr.decode('utf-8', 'replace')[-200:]})
             nm2 = E.gen_save_input(out.read_bytes(), f'{p.stem[:20]} 第 {st:.1f}～{st + du:.1f} 秒')

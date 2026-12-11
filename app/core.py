@@ -1071,7 +1071,7 @@ class Engine:
         if time.time() - getattr(self, '_tpl_try', 0) < 60: return
         self._tpl_try = time.time()
         old = int(self.cfg.get('tpl_ver') or 0) < self.TPL_VER
-        if not self.cfg.get('tpl_dance_v423'):   # V0.4.23 影片換角色改用 INT8／蒸餾範本：之前抓過的重抓一次
+        if not self.cfg.get('tpl_dance_v426'):   # V0.4.23 影片換角色改用 INT8／蒸餾範本；V0.4.26 修子圖插座的值（b、c 沒定義）：之前抓過的重抓一次
             for nm in ('🕺 影片換角色（換掉影片裡的人）', '🕺 照片照著影片跳（Wan Animate 2）'):
                 if self.cfg.get('tpl_done_' + nm):
                     self.cfg.set('tpl_done_' + nm, False)
@@ -1079,7 +1079,7 @@ class Engine:
                         p_ = self.gen_wf_path(nm)
                         if p_.exists(): bk = self.data / 'workflows' / '_old'; bk.mkdir(exist_ok=True); shutil.move(str(p_), str(bk / f'{p_.stem}_{time.strftime("%Y%m%d_%H%M%S")}.json'))
                     except Exception: pass
-            self.cfg.set('tpl_dance_v423', True)
+            self.cfg.set('tpl_dance_v426', True)
         for tpl, nm in self.TEMPLATES:
             key = 'tpl_done_' + nm; redo = old and (self.cfg.get(key) or self.cfg.get('tpl_done_' + tpl)) and self.gen_wf_path(nm).exists()   # 舊版轉錯的：重抓（舊的會備份到 _old）
             if (self.cfg.get(key) and not redo) or not self.comfy_status()['ok']: continue
@@ -2924,6 +2924,16 @@ class Engine:
             self.db.x('UPDATE gen_jobs SET seed=? WHERE id=?', (int(info['seed']), jid))
             self.log.w(f'生圖：#{jid} 送出（種子 {info["seed"]}）' + ('　' + '；'.join(info['notes']) if info['notes'] else ''))
             od = self.data / 'outputs' / time.strftime('%Y%m%d'); od.mkdir(parents=True, exist_ok=True); outs = []; ow = oh = 0
+            if sum(1 for v in prompt.values() if v.get('class_type') == 'WanSCAILToVideo') >= 2 and vid_local is not None:   # V0.4.26 SCAIL-2 長影片：照影片長度自動加段（每段都對照圖一的照片）
+                try:
+                    F_ = int(self.video_info(vid_local)['frames']); L1 = 81
+                    for v in prompt.values():
+                        if v.get('class_type') == 'ImageFromBatch' and isinstance((v.get('inputs') or {}).get('length'), int) and comfy.is_link(v['inputs'].get('image')): L1 = int(v['inputs']['length']); break
+                    need = min(int(self.cfg.get('scail_max_seg') or 24), 1 + -(-max(0, F_ - L1) // max(1, L1 - 5)))
+                    if need > 2:
+                        got = comfy.scail_unroll(prompt, need); J['nseg'] = got
+                        self.log.w(f'生圖：#{jid} 影片 {F_} 格 → 分 {got} 段做（每段 {L1} 格、重疊 5 格，每段都對照你的照片）')
+                except Exception as ex: self.log.w(f'生圖：#{jid} 長影片分段失敗（照範本的 2 段做）：{ex}')
             if any(v.get('class_type') == 'WanAnimate2ToVideo' for v in prompt.values()):
                 files, (cached, okc, t_sub) = self._run_segments(C, st['url'], prompt, J, t, jid, t0, od, vid_local)
                 outs = [f'outputs/{od.name}/{p.name}' for p in files]
