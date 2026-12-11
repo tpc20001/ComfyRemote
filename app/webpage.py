@@ -533,7 +533,7 @@ const PS_PRE={'🧍 站好':[],'🙋 揮手':[[5,[20,-138,0]],[6,[36,-160,0]],[7
  '🕺 跳舞':[[3,[-38,-150,0]],[4,[-54,-168,0]],[6,[40,-126,4]],[7,[54,-110,8]],[12,[22,-50,4]],[13,[30,-8,0]]],
  '🥋 出拳':[[3,[-22,-130,24]],[4,[-20,-136,52]],[6,[26,-116,14]],[7,[10,-140,20]],[9,[-16,-48,14]],[10,[-18,-6,20]],[12,[16,-48,-10]],[13,[18,-6,-18]]]};
 if(LS.get('scat','')==='cloud')LS.set('scat','diag');
-let PS={src:['m','ope','lib'].includes(LS.get('psrc','m'))?LS.get('psrc','m'):'m',P:null,yaw:0,pitch:0,sel:-1,vz:1,vx:0,vy:0,gnd:LS.get('psgnd','1')!=='0',ptr:new Map()};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen();if(e.target&&e.target.id==='goutb')ofOpen()});
+let PS={src:['m','ope','lib'].includes(LS.get('psrc','m'))?LS.get('psrc','m'):'m',P:null,yaw:0,pitch:0,sel:-1,vz:1,vx:0,vy:0,gnd:LS.get('psgnd','1')!=='0',ptr:new Map()};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen();if(e.target&&e.target.id==='goutb')ofOpen();if(e.target&&e.target.id==='gdanb')dnOpen()});
 function psGround(){if(!PS.gnd||!PS.P)return;const m=Math.max(...PS.P.slice(0,14).map(p=>p[1]));if(Math.abs(m)>.01)PS.P=PS.P.map(p=>[p[0],p[1]-m,p[2]])}   // V0.4.02 腳踩地板：最低的關節貼地（坐著不會飛在空中）
 function psReset(k){PS.X=null;PS.P=PS_STAND.map(p=>p.slice());for(const [i,v] of (PS_PRE[k]||[]))PS.P[i]=v.slice();PS.sel=-1;psGround()}
 function psProj(p,W,H,v){v=v||{vz:1,vx:0,vy:0};const cy=Math.cos(PS.yaw),sy=Math.sin(PS.yaw),cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);
@@ -616,6 +616,16 @@ async function tgPaint(j){const W=$('#tgW');if(!W)return;if(!j)try{j=await api('
   const on=(id,f)=>{const b=$('#'+id);if(b)b.onclick=()=>f(b)};
   on('tgA',b=>go({a:'api',api_id:$('#tgI').value,api_hash:$('#tgH').value},b));on('tgNb',b=>go({a:'phone',phone:$('#tgN').value},b));on('tgCb',b=>go({a:'code',code:$('#tgC').value},b));
   on('tgPb',b=>go({a:'pw',pw:$('#tgP').value},b));on('tgOut',b=>{if(confirm('登出 Telegram？'))go({a:'logout'},b)});on('tgRe',()=>tgPaint({...j,api:false,message:''}))}
+// ---- V0.4.18 🕺 影片換角色：一鍵切到對的流程（SCAIL-2 換掉影片裡的人／Wan Animate 2 照片照著跳）
+const DN_WF=[['🕺 影片換角色（換掉影片裡的人）','換掉影片裡的人','背景、鏡頭、動作都是原影片的，只有人換掉（像「江南大叔 → 黃仁勳」）。SCAIL-2'],['🕺 照片照著影片跳（Wan Animate 2）','讓照片裡的人照著跳','照片的人（或你家的狗）照影片的動作跳，背景照你寫的提示詞。狗不一定成功，可以試']];
+function dnOpen(){let ov=$('#dnOv');if(!ov){ov=document.createElement('div');ov.id='dnOv';ov.style.cssText='position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center';document.body.appendChild(ov);ov.onclick=e=>{if(e.target===ov)ov.style.display='none'}}ov.style.display='flex';
+  const have=n=>(GWFS||[]).some(x=>x.name===n);
+  ov.innerHTML=`<div style="background:var(--card,#151821);border-radius:16px 16px 0 0;padding:16px;width:min(560px,100%);max-height:80vh;overflow:auto"><b style="font-size:17px">🕺 影片換角色</b><p class="mu" style="margin:6px 0 10px;line-height:1.6">放兩樣東西就好：<b>一部跳舞的影片</b>（先用 5 秒左右試）＋<b>一張要換上去的人的照片</b>（清楚、正面、全身最好）。選一種：</p>
+   ${DN_WF.map(([n,t,d],i)=>`<button class="btn" data-dn="${i}" style="display:block;width:100%;text-align:left;margin:6px 0;padding:12px;${have(n)?'':'opacity:.6'}"><b>${t}</b><br><small class="mu">${d}${have(n)?'':'<br>⚠ 還沒有這個流程：ComfyUI 開著時會自動從官方範本做好（ComfyUI 要更新到最新版）；做好後到「設定 → 流程」按缺的模型下載'}</small></button>`).join('')}
+   <button class="pill" id="dnX" style="margin-top:6px">取消</button></div>`;
+  $('#dnX').onclick=()=>{ov.style.display='none'};
+  ov.querySelectorAll('[data-dn]').forEach(b=>b.onclick=()=>{const [n]=DN_WF[+b.dataset.dn];if(!have(n))return toast('還沒有這個流程：開著 ComfyUI 等 1 分鐘，或到「設定 → 流程」按「從官方範本抓」',5000);
+    $('#gw').value=n;LS.set('gwf',n);gWfInfo();ov.style.display='none';toast('🕺 選好了：上面放照片和影片，按「開始」（第一次會比較久）',5000);scrollTo({top:0,behavior:'smooth'})})}
 // ---- V0.4.16 👗 衣服庫：衣服照片分類存起來（存在電腦），點一下當參考圖、提示詞空的就填「讓人物換上參考圖的衣服」
 const OF_CATS=['上衣','褲子裙子','洋裝','外套','制服','泳裝','睡衣','鞋子包包','配件','其他'];let OF={cat:'',q:''};
 async function ofOpen(){let ov=$('#ofOv');if(!ov){ov=document.createElement('div');ov.id='ofOv';ov.style.cssText='position:fixed;inset:0;z-index:10050;background:var(--bg,#0d0f14);overflow:auto;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 20px';document.body.appendChild(ov)}ov.style.display='block';
@@ -1248,7 +1258,7 @@ async function rGen(again){if(again)return gJobs();
   <div id="gpkx"></div>
   <div class="gtabs" id="gtabs"><button data-gt="pk">🏷 積木</button><button data-gt="pl">📚 範本</button><button data-gt="tool">🧰 工具箱</button><button data-gt="fav">⭐ 常用</button></div>
   <div class="gtp" data-gp="tool"><div class="gtool" id="gtool"></div></div><div class="gtp" data-gp="pk"><div id="gpk"></div></div><div class="gtp" data-gp="pl"><div id="gpl"></div></div><div class="gtp" data-gp="fav"><div class="gpls" id="gpls"></div></div>
-  <div class="gtcat" id="gvact"></div><div class="gref" id="gref"></div><div id="gpose" style="margin:6px 0"><button class="pill" id="gposeb">🦴 擺姿勢（照骨架改動作）</button> <button class="pill" id="goutb">👗 衣服庫（換衣服）</button></div><input type="file" id="grf" accept="image/*" style="display:none"><div class="gppl" id="gppl"></div><div class="gtpl" id="gtpl"></div>
+  <div class="gtcat" id="gvact"></div><div class="gref" id="gref"></div><div id="gpose" style="margin:6px 0"><button class="pill" id="gposeb">🦴 擺姿勢（照骨架改動作）</button> <button class="pill" id="goutb">👗 衣服庫（換衣服）</button> <button class="pill" id="gdanb">🕺 影片換角色</button></div><input type="file" id="grf" accept="image/*" style="display:none"><div class="gppl" id="gppl"></div><div class="gtpl" id="gtpl"></div>
   <div class="mu" id="gh3" style="display:none"><a href="javascript:void(0)" id="gh3b">📝 插入 H3 提示詞格式</a>　分鏡＋對白＋聲音寫在一起；英文描述效果最好，對白可以用中文</div>
   <details id="gnd"><summary class="mu">＋ 負面提示詞</summary><textarea id="gn" rows="2"></textarea></details></section>
   <section class="gcard"><div class="ghd"><span class="gnum">3</span><b>流程與設定</b></div>

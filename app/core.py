@@ -697,6 +697,8 @@ class Engine:
     # ---- 從 ComfyUI 內建的官方範本做流程（例如 MiniMax H3）：ComfyUI 本身就有範本檔（/templates/名字.json），抓下來、子圖展開、改成適合這台的預設
     TEMPLATES = [('video_minimax_h3_i2v', 'H3 照片動起來'), ('video_minimax_h3_multiframe_reference', 'H3 照片動起來（臉穩定）'), ('video_minimax_h3_multiframe_reference', 'H3 照片動起來（臉穩定＋聲音）'), ('video_minimax_h3_t2v', 'H3 文字生影片'), ('video_minimax_h3_i2v', 'H3 圖生影片'), ('video_minimax_h3_r2v', 'H3 參考生影片'),
                  ('video_minimax_h3_fun_controlnet_union', 'H3 照影片動作重做'),
+                 ('video_wan21_scail2_character_replacement', '🕺 影片換角色（換掉影片裡的人）'),   # V0.4.18 SCAIL-2：跳舞影片＋一張照片 → 影片裡的人換成照片的人，背景、動作不變（官方範本，核心節點就能跑）
+                 ('video_wan_animate2', '🕺 照片照著影片跳（Wan Animate 2）'),            # V0.4.18 照片裡的人（或狗）照影片的動作跳，背景照提示詞
                  ('video_minimax_h3_i2v', 'H3 首尾幀生影片'),                  # V0.2.35 兩張圖（開始、結束畫面）＋一句話 → 中間的動作
                  ('image_qwen_image_2_1_turbo_image_edit', 'Qwen 2.1 Turbo 改圖')]   # V0.1.78 實測後只留這個（23.6 秒、效果可以）＋你的 GROK INT8（40 秒、效果最好）
     # V0.1.33 🧪 比較用的改圖模型（官方範本自動做成流程；模型等你按下載才會抓）
@@ -738,6 +740,8 @@ class Engine:
               'FLUX 3 Klein 文字生圖': {'placeholder': '描述你要的畫面，例如：極簡風海報，標題「夏日特賣」，粉色背景'},
               'FILM 補幀（影片更順）': {'blank_ok': True, 'placeholder': '不用打字：放一支影片，每兩格中間補一格（FILM），播起來更順。影片結果下面也有「🎞 補幀」按鈕'},
               'P-H3 改圖': {'prompt_tpl': 'Request: {action}', 'placeholder': '一句話寫要改什麼（英文效果最好），例如：change the dress to pink silk'},
+              '🕺 影片換角色（換掉影片裡的人）': {'blank_ok': True, 'placeholder': '不用打字也可以：照片放「要換上去的人」、影片放「原本跳舞的影片」，按開始 → 影片裡的人換成照片的人，動作、背景、鏡頭都不變。可以寫一句描述新角色（英文效果好），例如：a man in a black leather jacket'},
+              '🕺 照片照著影片跳（Wan Animate 2）': {'placeholder': '照片放要跳舞的人（或你家的狗），影片放跳舞的影片；這裡寫背景，例如：on a bright stage with colorful lights'},
               'SeedVR2 放大 2 倍': {'blank_ok': True, 'placeholder': '不用打字：照片放大 2 倍、補細節（SeedVR2 3B，1 步）。結果頁每張圖也有「✨ 放大」按鈕'}}
     TPL_SET = {'SeedVR2 放大 2 倍': {('ResizeImageMaskNode', 'resize_type.multiplier'): 2}}   # 範本做好後改的預設值
     VARIANTS = {}
