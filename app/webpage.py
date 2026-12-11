@@ -521,7 +521,7 @@ const PS_PRE={'🧍 站好':[],'🙋 揮手':[[5,[20,-138,0]],[6,[36,-160,0]],[7
 if(LS.get('scat','')==='cloud')LS.set('scat','diag');
 let PS={src:['m','ope','lib'].includes(LS.get('psrc','m'))?LS.get('psrc','m'):'m',P:null,yaw:0,pitch:0,sel:-1,vz:1,vx:0,vy:0,gnd:LS.get('psgnd','1')!=='0',ptr:new Map()};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen()});
 function psGround(){if(!PS.gnd||!PS.P)return;const m=Math.max(...PS.P.slice(0,14).map(p=>p[1]));if(Math.abs(m)>.01)PS.P=PS.P.map(p=>[p[0],p[1]-m,p[2]])}   // V0.4.02 腳踩地板：最低的關節貼地（坐著不會飛在空中）
-function psReset(k){PS.P=PS_STAND.map(p=>p.slice());for(const [i,v] of (PS_PRE[k]||[]))PS.P[i]=v.slice();PS.sel=-1;psGround()}
+function psReset(k){PS.X=null;PS.P=PS_STAND.map(p=>p.slice());for(const [i,v] of (PS_PRE[k]||[]))PS.P[i]=v.slice();PS.sel=-1;psGround()}
 function psProj(p,W,H,v){v=v||{vz:1,vx:0,vy:0};const cy=Math.cos(PS.yaw),sy=Math.sin(PS.yaw),cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);
   let x=p[0]*cy+p[2]*sy,z=-p[0]*sy+p[2]*cy,y=p[1]+85;const y2=y*cp-z*sp,z2=y*sp+z*cp;const f=600/(600-z2),k=Math.min(W,H)/215*v.vz;return [W/2+v.vx+x*f*k,H/2+v.vy+y2*f*k,z2]}
 function psUnproj(sx,sy,zc,W,H){const k=Math.min(W,H)/215*PS.vz,f=600/(600-zc),x=(sx-W/2-PS.vx)/(f*k),y2=(sy-H/2-PS.vy)/(f*k);const cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);
@@ -536,11 +536,19 @@ function psDraw(){const c=$('#psC');if(!c)return;const W=c.width,H=c.height,g=c.
   const h=Q[0],n=Q[1];g.fillStyle='rgb(215,205,195)';g.beginPath();g.arc(h[0]*.7+n[0]*.3,h[1]-6*k,12*k,0,7);g.fill();
   Q.forEach((q,i)=>{if(i>13)return;g.fillStyle=i===PS.sel?'#ff3d7f':'rgba(139,92,246,.95)';g.beginPath();g.arc(q[0],q[1],(i===PS.sel?7:5)*k/1.6,0,7);g.fill()});
   {const bk=psBack();if(!bk){g.fillStyle='#333';[14,15].forEach(i=>{const e=Q[i];g.beginPath();g.arc(h[0]*.7+n[0]*.3+(e[0]-h[0])*.9,h[1]-8*k,1.8*k,0,7);g.fill()})}
+   psExtra(g,W,H,PS,Math.max(2,k*1.2),bk);
    g.font=`bold ${Math.round(W/26)}px sans-serif`;g.fillStyle=bk?'#ffb020':'rgba(255,255,255,.7)';g.fillText(bk?'背面（背對鏡頭）':'正面',12,Math.round(W/20))}}   // V0.4.10 看得出現在是正面還是背面
 function psOpenPose(W,H){const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,W,H);
   const Q=PS.P.map(p=>psProj(p,W,H)),sw=Math.max(3,W/180),bk=psBack(),HID=bk?new Set([0,14,15]):new Set();   // V0.4.10 背對鏡頭：不畫鼻子、眼睛（OpenPose 的慣例，模型才分得出正反面）
   PS_LIMB.forEach(([a,b],i)=>{if(HID.has(a)||HID.has(b))return;const A=Q[a],B=Q[b],mx=(A[0]+B[0])/2,my=(A[1]+B[1])/2,L=Math.hypot(A[0]-B[0],A[1]-B[1])/2,an=Math.atan2(A[1]-B[1],A[0]-B[0]);g.globalAlpha=.6;g.fillStyle=`rgb(${PS_COL[i].join()})`;g.beginPath();g.ellipse(mx,my,L,sw,an,0,7);g.fill()});
+  psExtra(g,W,H,null,sw,bk);
   g.globalAlpha=1;Q.forEach((q,i)=>{if(HID.has(i))return;g.fillStyle=`rgb(${PS_COL[i].join()})`;g.beginPath();g.arc(q[0],q[1],sw,0,7);g.fill()});return c}
+const PS_HE=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[0,9],[9,10],[10,11],[11,12],[0,13],[13,14],[14,15],[15,16],[0,17],[17,18],[18,19],[19,20]];
+function psExtra(g,W,H,v,sw,bk){if(!PS.X)return;const pr=p=>psProj(p,W,H,v||undefined);   // V0.4.13 手指（彩虹線＋藍點）、臉（白點），OpenPose 的畫法
+  [['rh',4],['lh',7]].forEach(([k,a])=>{const h=PS.X[k];if(!h)return;const Q=h.map(q=>q[2]>0?pr([PS.P[a][0]+q[0],PS.P[a][1]+q[1],PS.P[a][2]]):null);
+    g.lineWidth=Math.max(1,sw*.5);PS_HE.forEach(([x,y],i)=>{if(!Q[x]||!Q[y])return;g.strokeStyle=`hsl(${i/PS_HE.length*360},100%,50%)`;g.beginPath();g.moveTo(Q[x][0],Q[x][1]);g.lineTo(Q[y][0],Q[y][1]);g.stroke()});
+    g.fillStyle='#00f';Q.forEach(q=>{if(!q)return;g.beginPath();g.arc(q[0],q[1],Math.max(1,sw*.45),0,7);g.fill()})});
+  if(PS.X.face&&!bk){g.fillStyle='#fff';PS.X.face.forEach(q=>{if(!(q[2]>0))return;const s=pr([PS.P[0][0]+q[0],PS.P[0][1]+q[1],PS.P[0][2]]);g.beginPath();g.arc(s[0],s[1],Math.max(1,sw*.35),0,7);g.fill()})}}
 function psBack(){if(!PS.P)return false;const q=PS.P.map(p=>psProj(p,100,100));return q[0][2]<q[1][2]-3}
 async function psUse(blob,how){toast('上傳姿勢圖…',2000);const r=await api('/api/gen_upload',await blob.arrayBuffer(),true);if(!r.ok)return toast('✖ 上傳失敗：'+(r.message||''),4000);
   GREF=r.img;LS.set('gref',GREF);gRef();const g=$('#gp');const bk=PS.src!=='ope'&&psBack();if(g&&!g.value.trim()){g.value='讓人物擺出參考圖姿勢'+(bk?'，背對鏡頭':'');g.dispatchEvent(new Event('input'))}   // V0.4.04 只有提示詞是空的才填，而且只填這一句
@@ -548,12 +556,13 @@ async function psUse(blob,how){toast('上傳姿勢圖…',2000);const r=await ap
 function psFromKps(j){const w=j.w||1,h=j.h||1,cw=720,ch=Math.max(480,Math.min(1280,Math.round(720*h/w)));const sv=[PS.yaw,PS.pitch,PS.vz,PS.vx,PS.vy];PS.yaw=0;PS.pitch=0;PS.vz=1;PS.vx=0;PS.vy=0;
   const sx=cw/w,sy=ch/h,P=PS_STAND.map(p=>p.slice()),done=[];(j.kps||[]).forEach((q,i)=>{if(q[2]>0){const m=psUnproj(q[0]*sx,q[1]*sy,0,cw,ch);P[i]=[m[0],m[1],0];done[i]=1}});
   const fill=i=>{if(done[i])return;const pa=PS_PAR[i];if(pa>=0){fill(pa);P[i]=P[pa].map((v,k)=>v+PS_STAND[i][k]-PS_STAND[pa][k])}done[i]=1};for(let i=0;i<18;i++)fill(i);
+  const X={};[['rh',4],['lh',7],['face',0]].forEach(([k,a])=>{const v=j[k];if(!v)return;X[k]=v.map(q=>{if(!(q[2]>0))return [0,0,0];const m=psUnproj(q[0]*sx,q[1]*sy,0,cw,ch);return [m[0]-P[a][0],m[1]-P[a][1],1]})});   // V0.4.13 手指、臉：存成相對手腕／鼻子
   if(!(j.kps[0]&&j.kps[0][2]>0)&&((j.kps[16]&&j.kps[16][2]>0)||(j.kps[17]&&j.kps[17][2]>0)))[0,14,15].forEach(i=>P[i][2]=P[1][2]-10);   // 照片只看得到耳朵、沒有臉 → 背面
-  [PS.yaw,PS.pitch,PS.vz,PS.vx,PS.vy]=sv;return {P,cw,ch}}
+  [PS.yaw,PS.pitch,PS.vz,PS.vx,PS.vy]=sv;return {P,cw,ch,X:Object.keys(X).length?X:null}}
 // ---- V0.4.06 📚 骨架庫：自己的「Posegeni」——真實照片反偵測出骨架 → 分類存起來 → 之後點一下就用（存在電腦，每支手機都看得到）
 const PS_CATS=['站','坐','躺','蹲跪','走跑跳','手勢','其他'];
 function psThumb(P,cw,ch){const sv=PS.P;PS.P=P;const c=psOpenPose(Math.round(160*cw/Math.max(cw,ch)),Math.round(160*ch/Math.max(cw,ch)));PS.P=sv;return c.toDataURL('image/png')}
-async function psSave(P,cw,ch,name,cat,src){return api('/api/poses',{op:'save',P,cw,ch,name,cat,src:src||'',th:psThumb(P,cw,ch)})}
+async function psSave(P,cw,ch,name,cat,src,X){const sx=PS.X;PS.X=X||null;const th=psThumb(P,cw,ch);PS.X=sx;return api('/api/poses',{op:'save',P,cw,ch,name,cat,src:src||'',X:X||{},th})}
 function psCatPick(def){const v=prompt('存到哪個分類？（'+PS_CATS.join('、')+'，或自己打新的）',def||LS.get('pscat','站'));if(v===null)return null;const c=v.trim()||'其他';LS.set('pscat',c);return c}
 async function psLib(){const B=$('#psB');if(!B)return;B.innerHTML='<div class="mu" style="padding:10px">讀取骨架庫…</div>';const j=await api('/api/poses');const L=(j&&j.items)||[];
   const cats=[...new Set([...PS_CATS,...L.map(x=>x.cat)])].filter(c=>L.some(x=>x.cat===c));const cur=PS.lcat&&cats.includes(PS.lcat)?PS.lcat:'';
@@ -568,25 +577,25 @@ async function psLib(){const B=$('#psB');if(!B)return;B.innerHTML='<div class="m
   $('#plG').onclick=async e=>{const d=e.target.closest('[data-del]'),ed=e.target.closest('[data-ed]');
     if(d){e.stopPropagation();if(!confirm('從骨架庫刪掉這個？'))return;await api('/api/poses',{op:'del',id:d.dataset.del});return psLib()}
     if(ed){e.stopPropagation();const x=L.find(y=>y.id===ed.dataset.ed);const n=prompt('名字',x.name);if(n===null)return;const c=psCatPick(x.cat);if(c===null)return;await api('/api/poses',{op:'edit',id:x.id,name:n.trim()||x.name,cat:c});return psLib()}
-    const it=e.target.closest('.plI');if(!it)return;const x=L.find(y=>y.id===it.dataset.id);if(!x)return;PS.P=x.P.map(q=>q.slice());PS.bg={cw:x.cw,ch:x.ch};PS.bgOn=false;if(x.src){const im=new Image();im.src=IMGT('inputs/'+x.src);im.onload=()=>psDraw();PS.bg.im=im;PS.bg.nm=x.src}PS.yaw=0;PS.pitch=0;PS.vz=1;PS.vx=0;PS.vy=0;PS.gnd=false;PS.sel=-1;PS.src='m';LS.set('psrc','m');psPaint();toast(`🦴 用「${x.name}」：可以再拖關節調，好了按「✔ 用這個姿勢」`,4000)};
+    const it=e.target.closest('.plI');if(!it)return;const x=L.find(y=>y.id===it.dataset.id);if(!x)return;PS.P=x.P.map(q=>q.slice());PS.X=x.X&&Object.keys(x.X).length?x.X:null;PS.bg={cw:x.cw,ch:x.ch};PS.bgOn=false;if(x.src){const im=new Image();im.src=IMGT('inputs/'+x.src);im.onload=()=>psDraw();PS.bg.im=im;PS.bg.nm=x.src}PS.yaw=0;PS.pitch=0;PS.vz=1;PS.vx=0;PS.vy=0;PS.gnd=false;PS.sel=-1;PS.src='m';LS.set('psrc','m');psPaint();toast(`🦴 用「${x.name}」：可以再拖關節調，好了按「✔ 用這個姿勢」`,4000)};
   $('#plAdd').onclick=()=>$('#plF').click();$('#plImp').onclick=()=>{if(!LS.get('plimpTip',false)){LS.set('plimpTip',true);alert('哪裡找現成骨架：\n・OpenPoses（openposes.com，免費、可商用）每個姿勢都有 JSON，也有整包\n・其他 OpenPose 格式的 .json 或 .zip 都可以\n\n壓縮檔裡的資料夾名字會變成分類。')}$('#plJ').click()};
   $('#plJ').onchange=async()=>{const fs=[...$('#plJ').files];if(!fs.length)return;const M=$('#plM');let ok=0,bad=[];   // V0.4.12 匯入現成骨架
     for(const f of fs){if(M)M.textContent=`📥 讀 ${f.name}…`;let j=null;try{j=await api(U('/api/poseimp',{n:f.name}),await f.arrayBuffer(),true)}catch(e){}
       if(!j||!j.ok){bad.push(f.name+'：'+((j&&j.message)||'讀不到'));continue}
-      for(let i=0;i<j.items.length;i++){const x=j.items[i];if(M&&i%10===0)M.textContent=`📥 ${f.name}：存 ${i+1}／${j.items.length}…`;const F=psFromKps(x);try{await psSave(F.P,F.cw,F.ch,x.name,x.cat);ok++}catch(e){bad.push(x.name)}}}
+      for(let i=0;i<j.items.length;i++){const x=j.items[i];if(M&&i%10===0)M.textContent=`📥 ${f.name}：存 ${i+1}／${j.items.length}…`;const F=psFromKps(x);try{await psSave(F.P,F.cw,F.ch,x.name,x.cat,'',F.X);ok++}catch(e){bad.push(x.name)}}}
     toast(`📥 匯入 ${ok} 個骨架${bad.length?'，失敗 '+bad.length:''}`,5000);PS.lcat='';await psLib();const M2=$('#plM');if(M2&&bad.length)M2.textContent='✖ '+bad.slice(0,8).join('\n')};
   $('#plF').onchange=async()=>{const fs=[...$('#plF').files];if(!fs.length)return;const cat=psCatPick();if(cat===null)return;const M=$('#plM');let ok=0,bad=[];
     for(let i=0;i<fs.length;i++){const f=fs[i];if(M)M.textContent=`🔍 ${i+1}／${fs.length}：${f.name} 抓骨架中…（ComfyUI）`;
       try{const bl=await shrink(f),r=await api('/api/gen_upload',await bl.arrayBuffer(),true);if(!r.ok)throw new Error(r.message||'上傳失敗');
         const j=await api(U('/api/posedet',{img:r.img}));if(!j.ok){if(j.need){bad.push(j.message);break}throw new Error(j.message)}
-        const F=psFromKps(j);await psSave(F.P,F.cw,F.ch,f.name.replace(/\.[^.]+$/,'').slice(0,30),cat,r.img);ok++}catch(e){bad.push(f.name+'：'+e.message)}}
+        const F=psFromKps(j);await psSave(F.P,F.cw,F.ch,f.name.replace(/\.[^.]+$/,'').slice(0,30),cat,r.img,F.X);ok++}catch(e){bad.push(f.name+'：'+e.message)}}
     toast(`📚 存進「${cat}」${ok} 個${bad.length?'，失敗 '+bad.length+' 個':''}`,5000);await psLib();const M2=$('#plM');if(M2&&bad.length)M2.textContent='✖ '+bad.join('\n')}}
 async function psDetect(){const nm=(GIMGS||[]).find(x=>typeof x==='string'&&x);if(!nm)return toast('先在「🎨 生圖」放一張照片，再按偵測',4000);
   const b=$('#psDet');if(b){b.disabled=true;b.textContent='🔍 抓骨架中…（ComfyUI）'}let j=null;try{j=await api(U('/api/posedet',{img:nm}))}catch(e){}
   if(b){b.disabled=false;b.textContent='🔍 偵測原圖姿勢'}
   if(!j||!j.ok){toast('✖ '+((j&&j.message)||'連不到電腦'),6000);if(j&&j.need){setTimeout(()=>{if(confirm('要現在到「設定 → 🧩 裝節點」安裝嗎？')){psClose();S.stab='set';S.scat='nodes';LS.set('stab','set');LS.set('scat','nodes');CUR='set';LS.set('tab','set');tabs();show()}},300)}return}
   PS.yaw=0;PS.pitch=0;PS.vz=1;PS.vx=0;PS.vy=0;PS.gnd=false;const F=psFromKps(j),K=j.kps;const im=new Image();im.src=IMGT('inputs/'+nm);PS.bg={cw:F.cw,ch:F.ch,im,nm};PS.bgOn=true;im.onload=()=>psDraw();
-  PS.P=F.P;PS.sel=-1;psPaint();toast(`🔍 抓到 ${K.filter(q=>q[2]>0).length} 個關節（已疊原圖、先關掉「腳貼地」）：拖關節微調`,5000)}
+  PS.P=F.P;PS.X=F.X;PS.sel=-1;psPaint();toast(`🔍 抓到 ${K.filter(q=>q[2]>0).length} 個關節（已疊原圖、先關掉「腳貼地」）：拖關節微調`,5000)}
 function psClose(){const o=$('#psOv');if(o)o.remove()}
 function psOpen(){psClose();if(!PS.P)psReset('🧍 站好');const o=document.createElement('div');o.id='psOv';document.body.appendChild(o);psPaint()}
 function psPaint(){const o=$('#psOv');if(!o)return;const s=PS.src;
@@ -601,7 +610,7 @@ function psPaint(){const o=$('#psOv');if(!o)return;const s=PS.src;
     const c=$('#psC');psDraw();
     $('#psYaw').oninput=e=>{PS.yaw=e.target.value/57.3;psDraw()};$('#psPit').oninput=e=>{PS.pitch=e.target.value/57.3;psDraw()};
     B.querySelectorAll('[data-pp]').forEach(b=>b.onclick=()=>{psReset(b.dataset.pp);psDraw()});
-    $('#psDet').onclick=psDetect;$('#psLib').onclick=()=>{PS.src='lib';LS.set('psrc','lib');psPaint()};$('#psSv').onclick=async()=>{const n=prompt('這個姿勢叫什麼？','我的姿勢');if(n===null)return;const c=psCatPick();if(c===null)return;const cw=PS.bg?PS.bg.cw:720,ch=PS.bg?PS.bg.ch:900;const j=await psSave(PS.P,cw,ch,n.trim()||'姿勢',c);toast(j.ok?j.message:'✖ '+(j.message||'沒存到'),3500)};if($('#psBgOn')){$('#psBgOn').onchange=e=>{PS.bgOn=e.target.checked;psDraw()};$('#psBgX').onclick=()=>{PS.bg=null;psPaint()}}
+    $('#psDet').onclick=psDetect;$('#psLib').onclick=()=>{PS.src='lib';LS.set('psrc','lib');psPaint()};$('#psSv').onclick=async()=>{const n=prompt('這個姿勢叫什麼？','我的姿勢');if(n===null)return;const c=psCatPick();if(c===null)return;const cw=PS.bg?PS.bg.cw:720,ch=PS.bg?PS.bg.ch:900;const j=await psSave(PS.P,cw,ch,n.trim()||'姿勢',c,PS.bg&&PS.bg.nm||'',PS.X);toast(j.ok?j.message:'✖ '+(j.message||'沒存到'),3500)};if($('#psBgOn')){$('#psBgOn').onchange=e=>{PS.bgOn=e.target.checked;psDraw()};$('#psBgX').onclick=()=>{PS.bg=null;psPaint()}}
     const pt=e=>{const r=c.getBoundingClientRect(),sc=Math.min(r.width/c.width,r.height/c.height),ox=(r.width-c.width*sc)/2,oy=(r.height-c.height*sc)/2;return [(e.clientX-r.left-ox)/sc,(e.clientY-r.top-oy)/sc]};
     const syncS=()=>{$('#psYaw').value=Math.round(PS.yaw*57.3);$('#psPit').value=Math.max(-40,Math.min(40,Math.round(PS.pitch*57.3)))},wrap=y=>y>Math.PI?y-2*Math.PI:y<-Math.PI?y+2*Math.PI:y;
     const two=()=>{const [A,B]=[...PS.ptr.values()];return {d:Math.hypot(A.x-B.x,A.y-B.y)||1,a:Math.atan2(B.y-A.y,B.x-A.x),mx:(A.x+B.x)/2,my:(A.y+B.y)/2}};

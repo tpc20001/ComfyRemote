@@ -751,9 +751,13 @@ class WebServer:
             if not (isinstance(P, list) and len(P) == 18 and all(isinstance(q, list) and len(q) == 3 for q in P)): return jresp({'ok': False, 'message': '骨架資料不對'})
             th = str(d.get('th') or '')
             if not th.startswith('data:image/') or len(th) > 200_000: th = ''
+            X = {}
+            for k, n in (('rh', 21), ('lh', 21), ('face', 70)):   # V0.4.13 手指、臉（相對手腕／鼻子的位置）
+                v = (d.get('X') or {}).get(k) if isinstance(d.get('X'), dict) else None
+                if isinstance(v, list) and len(v) == n and all(isinstance(q, list) and len(q) == 3 for q in v): X[k] = [[round(float(t), 1) for t in q] for q in v]
             it = {'id': uuid.uuid4().hex[:10], 'name': str(d.get('name') or '姿勢')[:40], 'cat': str(d.get('cat') or '其他')[:20], 'P': [[round(float(v), 1) for v in q] for q in P],
                   'cw': int(d.get('cw') or 720), 'ch': int(d.get('ch') or 900), 'th': th, 't': time.time(),
-                  'src': (str(d.get('src')) if re.fullmatch(r'[\w.\-]+', str(d.get('src') or '')) and (E.data / 'inputs' / str(d.get('src'))).is_file() else '')}   # V0.4.10 用照片建的：記原圖
+                  'X': X, 'src': (str(d.get('src')) if re.fullmatch(r'[\w.\-]+', str(d.get('src') or '')) and (E.data / 'inputs' / str(d.get('src'))).is_file() else '')}   # V0.4.10 用照片建的：記原圖
             L.insert(0, it); msg = f'💾 存進骨架庫「{it["cat"]}」'
         elif op == 'del': L = [x for x in L if x.get('id') != d.get('id')]; msg = '刪掉了'
         elif op == 'edit':
