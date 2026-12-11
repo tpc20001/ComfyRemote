@@ -1853,7 +1853,7 @@ async function qLoad(host){let j;try{j=await api('/api/gen?n=30')}catch(e){retur
 const CATS=[['電腦',[['diag','🩺','診斷','一頁看完哪裡要處理','診斷 檢查 問題 健康 金鑰 硬碟 下載'],['perf','📊','電腦效能','CPU、記憶體、顯示卡、溫度','效能 cpu gpu vram 溫度 記憶體 顯示卡'],['hs','🤝','效能分配（Lv）','跟 SortCut、GoPro 分電腦','握手 lv 效能 分配 讓路 sortcut gopro fusion tiklive'],['cloud','☁','雲端更新','檢查新版、自動更新','雲端 更新 github 版本 自動'],['comfy','🎨','ComfyUI','網址、開關、重開、照片大小、逾時','comfyui 網址 埠 照片 縮小 像素 逾時 超時 失敗 重開 直接啟動 金鑰 hugging'],['nodes','🧩','裝節點','一鍵安裝 ComfyUI 節點（3D 人偶等）','節點 安裝 裝節點 promptchain dwpose 姿勢 人偶 custom nodes'],['dl','⬇','下載與 IG 登入','分享進來、IG 登入、cookies','下載 ig instagram cookie sessionid yt-dlp youtube tiktok 分享 登入'],['tik','🔗','TikLive 連動','喚醒 3060、互相守護、交辦','交辦 tiklive 喚醒 1060 3060 守護 重開 handoff'],['mdl','💾','模型檔','佔多少空間、刪沒用到的','模型 硬碟 空間 刪除 safetensors'],
   ['bg','🖥','後台狀態','暫停、取消、自動讓路','後台 背景 暫停 繼續 取消 讓路 cpu 排隊'],['log','📜','LOG','程式紀錄、錯誤','log 紀錄 錯誤 error']]],
  ['這支手機（只影響這個瀏覽器）',[['look','🎨','外觀與通知','深色／淺色、做好時震動／叮一聲','外觀 深色 淺色 主題 網頁版 手機版 通知 震動 聲音'],['login','🔒','登入','登出這支手機','登入 登出 pin 密碼']]],
- ['其他',[['lab','🧪','實驗工作區','還在試的功能','實驗 lab'],['help','📖','使用說明','怎麼改圖、兩個流程怎麼選、比較','說明 教學 怎麼用 比較 模型 改圖 裁切 畫質 通知'],['about','ℹ','關於','版本、更新紀錄','關於 版本 更新紀錄 changelog']]]];
+ ['其他',[['bak','🗂','備份與還原','設定、骨架庫、配方存成一個檔','備份 還原 匯出 匯入 搬家 換手機 backup'],['lab','🧪','實驗工作區','還在試的功能','實驗 lab'],['help','📖','使用說明','怎麼改圖、兩個流程怎麼選、比較','說明 教學 怎麼用 比較 模型 改圖 裁切 畫質 通知'],['about','ℹ','關於','版本、更新紀錄','關於 版本 更新紀錄 changelog']]]];
 const CATK=CATS.flatMap(([_g,L])=>L);
 /* TKD-BEGIN（TikLive TK_V1.0.83） */
 const TKD={d:null,root:null,q:"",u:"",o:"new",L:[],i:-1,rate:1,src:"ig",ty:"",per:"",sel:null};   /* TK_V1.0.82 src tk／ig、ty 影片／照片、per 期間、sel 多選 */
@@ -1900,7 +1900,7 @@ function tkdPlay(i){let ov=document.getElementById("tkdOv");if(!ov){ov=document.
 <div class="tkdTip">畫面上左右拖＝快轉／倒退（拖得快、拖得長＝跳得遠，慢慢拖＝細調）；上下滑＝換下一部／上一部</div>`;
     document.body.appendChild(ov);tkdBind(ov);try{if(typeof vgBackPush==="function")vgBackPush(fb=>{if(fb===true&&ov.isConnected)ov.remove();});}catch(e){}}
   TKD.i=i;const x=TKD.L[i];if(!x)return;const v=ov.querySelector(".tkdV"),im=ov.querySelector(".tkdI"),isI=(x.k||"v")==="i";TKD.img=isI;ov.classList.toggle("tkdImg",isI);
-  if(isI){v.pause();v.removeAttribute("src");v.load();v.hidden=true;im.hidden=false;im.src=tkdF(x.f);}else{im.hidden=true;im.removeAttribute("src");v.hidden=false;v.src=tkdF(x.f);v.playbackRate=TKD.rate;v.play().catch(()=>{});}
+  if(isI){v.pause();v.removeAttribute("src");v.load();v.hidden=true;im.hidden=false;im.src=tkdF(x.f);}else{im.hidden=true;im.removeAttribute("src");v.hidden=false;v.src=tkdF(x.f);v.playbackRate=TKD.rate;const pk='tkdpos:'+x.f;v.onloadedmetadata=()=>{const p=+LS.get(pk,0);if(p>5&&p<v.duration-5){v.currentTime=p;if(typeof toast==='function')toast('▶ 從上次看到的地方繼續',1500)}};let lt=0;v.ontimeupdate=()=>{if(Date.now()-lt<3000)return;lt=Date.now();LS.set(pk,v.duration&&v.currentTime>v.duration-5?0:Math.floor(v.currentTime))};v.play().catch(()=>{});}   /* V0.4.15 記住看到哪 */
   ov.querySelector(".tkdNm").innerHTML=`<b>@${tkdE(x.u)}</b><small>${i+1}／${TKD.L.length} · 📅 ${tkdD(x.t)} · ⬇ ${tkdD(tkdDl(x))} · ${x.mb} MB</small>`;
   const a=ov.querySelector(".tkdDl");a.href=tkdF(x.f,true);a.setAttribute("download",x.f);
   const n=TKD.L[i+1],nv=ov.querySelector(".tkdN");if(n&&(n.k||"v")==="v"){nv.src=tkdF(n.f);nv.load();}else{nv.removeAttribute("src");if(n){const p=new Image();p.src=tkdF(n.f);}}}   /* 下一部先載好 */
@@ -2118,6 +2118,17 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
     $('#lg').onclick=async()=>{const r=await api(U('/api/log',{f:$('#lf').value}));const p=$('#lt');p.style.display='';p.textContent=r.text||'（空的）';p.scrollTop=p.scrollHeight}}
   else if(c==='lab'){const j=await api('/api/settings');const L=j.lab||{};
     sb.innerHTML=`<h2 class="stt">🧪 實驗工作區</h2><section class="ssec">${(j.labs||[]).map(([k,n,d])=>`<div class="srow"><b>${esc(n)}</b>${segH('lab:'+k,L[k]?1:0,[[1,'開'],[0,'關']])}<small>${esc(d||'')}</small></div>`).join('')||'<div class="empty">目前沒有實驗功能</div>'}</section>`}
+  else if(c==='bak'){sb.innerHTML=`<h2 class="stt">🗂 備份與還原</h2><section class="ssec"><div class="srow"><b>💾 匯出備份</b><small>電腦的設定、📚 骨架庫、這支手機的配方和偏好，存成一個 .json 檔（IG／Telegram 登入、密碼<b>不會</b>放進去）</small><button class="btn" id="bkE" style="margin-top:6px">⬇ 下載備份檔</button></div>
+    <div class="srow"><b>📂 從備份還原</b><small>選之前下載的備份檔：設定蓋回去、骨架庫加回沒有的、這支手機的配方和偏好蓋回去</small><button class="btn" id="bkI" style="margin-top:6px">選備份檔…</button><input type="file" id="bkF" accept=".json,application/json" style="display:none"><div id="bkM" class="mu" style="margin-top:6px"></div></div></section>`;   // V0.4.15 從 YT Download 搬過來的匯出還原
+    $('#bkE').onclick=async()=>{const [st,po]=await Promise.all([api('/api/settings'),api('/api/poses')]);const cfg={...(st.cfg||{})};delete cfg.hf_token;delete cfg._cexe;
+      const ls={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith('app_')&&!/tok|pin|pw|cookie|sess|1060/i.test(k))ls[k]=localStorage.getItem(k)}
+      const b=new Blob([JSON.stringify({app:'ComfyRemote',ver:$('#ver').textContent,t:new Date().toISOString(),cfg,poses:po.items||[],ls},null,1)],{type:'application/json'});
+      const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`ComfyRemote_備份_${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();a.remove();toast('⬇ 備份檔下載了',3000)};
+    $('#bkI').onclick=()=>$('#bkF').click();$('#bkF').onchange=async()=>{const f=$('#bkF').files[0];if(!f)return;let d=null;try{d=JSON.parse(await f.text())}catch(e){}
+      if(!d||d.app!=='ComfyRemote')return $('#bkM').textContent='✖ 這不是 ComfyRemote 的備份檔';if(!confirm(`用 ${d.t?d.t.slice(0,10):''} 的備份還原？（現在的設定會被蓋掉）`))return;
+      const M=[];if(d.cfg){const r=await api('/api/settings',d.cfg);M.push(`設定 ${(r.changed||[]).length} 項`)}if(d.poses&&d.poses.length){const r=await api('/api/poses',{op:'merge',items:d.poses});M.push(r.message||'')}
+      if(d.ls){let n=0;Object.entries(d.ls).forEach(([k,v])=>{if(k.startsWith('app_')&&!/tok|pin|pw|cookie|sess|1060/i.test(k)){try{localStorage.setItem(k,v);n++}catch(e){}}});M.push(`這支手機 ${n} 項`)}
+      $('#bkM').textContent='✔ 還原好了：'+M.join('、')+'。重新整理頁面就會套用';toast('✔ 還原好了，重新整理一次',4000)}}
   else if(c==='about'){const cl=await api('/api/changelog');sb.innerHTML=`<h2 class="stt">ℹ 關於</h2><section class="ssec"><div class="srow"><b>__TITLE__</b>目前 V${esc($('#ver').textContent.replace(/^V/,''))}<small>更新：上面「更新包」分頁。</small></div>
      ${(cl.log||[]).slice(0,10).map(x=>`<div class="srow"><b>V${esc(x.version)} <span class="mu">${esc(x.date||'')}</span></b><ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.55">${(x.items||[]).map(i=>`<li>${esc(i)}</li>`).join('')}</ul></div>`).join('')}</section>`}
   sb.onclick=sb.onclick||(async e=>{const b=e.target.closest('.seg[data-sk] button');if(!b)return;const k=b.closest('.seg').dataset.sk,v=b.dataset.v;

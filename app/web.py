@@ -759,6 +759,12 @@ class WebServer:
                   'cw': int(d.get('cw') or 720), 'ch': int(d.get('ch') or 900), 'th': th, 't': time.time(),
                   'X': X, 'src': (str(d.get('src')) if re.fullmatch(r'[\w.\-]+', str(d.get('src') or '')) and (E.data / 'inputs' / str(d.get('src'))).is_file() else '')}   # V0.4.10 用照片建的：記原圖
             L.insert(0, it); msg = f'💾 存進骨架庫「{it["cat"]}」'
+        elif op == 'merge':   # V0.4.15 還原備份：加回沒有的（照 id）
+            have = {x.get('id') for x in L}; n = 0
+            for x in (d.get('items') or [])[:5000]:
+                if not isinstance(x, dict) or x.get('id') in have or not (isinstance(x.get('P'), list) and len(x['P']) == 18): continue
+                L.append({k: x.get(k) for k in ('id', 'name', 'cat', 'P', 'cw', 'ch', 'th', 't', 'X', 'src')}); n += 1
+            L.sort(key=lambda y: -float(y.get('t') or 0)); msg = f'加回 {n} 個骨架'
         elif op == 'del': L = [x for x in L if x.get('id') != d.get('id')]; msg = '刪掉了'
         elif op == 'edit':
             for x in L:
