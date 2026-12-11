@@ -2924,6 +2924,12 @@ class Engine:
             self.db.x('UPDATE gen_jobs SET seed=? WHERE id=?', (int(info['seed']), jid))
             self.log.w(f'生圖：#{jid} 送出（種子 {info["seed"]}）' + ('　' + '；'.join(info['notes']) if info['notes'] else ''))
             od = self.data / 'outputs' / time.strftime('%Y%m%d'); od.mkdir(parents=True, exist_ok=True); outs = []; ow = oh = 0
+            if any(v.get('class_type') == 'WanSCAILToVideo' for v in prompt.values()):   # V0.4.27 保險：舊流程裡算段落起點的 b（每段 81 格）、c（重疊 5 格）沒值 → 補上
+                for v in prompt.values():
+                    if v.get('class_type') == 'ComfyMathExpression':
+                        ex = str((v.get('inputs') or {}).get('expression') or ''); ins = v['inputs']
+                        if re.search(r'\bb\b', ex) and 'values.b' not in ins: ins['values.b'] = 81
+                        if re.search(r'\bc\b', ex) and 'values.c' not in ins: ins['values.c'] = 5
             if sum(1 for v in prompt.values() if v.get('class_type') == 'WanSCAILToVideo') >= 2 and vid_local is not None:   # V0.4.26 SCAIL-2 長影片：照影片長度自動加段（每段都對照圖一的照片）
                 try:
                     F_ = int(self.video_info(vid_local)['frames']); L1 = 81
