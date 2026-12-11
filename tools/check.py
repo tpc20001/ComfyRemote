@@ -260,6 +260,10 @@ def t_ig():
                'dB': {'class_type': 'VAEDecode', 'inputs': {'samples': ['B', 0]}}, 'ct': {'class_type': 'ColorTransfer', 'inputs': {'image_target': ['dB', 0], 'image_ref': ['dA', 0]}},
                'bt': {'class_type': 'BatchImagesNode', 'inputs': {'images.image0': ['dA', 0], 'images.image1': ['ct', 0]}}, 'sv': {'class_type': 'SaveVideo', 'inputs': {'video': ['bt', 0]}}}
         assert _cf.scail_unroll(api, 4) == 4 and api['B_s4']['inputs']['previous_frames'] == ['dB_s3', 0] and api['B_s4']['inputs']['reference_image'] == ['30', 0] and api['B_s4']['inputs']['model'] == ['u', 0]
+        Dd = {'1': {'class_type': 'UNETLoader', 'inputs': {'unet_name': 'big.safetensors'}}, '2': {'class_type': 'UNETLoader', 'inputs': {'unet_name': 'big.safetensors'}},   # V0.4.30 同一個模型讀兩次 → 合成一個
+              '3': {'class_type': 'LoraLoaderModelOnly', 'inputs': {'model': ['1', 0], 'lora_name': 'l'}}, '4': {'class_type': 'LoraLoaderModelOnly', 'inputs': {'model': ['2', 0], 'lora_name': 'l'}},
+              '5': {'class_type': 'KSampler', 'inputs': {'model': ['3', 0]}}, '6': {'class_type': 'KSampler', 'inputs': {'model': ['4', 0]}}, '7': {'class_type': 'UNETLoader', 'inputs': {'unet_name': 'other'}}}
+        assert _cf.dedupe_loaders(Dd) == 2 and set(Dd) == {'1', '3', '5', '6', '7'} and Dd['6']['inputs']['model'] == ['3', 0], Dd
         assert api['p2_s4']['inputs']['value'] == 4 and api['bt']['inputs']['images.image3'] == ['ct_s4', 0] and 'u_s3' not in api, api
         assert json.loads(call('/api/outfits', {'op': 'del', 'id': jo['items'][0]['id']})[1])['items'] == []
         jt = json.loads(call('/api/tg')[1]); assert jt['ok'] and 'have' in jt and 'api_hash' not in json.dumps(jt), jt   # V0.4.14 Telegram 登入：只回狀態

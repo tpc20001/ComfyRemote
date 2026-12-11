@@ -2787,6 +2787,30 @@ class Engine:
         return n, fps
 
     # ---- 從影片挑格（電腦版用；手機版在瀏覽器裡直接截）
+    SCAIL_NEUTRAL = ('The person from the reference image performs exactly the same movements as the person in the video. '
+                     'Keep the original video\'s background, lighting and camera unchanged. Natural, smooth motion, high quality.')
+
+    def _scail_fix(self, prompt, J, jid):
+        """V0.4.30 影片換角色（SCAIL-2）：
+        ①每一段的正向提示詞都換成你打的（沒打＝中性描述），不留範本的「蘋果園、拿蘋果」（第 2 段以後本來也會留著範本的字）
+        ②去背找人的字「girl, handkerchief」（範本影片專用）→ 「person」
+        ③拿掉範本的「第一段預覽」輸出，只留完整影片."""
+        txt = (J.get('prompt') or '').strip() or self.SCAIL_NEUTRAL; n = 0
+        for v in list(prompt.values()):
+            if v.get('class_type') != 'WanSCAILToVideo': continue
+            lk = (v.get('inputs') or {}).get('positive')
+            src = prompt.get(str(lk[0])) if comfy.is_link(lk) else None
+            if src and src.get('class_type') == 'CLIPTextEncode' and isinstance(src['inputs'].get('text'), str): src['inputs']['text'] = txt; n += 1
+        m = 0
+        for v in prompt.values():
+            if v.get('class_type') == 'CLIPTextEncode' and str(v['inputs'].get('text', '')).strip().lower() == 'girl, handkerchief': v['inputs']['text'] = 'person'; m += 1
+        prev = [k for k, v in prompt.items() if v.get('class_type') in ('SaveVideo', 'VHS_VideoCombine') and 'first seg' in str((v.get('_meta') or {}).get('title', '')).lower()]
+        if prev and len([1 for v in prompt.values() if v.get('class_type') in ('SaveVideo', 'VHS_VideoCombine')]) > len(prev):
+            for k in prev: prompt.pop(k, None)
+            keep = comfy.prune(prompt, [k for k, v in prompt.items() if v.get('class_type') in ('SaveVideo', 'VHS_VideoCombine', 'SaveImage', 'PreviewImage')])
+            for k in [k for k in prompt if k not in keep]: prompt.pop(k, None)
+        self.log.w(f'生圖：#{jid} 影片換角色：{n} 段的提示詞換成' + ('你打的' if (J.get('prompt') or '').strip() else '中性描述（保留原影片背景）') + (f'、找人的字改成 person' if m else '') + ('、拿掉第一段預覽' if prev else ''))
+
     def video_info(self, path):
         """影片：共幾格、每秒幾格、長度（秒）、寬高。沒有 ffprobe 會丟錯."""
         fp = self._ffmpeg('ffprobe')
@@ -2947,16 +2971,25 @@ class Engine:
                         ex = str((v.get('inputs') or {}).get('expression') or ''); ins = v['inputs']
                         if re.search(r'\bb\b', ex) and 'values.b' not in ins: ins['values.b'] = 81
                         if re.search(r'\bc\b', ex) and 'values.c' not in ins: ins['values.c'] = 5
+            if any(v.get('class_type') == 'WanSCAILToVideo' for v in prompt.values()):   # V0.4.30 影片換角色：範本自己的「蘋果園」提示詞、「girl, handkerchief」去背字不能留
+                try: self._scail_fix(prompt, J, jid)
+                except Exception as ex: self.log.w(f'生圖：#{jid} 影片換角色調整失敗（照範本跑）：{ex}')
             if sum(1 for v in prompt.values() if v.get('class_type') == 'WanSCAILToVideo') >= 2 and vid_local is not None:   # V0.4.26 SCAIL-2 長影片：照影片長度自動加段（每段都對照圖一的照片）
                 try:
                     F_ = int(self.video_info(vid_local)['frames']); L1 = 81
                     for v in prompt.values():
                         if v.get('class_type') == 'ImageFromBatch' and isinstance((v.get('inputs') or {}).get('length'), int) and comfy.is_link(v['inputs'].get('image')): L1 = int(v['inputs']['length']); break
                     need = min(int(self.cfg.get('scail_max_seg') or 24), 1 + -(-max(0, F_ - L1) // max(1, L1 - 5)))
+                    _vi = self.video_info(vid_local)
+                    self.log.w(f'生圖：#{jid} 原影片 {F_} 格、每秒 {_vi["fps"]:.1f} 格（{_vi["dur"]:.1f} 秒）→ 要 {need} 段（每段 {L1} 格、重疊 5 格）')
                     if need > 2:
                         got = comfy.scail_unroll(prompt, need); J['nseg'] = got
                         self.log.w(f'生圖：#{jid} 影片 {F_} 格 → 分 {got} 段做（每段 {L1} 格、重疊 5 格，每段都對照你的照片）')
                 except Exception as ex: self.log.w(f'生圖：#{jid} 長影片分段失敗（照範本的 2 段做）：{ex}')
+            try:
+                nd = comfy.dedupe_loaders(prompt)
+                if nd: self.log.w(f'生圖：#{jid} 重複的讀模型節點合併了 {nd} 個（同一個模型只讀一份進記憶體）')
+            except Exception as ex: self.log.w(f'生圖：#{jid} 合併讀模型節點失敗（照原本的跑）：{ex}')
             if any(v.get('class_type') == 'WanAnimate2ToVideo' for v in prompt.values()):
                 files, (cached, okc, t_sub) = self._run_segments(C, st['url'], prompt, J, t, jid, t0, od, vid_local)
                 outs = [f'outputs/{od.name}/{p.name}' for p in files]

@@ -110,6 +110,7 @@ main{padding:10px 10px calc(30px + var(--safe))}
 .bgsLst{max-height:252px;overflow-y:auto;overscroll-behavior:contain}.bgsGuard{color:#f0ad4e;font-weight:700}
 /* ===== 共用小元件（生圖、歷史用） ===== */
 .grow{flex:1;min-width:0}.mu{color:var(--sub);font-size:12px}
+.psbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}.psgrp{margin-top:8px;border:1px solid var(--line);border-radius:12px;padding:6px 10px}.psgrp>summary{cursor:pointer;font-weight:700;padding:4px 0}.psgrp .row{margin-top:6px}
 .pill{background:var(--btn);border:1px solid var(--line2);border-radius:14px;padding:4px 11px;font-size:12.5px;color:var(--text)}
 .pill:hover{background:var(--btnh)}.pill.ok{border-color:var(--green);color:var(--green)}.pill.wa{border-color:var(--orange);color:var(--orange)}.pill.er{border-color:var(--red);color:var(--red)}
 .pill.acc{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:800}a.pill{text-decoration:none}
@@ -533,7 +534,7 @@ const PS_PRE={'🧍 站好':[],'🙋 揮手':[[5,[20,-138,0]],[6,[36,-160,0]],[7
  '🕺 跳舞':[[3,[-38,-150,0]],[4,[-54,-168,0]],[6,[40,-126,4]],[7,[54,-110,8]],[12,[22,-50,4]],[13,[30,-8,0]]],
  '🥋 出拳':[[3,[-22,-130,24]],[4,[-20,-136,52]],[6,[26,-116,14]],[7,[10,-140,20]],[9,[-16,-48,14]],[10,[-18,-6,20]],[12,[16,-48,-10]],[13,[18,-6,-18]]]};
 if(LS.get('scat','')==='cloud')LS.set('scat','diag');
-let PS={src:['m','ope','lib'].includes(LS.get('psrc','m'))?LS.get('psrc','m'):'m',P:null,yaw:0,pitch:0,sel:-1,vz:1,vx:0,vy:0,gnd:LS.get('psgnd','1')!=='0',ptr:new Map()};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen();if(e.target&&e.target.id==='goutb')ofOpen();if(e.target&&e.target.id==='gdanb')dnOpen();if(e.target&&e.target.id==='gvedb')veOpen()});
+let PS={lock:LS.get('pslock',''),src:['m','ope','lib'].includes(LS.get('psrc','m'))?LS.get('psrc','m'):'m',P:null,yaw:0,pitch:0,sel:-1,vz:1,vx:0,vy:0,gnd:LS.get('psgnd','1')!=='0',ptr:new Map()};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen();if(e.target&&e.target.id==='goutb')ofOpen();if(e.target&&e.target.id==='gdanb')dnOpen();if(e.target&&e.target.id==='gvedb')veOpen()});
 function psGround(){if(!PS.gnd||!PS.P)return;const m=Math.max(...PS.P.slice(0,14).map(p=>p[1]));if(Math.abs(m)>.01)PS.P=PS.P.map(p=>[p[0],p[1]-m,p[2]])}   // V0.4.02 腳踩地板：最低的關節貼地（坐著不會飛在空中）
 function psReset(k){PS.X=null;PS.body='m';PS.P=PS_STAND.map(p=>p.slice());for(const [i,v] of (PS_PRE[k]||[]))PS.P[i]=v.slice();PS.sel=-1;psGround()}
 function psProj(p,W,H,v){v=v||{vz:1,vx:0,vy:0};const cy=Math.cos(PS.yaw),sy=Math.sin(PS.yaw),cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);
@@ -544,14 +545,31 @@ function psKids(i){const o=[];for(let j=0;j<18;j++)if(PS_PAR[j]===i){o.push(j,..
 function psDraw(){const c=$('#psC');if(!c)return;const W=c.width,H=c.height,g=c.getContext('2d');g.clearRect(0,0,W,H);
   if(PS.bg&&PS.bgOn&&PS.bg.im&&PS.bg.im.complete){g.globalAlpha=.4;g.drawImage(PS.bg.im,W/2+PS.vx-W/2*PS.vz,H/2+PS.vy-H/2*PS.vz,W*PS.vz,H*PS.vz);g.globalAlpha=1}   // V0.4.05 疊原圖
   const Q=PS.P.map(p=>psProj(p,W,H,PS));const k=Math.min(W,H)/215*PS.vz;
-  {const F=[];for(let a=0;a<40;a++){const t=a/40*6.283;F.push(psProj([Math.cos(t)*55,0,Math.sin(t)*55],W,H,PS))}g.fillStyle='rgba(255,255,255,.06)';g.beginPath();F.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.fill()}   // V0.4.02 地板跟著轉
+  psFloor(g,W,H,k);   // V0.4.30 地板格線＋前方箭頭＋每個關節在地上的影子（看得出前後）
   const B=[[1,2,7],[1,5,7],[2,3,6],[3,4,5],[5,6,6],[6,7,5],[1,8,9],[1,11,9],[8,11,9],[8,9,8],[9,10,7],[11,12,8],[12,13,7],[1,0,5]].map(([a,b,w])=>({a,b,w,z:(Q[a][2]+Q[b][2])/2})).sort((u,v)=>u.z-v.z);
   for(const b of B){const A=Q[b.a],C=Q[b.b],sh=Math.max(.45,Math.min(1,.75+b.z/80));g.strokeStyle=`rgb(${Math.round(200*sh)},${Math.round(190*sh)},${Math.round(180*sh)})`;g.lineCap='round';g.lineWidth=b.w*k*1.6;g.beginPath();g.moveTo(A[0],A[1]);g.lineTo(C[0],C[1]);g.stroke()}
   const h=Q[0],n=Q[1];g.fillStyle='rgb(215,205,195)';g.beginPath();g.arc(h[0]*.7+n[0]*.3,h[1]-6*k,12*k,0,7);g.fill();
   Q.forEach((q,i)=>{if(i>13)return;g.fillStyle=i===PS.sel?'#ff3d7f':'rgba(139,92,246,.95)';g.beginPath();g.arc(q[0],q[1],(i===PS.sel?7:5)*k/1.6,0,7);g.fill()});
   {const bk=psBack();if(!bk){g.fillStyle='#333';[14,15].forEach(i=>{const e=Q[i];g.beginPath();g.arc(h[0]*.7+n[0]*.3+(e[0]-h[0])*.9,h[1]-8*k,1.8*k,0,7);g.fill()})}
    psExtra(g,W,H,PS,Math.max(2,k*1.2),bk);
-   g.font=`bold ${Math.round(W/26)}px sans-serif`;g.fillStyle=bk?'#ffb020':'rgba(255,255,255,.7)';g.fillText(bk?'背面（背對鏡頭）':'正面',12,Math.round(W/20))}}   // V0.4.10 看得出現在是正面還是背面
+   g.font=`bold ${Math.round(W/26)}px sans-serif`;g.fillStyle=bk?'#ffb020':'rgba(255,255,255,.7)';g.fillText(bk?'背面（背對鏡頭）':'正面',12,Math.round(W/20))}   // V0.4.10 看得出現在是正面還是背面
+  if(PS.sel>=0)psGuide(g,W,H,k);psGizmo(g,W,H)}
+// V0.4.30 3D 畫面（照 PlateCut 3D 預覽的做法）：地板格線、影子、軸向小圖示、拖關節時的方向線
+const PS_AX={x:[[1,0,0],'#ff5a5a','↔ 左右'],y:[[0,-1,0],'#45d483','↕ 上下'],z:[[0,0,1],'#43a8ff','⤢ 前後']};
+function psFloor(g,W,H,k){const G=66,st=22,pr=p=>psProj(p,W,H,PS),ln=(a,b)=>{const A=pr(a),B=pr(b);g.beginPath();g.moveTo(A[0],A[1]);g.lineTo(B[0],B[1]);g.stroke()};
+  const C=[[-G,0,-G],[G,0,-G],[G,0,G],[-G,0,G]].map(pr);g.fillStyle=Math.sin(PS.pitch)<0?'rgba(120,135,160,.16)':'rgba(120,135,160,.07)';g.beginPath();C.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.closePath();g.fill();
+  g.lineWidth=1;g.strokeStyle='rgba(255,255,255,.09)';for(let a=-G;a<=G+.1;a+=st){ln([a,0,-G],[a,0,G]);ln([-G,0,a],[G,0,a])}
+  g.lineWidth=2;g.strokeStyle='rgba(255,90,90,.55)';ln([-G,0,0],[G,0,0]);g.strokeStyle='rgba(67,168,255,.55)';ln([0,0,-G],[0,0,G]);
+  const f=pr([0,0,G+9]);g.font=`bold ${Math.round(W/34)}px sans-serif`;g.fillStyle='rgba(67,168,255,.9)';g.textAlign='center';g.fillText('前',f[0],f[1]+5);g.textAlign='start';
+  if(!PS.P)return;g.fillStyle='rgba(0,0,0,.45)';PS.P.forEach((p,i)=>{if(i>13)return;const q=pr([p[0],0,p[2]]);g.beginPath();g.ellipse(q[0],q[1],3.2*k/1.6,1.6*k/1.6,0,0,7);g.fill()})}
+function psGuide(g,W,H,k){const p=PS.P[PS.sel],pr=q=>psProj(q,W,H,PS),A=pr(p);   // 拖的關節：三個方向線＋鎖住的那條加粗
+  const sh=pr([p[0],0,p[2]]);g.setLineDash([4,4]);g.lineWidth=1;g.strokeStyle='rgba(255,255,255,.35)';g.beginPath();g.moveTo(A[0],A[1]);g.lineTo(sh[0],sh[1]);g.stroke();g.setLineDash([]);
+  for(const [key,[d,col]] of Object.entries(PS_AX)){const on=PS.lock===key;if(PS.lock&&!on)continue;const L=on?60:22,B=pr([p[0]+d[0]*L,p[1]+d[1]*L,p[2]+d[2]*L]),B2=pr([p[0]-d[0]*L,p[1]-d[1]*L,p[2]-d[2]*L]);g.strokeStyle=col;g.lineWidth=on?3:2;g.globalAlpha=on?.95:.7;g.beginPath();g.moveTo(B2[0],B2[1]);g.lineTo(B[0],B[1]);g.stroke()}
+  g.globalAlpha=1;const t=PS.lock?('只往 '+PS_AX[PS.lock][2]):'自由：沿著畫面拖';g.font=`bold ${Math.round(W/28)}px sans-serif`;g.fillStyle=PS.lock?PS_AX[PS.lock][1]:'rgba(255,255,255,.85)';g.fillText(t+(PS.axWarn?'（這個方向正對著你，轉一下視角才拉得動）':''),12,H-14)}
+function psGizmo(g,W,H){const o=[W-70,H-70],R=44,cy=Math.cos(PS.yaw),sy=Math.sin(PS.yaw),cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);   // 右下角：現在的 X（左右）、Y（上下）、Z（前後）朝哪
+  g.fillStyle='rgba(0,0,0,.35)';g.beginPath();g.arc(o[0],o[1],R+14,0,7);g.fill();
+  const L=Object.entries(PS_AX).map(([key,[d,col,nm]])=>{const x=d[0]*cy+d[2]*sy,z=-d[0]*sy+d[2]*cy,y=d[1];const y2=y*cp-z*sp,z2=y*sp+z*cp;return {key,col,nm,x,y:y2,z:z2}}).sort((a,b)=>a.z-b.z);
+  g.lineWidth=3;g.font=`bold ${Math.round(W/40)}px sans-serif`;for(const a of L){g.strokeStyle=a.col;g.globalAlpha=a.z<0?.45:1;g.beginPath();g.moveTo(o[0],o[1]);g.lineTo(o[0]+a.x*R,o[1]+a.y*R);g.stroke();g.fillStyle=a.col;g.fillText(a.nm.slice(2),o[0]+a.x*R*1.15-10,o[1]+a.y*R*1.15+5)}g.globalAlpha=1}
 function psOpenPose(W,H){const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,W,H);
   const Q=PS.P.map(p=>psProj(p,W,H)),sw=Math.max(3,W/180),bk=psBack(),HID=bk?new Set([0,14,15]):new Set();   // V0.4.10 背對鏡頭：不畫鼻子、眼睛（OpenPose 的慣例，模型才分得出正反面）
   PS_LIMB.forEach(([a,b],i)=>{if(HID.has(a)||HID.has(b))return;const A=Q[a],B=Q[b],mx=(A[0]+B[0])/2,my=(A[1]+B[1])/2,L=Math.hypot(A[0]-B[0],A[1]-B[1])/2,an=Math.atan2(A[1]-B[1],A[0]-B[0]);g.globalAlpha=.6;g.fillStyle=`rgb(${PS_COL[i].join()})`;g.beginPath();g.ellipse(mx,my,L,sw,an,0,7);g.fill()});
@@ -722,41 +740,49 @@ function psPaint(){const o=$('#psOv');if(!o)return;const s=PS.src;
   $('#psX').onclick=psClose;$('#psS').onchange=e=>{PS.src=e.target.value;LS.set('psrc',PS.src);psPaint()};const B=$('#psB');
   if(s==='lib'){psLib();return}
   const up=`<button class="btn" id="psUp" style="margin-top:10px">📎 選剛存的姿勢圖</button><input type="file" id="psF" accept="image/*" style="display:none">`;
-  if(s==='m'){B.innerHTML=`<div class="mu" style="margin:4px 0 6px">拖紫色關節擺動作。<b>手機</b>：單指拖空白＝移動畫面、雙指捏＝放大縮小、雙指扭轉＝轉身（雙指上下＝俯視）。<b>電腦</b>：左鍵拖空白＝轉、右鍵拖＝移動、滾輪＝縮放。轉到側面再拖關節就是前後方向。（放大移動只是方便看，輸出的骨架圖不受影響）</div><canvas id="psC" width="${PS.bg?PS.bg.cw:720}" height="${PS.bg?PS.bg.ch:900}" style="width:100%;max-height:58vh;object-fit:contain;background:radial-gradient(#1b2230,#0b0f14);border-radius:14px;touch-action:none"></canvas>
-    <div class="row" style="gap:8px;align-items:center;margin:8px 0"><span class="mu">轉身</span><input type="range" id="psYaw" min="-180" max="180" value="${Math.round(PS.yaw*57.3)}" style="flex:1"><span class="mu">俯視</span><input type="range" id="psPit" min="-40" max="40" value="${Math.round(PS.pitch*57.3)}" style="width:28%"></div>
-    <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px"><select id="psPrm" class="gsel" style="width:100%" title="提示詞空的時候自動填哪一種寫法">${[['short','提示詞：讓人物擺出參考圖姿勢'],['wf','提示詞：圖一照圖二姿態（你的工作流寫法）']].map(([k,t])=>`<option value="${k}" ${LS.get('psprm','short')===k?'selected':''}>${t}</option>`).join('')}</select><button class="pill" id="psUn" title="復原">↶ 復原</button><button class="pill" id="psRe" title="重做">↷ 重做</button><button class="pill" id="psMir" title="左右翻轉">⇋ 鏡像</button>
+  if(s==='m'){B.innerHTML=`<div class="mu" style="margin:4px 0 6px;font-size:12.5px">拖<b style="color:#a78bfa">紫色關節</b>擺動作；下面先選「拖關節往哪」就只會往那個方向動（右下角小圖示＝現在的左右／上下／前後）。<b>單指拖空白</b>＝轉視角、<b>雙指</b>＝捏合縮放＋一起移動；電腦：左鍵轉、右鍵移、滾輪縮放。</div>
+    <canvas id="psC" width="${PS.bg?PS.bg.cw:720}" height="${PS.bg?PS.bg.ch:900}" style="width:100%;max-height:58vh;object-fit:contain;background:radial-gradient(#1b2230,#0b0f14);border-radius:14px;touch-action:none"></canvas>
+    <div class="psbar"><span class="mu">視角</span>${[['f','正面'],['s','側面'],['b','背面'],['t','俯視'],['o','斜看']].map(([k,t])=>`<button class="pill" data-vw="${k}">${t}</button>`).join('')}<button class="pill" id="psZ0" title="放大、移動回原位">⟲ 歸位</button></div>
+    <div class="psbar"><span class="mu">拖關節往</span>${[['','✋ 自由'],['x','↔ 左右'],['y','↕ 上下'],['z','⤢ 前後']].map(([k,t])=>`<button class="pill ${(PS.lock||'')===k?'acc':''}" data-lk="${k}" ${k?`style="border-color:${PS_AX[k][1]}"`:''}>${t}</button>`).join('')}</div>
+    <div class="row" style="gap:8px;align-items:center;margin:6px 0"><span class="mu">轉身</span><input type="range" id="psYaw" min="-180" max="180" value="${Math.round(PS.yaw*57.3)}" style="flex:1"><span class="mu">俯視</span><input type="range" id="psPit" min="-85" max="85" value="${Math.round(-PS.pitch*57.3)}" style="width:28%"></div>
+    <details class="psgrp" open><summary>🧍 動作範本</summary><div class="row" style="gap:6px;flex-wrap:wrap">${Object.keys(PS_PRE).map(k=>`<button class="pill" data-pp="${k}">${k}</button>`).join('')}<label class="pill" style="white-space:nowrap"><input type="checkbox" id="psGd" ${PS.gnd?'checked':''}> 🦶 腳貼地</label><button class="pill" id="psVf" title="生圖照片裡的影片，抽某一秒的畫面來偵測姿勢">🎞 從影片抽一格</button><button class="pill acc" id="psLib">📚 骨架庫</button><button class="pill" id="psSv">💾 存進骨架庫</button><button class="pill acc" id="psDet" title="用 ComfyUI 的 DWPose 從生圖的第一張照片抓動作">🔍 偵測原圖姿勢</button>${PS.bg&&PS.bg.im?`<label class="pill" style="white-space:nowrap"><input type="checkbox" id="psBgOn" ${PS.bgOn?'checked':''}> 🖼 疊原圖</label><button class="pill" id="psBgX">✕ 不用原圖</button>`:''}</div>
+</details>
+    <details class="psgrp"><summary>✋ 手、頭、體型、復原</summary><div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px"><select id="psPrm" class="gsel" style="width:100%" title="提示詞空的時候自動填哪一種寫法">${[['short','提示詞：讓人物擺出參考圖姿勢'],['wf','提示詞：圖一照圖二姿態（你的工作流寫法）']].map(([k,t])=>`<option value="${k}" ${LS.get('psprm','short')===k?'selected':''}>${t}</option>`).join('')}</select><button class="pill" id="psUn" title="復原">↶ 復原</button><button class="pill" id="psRe" title="重做">↷ 重做</button><button class="pill" id="psMir" title="左右翻轉">⇋ 鏡像</button>
       <span class="mu" style="align-self:center">手：</span>${PS_HANDS.map(([k,t])=>`<button class="pill" data-hd="${k}">${t}</button>`).join('')}
       <span class="mu" style="align-self:center">體型：</span>${[['m','男'],['f','女'],['k','小孩']].map(([k,t])=>`<button class="pill" data-bd="${k}">${t}</button>`).join('')}
-      <span class="mu" style="align-self:center">頭：</span>${[['l','👈 看左'],['r','👉 看右'],['u','⬆ 抬頭'],['d','⬇ 低頭'],['0','正前方']].map(([k,t])=>`<button class="pill" data-hh="${k}">${t}</button>`).join('')}</div>
-    <div class="row" style="gap:6px;flex-wrap:wrap">${Object.keys(PS_PRE).map(k=>`<button class="pill" data-pp="${k}">${k}</button>`).join('')}<button class="pill" id="psZ0" title="放大、移動回原位">⟲ 畫面歸位</button><label class="pill" style="white-space:nowrap"><input type="checkbox" id="psGd" ${PS.gnd?'checked':''}> 🦶 腳貼地</label><button class="pill" id="psVf" title="生圖照片裡的影片，抽某一秒的畫面來偵測姿勢">🎞 從影片抽一格</button><button class="pill acc" id="psLib">📚 骨架庫</button><button class="pill" id="psSv">💾 存進骨架庫</button><button class="pill acc" id="psDet" title="用 ComfyUI 的 DWPose 從生圖的第一張照片抓動作">🔍 偵測原圖姿勢</button>${PS.bg&&PS.bg.im?`<label class="pill" style="white-space:nowrap"><input type="checkbox" id="psBgOn" ${PS.bgOn?'checked':''}> 🖼 疊原圖</label><button class="pill" id="psBgX">✕ 不用原圖</button>`:''}</div>
+      <span class="mu" style="align-self:center">頭：</span>${[['l','👈 看左'],['r','👉 看右'],['u','⬆ 抬頭'],['d','⬇ 低頭'],['0','正前方']].map(([k,t])=>`<button class="pill" data-hh="${k}">${t}</button>`).join('')}</div></details>
     <button class="btn" id="psGo" style="margin-top:10px;width:100%">✔ 用這個姿勢</button>`;
     const c=$('#psC');psDraw();
-    $('#psYaw').oninput=e=>{PS.yaw=e.target.value/57.3;psDraw()};$('#psPit').oninput=e=>{PS.pitch=e.target.value/57.3;psDraw()};
+    $('#psYaw').oninput=e=>{PS.yaw=e.target.value/57.3;psDraw()};$('#psPit').oninput=e=>{PS.pitch=-e.target.value/57.3;psDraw()};
+    B.querySelectorAll('[data-vw]').forEach(b=>b.onclick=()=>{const V={f:[0,0],s:[-1.5708,0],b:[3.1416,0],t:[0,-1.3],o:[-.6,-.5]}[b.dataset.vw];PS.yaw=V[0];PS.pitch=V[1];syncS();psDraw()});   // V0.4.30 一鍵視角
+    B.querySelectorAll('[data-lk]').forEach(b=>b.onclick=()=>{PS.lock=b.dataset.lk;LS.set('pslock',PS.lock);B.querySelectorAll('[data-lk]').forEach(x=>x.classList.toggle('acc',x===b));psDraw()});
     B.querySelectorAll('[data-pp]').forEach(b=>b.onclick=()=>{psSnap();psReset(b.dataset.pp);psDraw()});
     B.querySelectorAll('[data-hd]').forEach(b=>b.onclick=()=>{psSnap();psHands(b.dataset.hd);psDraw()});B.querySelectorAll('[data-hh]').forEach(b=>b.onclick=()=>{psSnap();psHead(b.dataset.hh);psDraw()});B.querySelectorAll('[data-bd]').forEach(b=>b.onclick=()=>{psSnap();psBody(b.dataset.bd);psDraw()});
     $('#psPrm').onchange=e=>LS.set('psprm',e.target.value);$('#psUn').onclick=()=>psUndo(1);$('#psRe').onclick=()=>psUndo(-1);$('#psMir').onclick=()=>{psSnap();psMirror();psDraw()};
     $('#psDet').onclick=()=>psDetect();$('#psVf').onclick=async()=>{const v=(GIMGS||[]).find(x=>typeof x==='string'&&ISV(x));if(!v)return toast('先在「🎨 生圖」放一支影片（⬇ 下載的影片可以按「🕺 當跳舞影片」），再按這顆',5000);   // V0.4.21
       const t=prompt('要影片第幾秒的動作？（例如 2.5）',LS.get('psvt','1'));if(t===null)return;LS.set('psvt',t);toast('🎞 抽畫面中…',2000);const r=await api(U('/api/vframe',{img:v,t:parseFloat(t)||0}));if(!r||!r.ok)return toast('✖ '+((r&&r.message)||'抽不到'),4000);psDetect(r.img)};$('#psLib').onclick=()=>{PS.src='lib';LS.set('psrc','lib');psPaint()};$('#psSv').onclick=async()=>{const n=prompt('這個姿勢叫什麼？','我的姿勢');if(n===null)return;const c=psCatPick();if(c===null)return;const cw=PS.bg?PS.bg.cw:720,ch=PS.bg?PS.bg.ch:900;const j=await psSave(PS.P,cw,ch,n.trim()||'姿勢',c,PS.bg&&PS.bg.nm||'',PS.X);toast(j.ok?j.message:'✖ '+(j.message||'沒存到'),3500)};if($('#psBgOn')){$('#psBgOn').onchange=e=>{PS.bgOn=e.target.checked;psDraw()};$('#psBgX').onclick=()=>{PS.bg=null;psPaint()}}
     const pt=e=>{const r=c.getBoundingClientRect(),sc=Math.min(r.width/c.width,r.height/c.height),ox=(r.width-c.width*sc)/2,oy=(r.height-c.height*sc)/2;return [(e.clientX-r.left-ox)/sc,(e.clientY-r.top-oy)/sc]};
-    const syncS=()=>{$('#psYaw').value=Math.round(PS.yaw*57.3);$('#psPit').value=Math.max(-40,Math.min(40,Math.round(PS.pitch*57.3)))},wrap=y=>y>Math.PI?y-2*Math.PI:y<-Math.PI?y+2*Math.PI:y;
+    const syncS=()=>{$('#psYaw').value=Math.round(PS.yaw*57.3);$('#psPit').value=Math.round(-PS.pitch*57.3)},wrap=y=>y>Math.PI?y-2*Math.PI:y<-Math.PI?y+2*Math.PI:y;
     const two=()=>{const [A,B]=[...PS.ptr.values()];return {d:Math.hypot(A.x-B.x,A.y-B.y)||1,a:Math.atan2(B.y-A.y,B.x-A.x),mx:(A.x+B.x)/2,my:(A.y+B.y)/2}};
     const sc=()=>{const r=c.getBoundingClientRect();return Math.max(c.width/r.width,c.height/r.height)};
     // V0.4.02 手勢：手機＝單指拖空白平移、雙指捏合縮放＋扭轉轉身（雙指上下＝俯視）；電腦＝左鍵拖空白轉、右鍵/中鍵拖平移、滾輪縮放
     c.oncontextmenu=e=>e.preventDefault();
-    c.onwheel=e=>{e.preventDefault();PS.vz=Math.max(.4,Math.min(4,PS.vz*Math.exp(-e.deltaY/400)));psDraw()};
+    c.onwheel=e=>{e.preventDefault();PS.vz=Math.max(.3,Math.min(6,PS.vz*(e.deltaY>0?.89:1.12)));psDraw()};
     c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);PS.ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});
-      if(PS.ptr.size===2){if(PS.sel>=0)psGround();PS.sel=-1;PS.orb=null;PS.pan=null;PS.g2={...two(),vz:PS.vz,yaw:PS.yaw,pit:PS.pitch,vx:PS.vx,vy:PS.vy};return}
+      if(PS.ptr.size===2){if(PS.sel>=0)psGround();PS.sel=-1;PS.orb=null;PS.pan=null;PS.g2={...two(),vz:PS.vz,vx:PS.vx,vy:PS.vy};return}
       if(PS.ptr.size>2)return;
       const [x,y]=pt(e),Q=PS.P.map(p=>psProj(p,c.width,c.height,PS));let bi=-1,bd=1e9;Q.forEach((q,i)=>{if(i>13)return;const d=Math.hypot(q[0]-x,q[1]-y);if(d<bd){bd=d;bi=i}});
       const mouse=e.pointerType==='mouse';
-      if(mouse&&e.button!==0||(bd>60&&!mouse)){PS.pan={x:e.clientX,y:e.clientY,vx:PS.vx,vy:PS.vy};return}
-      if(bd>60){PS.orb={x:e.clientX,y:e.clientY,yaw:PS.yaw,pit:PS.pitch};return}
-      psSnap();PS.sel=bi;psDraw()};
+      if(mouse&&e.button!==0){PS.pan={x:e.clientX,y:e.clientY,vx:PS.vx,vy:PS.vy};return}   // V0.4.30 右鍵／中鍵拖＝移動畫面
+      if(bd>60){PS.orb={x:e.clientX,y:e.clientY,yaw:PS.yaw,pit:PS.pitch};return}             // 單指／左鍵拖空白＝轉視角（手機、電腦一樣）
+      psSnap();PS.sel=bi;PS.d0=[x,y];PS.p0=PS.P[bi].slice();PS.axWarn=false;psDraw()};
     c.onpointermove=e=>{if(!PS.ptr.has(e.pointerId))return;PS.ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});
-      if(PS.g2&&PS.ptr.size===2){const g=PS.g2,t=two(),k=sc();PS.vz=Math.max(.4,Math.min(4,g.vz*t.d/g.d));PS.yaw=wrap(g.yaw+(t.a-g.a));PS.pitch=Math.max(-.7,Math.min(.7,g.pit+(t.my-g.my)/250));syncS();psDraw();return}
+      if(PS.g2&&PS.ptr.size===2){const g=PS.g2,t=two(),k=sc();PS.vz=Math.max(.3,Math.min(6,g.vz*t.d/g.d));PS.vx=g.vx+(t.mx-g.mx)*k;PS.vy=g.vy+(t.my-g.my)*k;psDraw();return}   // V0.4.30 雙指＝捏合縮放＋一起移動畫面（不再扭轉轉身，免得亂轉）
       if(PS.pan){const k=sc();PS.vx=PS.pan.vx+(e.clientX-PS.pan.x)*k;PS.vy=PS.pan.vy+(e.clientY-PS.pan.y)*k;psDraw();return}
-      if(PS.orb){const o=PS.orb;PS.yaw=wrap(o.yaw+(e.clientX-o.x)/150);PS.pitch=Math.max(-.7,Math.min(.7,o.pit+(e.clientY-o.y)/200));syncS();psDraw();return}
-      if(PS.sel<0)return;const [x,y]=pt(e),i=PS.sel,q=psProj(PS.P[i],c.width,c.height,PS);const t=psUnproj(x,y,q[2],c.width,c.height),pa=PS_PAR[i];
+      if(PS.orb){const o=PS.orb;PS.yaw=wrap(o.yaw+(e.clientX-o.x)*.01);PS.pitch=Math.max(-1.5,Math.min(1.5,o.pit-(e.clientY-o.y)*.01));syncS();psDraw();return}   // 手指往右＝人跟著往右轉；往下拖＝從上面看
+      if(PS.sel<0)return;const [x,y]=pt(e),i=PS.sel,q=psProj(PS.P[i],c.width,c.height,PS);let t=psUnproj(x,y,q[2],c.width,c.height);const pa=PS_PAR[i];
+      if(PS.lock&&PS.p0){const d=PS_AX[PS.lock][0],a0=psProj(PS.p0,c.width,c.height,PS),a1=psProj(PS.p0.map((v,k)=>v+d[k]*10),c.width,c.height,PS),ux=a1[0]-a0[0],uy=a1[1]-a0[1],L2=ux*ux+uy*uy;   // V0.4.30 鎖方向：滑動量投影到那個軸在畫面上的方向
+        PS.axWarn=L2<9;if(PS.axWarn){psDraw();return}const m=((x-PS.d0[0])*ux+(y-PS.d0[1])*uy)/L2*10;t=PS.p0.map((v,k)=>v+d[k]*m)}
       let np=t;if(pa>=0&&i!==8&&i!==11){const P0=PS.P[pa],L=Math.hypot(...PS.P[i].map((v,k)=>v-P0[k])),d=t.map((v,k)=>v-P0[k]),n=Math.hypot(...d)||1;np=P0.map((v,k)=>v+d[k]/n*L)}
       const dl=np.map((v,k)=>v-PS.P[i][k]);const mv=i===1?[...Array(18).keys()]:[i,...psKids(i)];for(const j of mv)PS.P[j]=PS.P[j].map((v,k)=>v+dl[k]);psDraw()};
     c.onpointerup=c.onpointercancel=e=>{PS.ptr.delete(e.pointerId);if(PS.sel>=0)psGround();PS.sel=-1;PS.orb=null;PS.pan=null;if(PS.ptr.size<2)PS.g2=null;psDraw()};
@@ -2091,7 +2117,7 @@ async function igckPaint(n){const e=$("#igckS");if(!e)return;let j=null;try{j=aw
     const r=$("#igckR");if(r)r.onclick=async()=>{r.disabled=true;r.textContent="排隊問 IG…";await api("/api/igck",{recheck:1}).catch(()=>{});setTimeout(igckPaint,25000)}}
   if(j&&j.set&&j.full&&!j.user&&!j.who_err&&(n||0)<12)setTimeout(()=>igckPaint((n||0)+1),5000)}   // V0.4.24 問完一定顯示帳號或原因
 // ---- V0.4.29 ⚡ Stable 分頁：stable-diffusion.cpp（C++／CUDA 引擎，跟 ComfyUI 分開；模型跟 ComfyUI 共用）
-let SDI=null,SDK=LS.get('sdk','fastwan'),SDR='';
+let SDI=null,SDK=LS.get('sdk','fastwan'),SDR='',SDLOG=false;
 const sdP=()=>(SDI&&SDI.presets||[]).find(p=>p.key===SDK)||(SDI&&SDI.presets||[])[0];
 async function rSd(again){let r;try{r=await api('/api/sd')}catch(e){if(!again)$('#v').innerHTML='<div class="gcard">連不到電腦</div>';return}
   if(CUR!=='sd')return;SDI=r;if(!again||!$('#sdRoot')){sdBuild();return}sdSt();sdMod();sdRes()}
@@ -2140,8 +2166,9 @@ function sdSt(){const I=SDI.install||{};let h='';
   else h=`<div>✔ 已安裝 <b>${esc(SDI.tag||'')}</b>${SDI.when?' · '+new Date(SDI.when*1000).toLocaleDateString():''}</div><div class="row" style="gap:6px;margin-top:6px"><button class="pill" data-sa="install">⟳ 更新到最新版</button><button class="pill" data-sa="uninstall">🗑 移除</button></div>${I.state==='done'?`<div class="mu" style="font-size:12px;margin-top:4px">${esc(I.msg)}</div>`:''}`;
   $('#sdSt').innerHTML=h;
   const J=SDI.job;let j='';
-  if(J){const p=J.pct||0;j=`<div class="bgsC"><b>${J.state==='run'?'⏳':J.state==='done'?'✔':J.state==='fail'?'✖':'·'} ${esc(J.name)}</b> <span class="mu">${J.t0?Math.round(Date.now()/1000-J.t0)+' 秒':''}</span><div>${esc(J.msg||'')}</div>${J.state==='run'?`<div style="height:6px;background:var(--line);border-radius:3px;margin:6px 0"><div style="height:6px;width:${p}%;background:var(--accent);border-radius:3px"></div></div>`:''}${SDI.q?`<div class="mu">後面還排了 ${SDI.q} 個</div>`:''}<details style="margin-top:4px"><summary class="mu">看 sd.cpp 的訊息</summary><pre style="white-space:pre-wrap;font-size:11px;max-height:30vh;overflow:auto">${esc((SDI.log||[]).join('\n'))}</pre></details></div>`}
-  $('#sdJob').innerHTML=j}
+  if(J){const p=J.pct||0;j=`<div class="bgsC"><b>${J.state==='run'?'⏳':J.state==='done'?'✔':J.state==='fail'?'✖':'·'} ${esc(J.name)}</b> <span class="mu">${J.t0?Math.round(Date.now()/1000-J.t0)+' 秒':''}</span><div>${esc(J.msg||'')}</div>${J.state==='run'?`<div style="height:6px;background:var(--line);border-radius:3px;margin:6px 0"><div style="height:6px;width:${p}%;background:var(--accent);border-radius:3px"></div></div>`:''}${SDI.q?`<div class="mu">後面還排了 ${SDI.q} 個</div>`:''}<details id="sdLogD" style="margin-top:4px" ${SDLOG?'open':''}><summary class="mu">看 sd.cpp 的訊息</summary><pre id="sdLogP" style="white-space:pre-wrap;font-size:11px;max-height:30vh;overflow:auto">${esc((SDI.log||[]).join('\n'))}</pre></details></div>`}
+  const lp=$('#sdLogP'),keep=lp&&SDLOG?lp.scrollTop:null,atEnd=lp&&lp.scrollTop+lp.clientHeight>=lp.scrollHeight-4;   // V0.4.30 每 2 秒更新時不要把打開的訊息收起來
+  $('#sdJob').innerHTML=j;const d=$('#sdLogD');if(d){d.ontoggle=()=>{SDLOG=d.open};const p=$('#sdLogP');if(p&&keep!==null)p.scrollTop=atEnd?p.scrollHeight:keep}}
 function sdMod(){const P=sdP();if(!P)return;const M=P.models,miss=M.filter(m=>!m.ok),dling=miss.some(m=>m.dl&&(m.dl.state==='run'||m.dl.state==='wait'));
   $('#sdMod').innerHTML=M.map(m=>{const d=m.dl||{},pc=d.size?Math.min(100,(d.got||0)/d.size*100):0;return `<div style="font-size:12.5px">${m.ok?'✔':d.state==='run'?'⬇':'⚠'} ${esc(m.file)} <span class="mu">${esc(m.folder)}${!m.ok&&m.size?' · '+fmtB(m.size):''}${!m.ok&&d.msg?' · '+esc(d.msg):''}</span>${d.state==='run'?`<div style="height:4px;background:var(--line);border-radius:2px"><div style="height:4px;width:${pc}%;background:var(--accent)"></div></div>`:''}</div>`}).join('')
     +(miss.length&&!dling?`<button class="pill acc" id="sdDl" style="margin-top:6px">⬇ 下載缺的模型（約 ${fmtB(miss.reduce((a,m)=>a+(m.size||0),0))}，放進 ComfyUI 的模型資料夾）</button>`:'')

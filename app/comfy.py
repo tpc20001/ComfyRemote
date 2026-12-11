@@ -860,6 +860,32 @@ def output_files(hist):
     return R
 
 
+LOADER_DEDUP = {'UNETLoader', 'CLIPLoader', 'DualCLIPLoader', 'VAELoader', 'CLIPVisionLoader', 'CheckpointLoaderSimple', 'LoraLoaderModelOnly', 'LoraLoader',
+                'UnetLoaderGGUF', 'CLIPLoaderGGUF', 'ModelSamplingSD3', 'CLIPVisionEncode', 'CLIPTextEncode'}
+
+
+def dedupe_loaders(api):
+    """V0.4.30 同樣的讀模型節點（同一個檔、同樣設定）只留一個：
+    範本裡每段各有一組 UNETLoader／CLIPLoader…，ComfyUI 會把同一個 16GB 模型讀兩份進記憶體 → 32GB 記憶體不夠、一直搬硬碟、看起來卡住。
+    只合併「沒有副作用、輸入完全一樣」的節點；一直合到沒得合（LoRA 接在合併後的模型上，下一輪也會一樣）。回傳合掉幾個."""
+    total = 0
+    while True:
+        seen = {}; rep = {}
+        for k in sorted(api, key=lambda x: (len(str(x)), str(x))):
+            v = api[k]
+            if v.get('class_type') not in LOADER_DEDUP: continue
+            sig = json.dumps([v.get('class_type'), v.get('inputs')], sort_keys=True, ensure_ascii=False)
+            if sig in seen: rep[k] = seen[sig]
+            else: seen[sig] = k
+        if not rep: return total
+        for k in rep: api.pop(k, None)
+        for v in api.values():
+            ins = v.get('inputs') or {}
+            for name, x in list(ins.items()):
+                if is_link(x) and str(x[0]) in rep: ins[name] = [rep[str(x[0])], x[1]]
+        total += len(rep)
+
+
 def scail_unroll(api, n_seg):
     """V0.4.26 SCAIL-2 長影片：範本只有 2 段（第 2 段接第 1 段的畫面）；照影片長度把「第 2 段」複製成第 3、4…段，
     每段：段數＋1、previous_frames 接上一段解碼的畫面、參考照片／衣服照樣接「圖一」（不會越跑越不像）、最後全部接在一起。回傳實際段數."""
