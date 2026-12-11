@@ -554,7 +554,13 @@ function psDraw(){const c=$('#psC');if(!c)return;const W=c.width,H=c.height,g=c.
   {const bk=psBack();if(!bk){g.fillStyle='#333';[14,15].forEach(i=>{const e=Q[i];g.beginPath();g.arc(h[0]*.7+n[0]*.3+(e[0]-h[0])*.9,h[1]-8*k,1.8*k,0,7);g.fill()})}
    psExtra(g,W,H,PS,Math.max(2,k*1.2),bk);
    g.font=`bold ${Math.round(W/26)}px sans-serif`;g.fillStyle=bk?'#ffb020':'rgba(255,255,255,.7)';g.fillText(bk?'背面（背對鏡頭）':'正面',12,Math.round(W/20))}   // V0.4.10 看得出現在是正面還是背面
-  if(PS.sel>=0)psGuide(g,W,H,k);psGizmo(g,W,H)}
+  if(PS.sel>=0)psGuide(g,W,H,k);psGizmo(g,W,H);
+  {const bad=psCheck();const el=$('#psWarn');if(el)el.innerHTML=bad.length?`⚠ ${bad.map(b=>b.t).join('、')}（模型容易畫壞）<button class="pill" id="psFix" style="margin-left:6px">🩺 自動修正</button>`:'';const fx=$('#psFix');if(fx)fx.onclick=()=>{psSnap();psFixKnees();psDraw();toast('🩺 膝蓋改成往前彎',1500)}}}
+// V0.4.36 自動檢查姿勢：膝蓋往後折（反關節）會被標出來，可以一鍵修正（把膝蓋翻到大腿～小腿連線的前面）
+function psFront(){const P=PS.P,r=[P[2][0]-P[5][0],P[2][1]-P[5][1],P[2][2]-P[5][2]],u=[0,-1,0];const f=[r[1]*u[2]-r[2]*u[1],r[2]*u[0]-r[0]*u[2],r[0]*u[1]-r[1]*u[0]],l=Math.hypot(...f)||1;return f.map(v=>v/l)}
+function psKnee(h,k,a){const P=PS.P,H=P[h],K=P[k],A=P[a],d=[A[0]-H[0],A[1]-H[1],A[2]-H[2]],L2=d[0]*d[0]+d[1]*d[1]+d[2]*d[2]||1,t=((K[0]-H[0])*d[0]+(K[1]-H[1])*d[1]+(K[2]-H[2])*d[2])/L2,C=[H[0]+d[0]*t,H[1]+d[1]*t,H[2]+d[2]*t];return {C,off:[K[0]-C[0],K[1]-C[1],K[2]-C[2]]}}
+function psCheck(){if(!PS.P||PS.P.length<14)return[];const f=psFront(),out=[];for(const [h,k,a,nm] of [[8,9,10,'右膝反折'],[11,12,13,'左膝反折']]){const {off}=psKnee(h,k,a),fw=off[0]*f[0]+off[1]*f[1]+off[2]*f[2];if(fw<-6)out.push({t:nm,h,k,a})}return out}
+function psFixKnees(){const f=psFront();for(const b of psCheck()){const {C,off}=psKnee(b.h,b.k,b.a),fw=off[0]*f[0]+off[1]*f[1]+off[2]*f[2];PS.P[b.k]=PS.P[b.k].map((v,i)=>v-2*fw*f[i])}}
 // V0.4.30 3D 畫面（照 PlateCut 3D 預覽的做法）：地板格線、影子、軸向小圖示、拖關節時的方向線
 const PS_AX={x:[[1,0,0],'#ff5a5a','↔ 左右'],y:[[0,-1,0],'#45d483','↕ 上下'],z:[[0,0,1],'#43a8ff','⤢ 前後']};
 function psFloor(g,W,H,k){const G=66,st=22,pr=p=>psProj(p,W,H,PS),ln=(a,b)=>{const A=pr(a),B=pr(b);g.beginPath();g.moveTo(A[0],A[1]);g.lineTo(B[0],B[1]);g.stroke()};
@@ -747,6 +753,7 @@ function psPaint(){const o=$('#psOv');if(!o)return;const s=PS.src;
     <canvas id="psC" width="${PS.bg?PS.bg.cw:720}" height="${PS.bg?PS.bg.ch:900}" style="width:100%;max-height:58vh;object-fit:contain;background:radial-gradient(#1b2230,#0b0f14);border-radius:14px;touch-action:none"></canvas>
     <div class="psbar"><span class="mu">視角</span>${[['f','正面'],['s','側面'],['b','背面'],['t','俯視'],['o','斜看']].map(([k,t])=>`<button class="pill" data-vw="${k}">${t}</button>`).join('')}<button class="pill" id="psZ0" title="放大、移動回原位">⟲ 歸位</button></div>
     <div class="psbar"><span class="mu">拖關節往</span>${[['','✋ 自由'],['x','↔ 左右'],['y','↕ 上下'],['z','⤢ 前後']].map(([k,t])=>`<button class="pill ${(PS.lock||'')===k?'acc':''}" data-lk="${k}" ${k?`style="border-color:${PS_AX[k][1]}"`:''}>${t}</button>`).join('')}</div>
+    <div id="psWarn" style="color:#f0ad4e;font-size:13px;margin-top:6px"></div>
     <div class="row" style="gap:8px;align-items:center;margin:6px 0"><span class="mu">轉身</span><input type="range" id="psYaw" min="-180" max="180" value="${Math.round(PS.yaw*57.3)}" style="flex:1"><span class="mu">俯視</span><input type="range" id="psPit" min="-85" max="85" value="${Math.round(-PS.pitch*57.3)}" style="width:28%"></div>
     <details class="psgrp" open><summary>🧍 動作範本</summary><div class="row" style="gap:6px;flex-wrap:wrap">${Object.keys(PS_PRE).map(k=>`<button class="pill" data-pp="${k}">${k}</button>`).join('')}<label class="pill" style="white-space:nowrap"><input type="checkbox" id="psGd" ${PS.gnd?'checked':''}> 🦶 腳貼地</label><button class="pill" id="psVf" title="生圖照片裡的影片，抽某一秒的畫面來偵測姿勢">🎞 從影片抽一格</button><button class="pill acc" id="psLib">📚 骨架庫</button><button class="pill" id="psSv">💾 存進骨架庫</button><button class="pill acc" id="psDet" title="用 ComfyUI 的 DWPose 從生圖的第一張照片抓動作">🔍 偵測原圖姿勢</button>${PS.bg&&PS.bg.im?`<label class="pill" style="white-space:nowrap"><input type="checkbox" id="psBgOn" ${PS.bgOn?'checked':''}> 🖼 疊原圖</label><button class="pill" id="psBgX">✕ 不用原圖</button>`:''}</div>
 </details>
@@ -1045,6 +1052,7 @@ async function gModels(){const box=$('#gmod');if(!box)return;const wf=$('#gw').v
   const can=miss.filter(m=>m.known&&!(m.dl&&(m.dl.state==='run'||m.dl.state==='wait'||m.dl.state==='retry'))),gb=can.reduce((a,m)=>a+(m.size||0),0);
   box.innerHTML=`<div class="bgsC"><div class="bgsCH"><b>⚠ 這個流程還缺 ${miss.length} 個模型</b></div>${miss.map(m=>{const d=m.dl||{};const p=d.size?Math.min(100,(d.got||0)/d.size*100):0;
     return `<div class="bgsI ${d.state==='run'?'run':''}"><i>${d.state==='done'?'✔':d.state==='run'?'⬇':d.state==='fail'?'✖':'·'}</i><div class="bgsT"><b>${esc(m.file)}</b><small>${esc(m.folder)}${m.size?' · '+fmtB(m.size):''}${d.msg?' · '+esc(d.msg):''}${m.known?'':' · 不知道去哪下載，請自己放進 ComfyUI'}</small>${d.state==='run'?`<u><s style="width:${p}%"></s></u>`:''}</div>${d.state==='run'?`<button data-mc="${esc(m.file)}">停</button>`:''}</div>`}).join('')}
+    ${can.length&&r.disk?`<div style="margin-top:6px;font-size:13px">💾 模型硬碟剩 <b>${fmtB(r.disk.free)}</b>，要下載約 <b>${fmtB(gb)}</b>${r.disk.free<gb+5e9?' <b style="color:var(--bad,#ff4d6d)">→ 空間不夠，先清一些再下載</b>':r.disk.free<gb+30e9?' <span style="color:var(--warn,#f0ad4e)">→ 下載完會剩不多</span>':' ✔ 夠用'}</div>`:''}
     ${can.length?`<button class="pill acc" id="gmdl" style="margin-top:6px">⬇ 下載缺的模型（約 ${fmtB(gb)}，下載到 ComfyUI 的模型資料夾）</button>`:''}<div class="mu" style="margin-top:4px">下載在電腦上跑，手機可以關掉；中斷了再按會接著下載。進度也在「🖥 背景」。</div></div>`;
   const b=$('#gmdl');if(b)b.onclick=async()=>{const x=await api('/api/models',{a:'dl',files:can.map(m=>m.file)});toast(x.message||'失敗');gModels()};
   $$('[data-mc]',box).forEach(x=>x.onclick=async()=>{await api('/api/models',{a:'cancel',file:x.dataset.mc});gModels()});

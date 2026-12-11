@@ -689,7 +689,7 @@ class WebServer:
             if d.get('a') == 'dl': n = E.dl_add([str(x) for x in d.get('files') or []]); return jresp({'ok': True, 'n': n, 'message': f'開始下載 {n} 個模型' if n else '沒有要下載的'})
             if d.get('a') == 'cancel': return jresp({'ok': E.dl_cancel(str(d.get('file') or ''))})
             return jresp({'ok': False, 'message': '不認得的動作'}, 400)
-        try: return jresp({'ok': True, 'items': E.gen_models(req.q('wf'))})
+        try: return jresp({'ok': True, 'items': E.gen_models(req.q('wf')), 'disk': E.disk_free()})   # V0.4.36 順便給硬碟剩多少
         except Exception as ex: return self._gen_err(ex)
 
     def api_gen_hist(self, req):
