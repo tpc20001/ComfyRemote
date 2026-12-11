@@ -493,6 +493,12 @@ class WebServer:
         try: return jresp({'ok': True, 'img': self.E().gen_save_input(req.body, '手機' + (f'，影片第 {req.q("tag")[1:].lstrip("0") or 0} 格' if req.q('tag') else ''), req.q('tag') or '')})
         except Exception as ex: return self._gen_err(ex)
 
+    def api_dl2gen(self, req):   # V0.4.20 「⬇ 下載」的檔（影片、照片）直接放進生圖（例如當跳舞影片）
+        p = self.E().igdl().file(str((req.json() or {}).get('f') or ''))
+        if not p: return jresp({'ok': False, 'message': '找不到這個檔'})
+        try: return jresp({'ok': True, 'img': self.E().gen_save_input(Path(p).read_bytes(), '下載：' + Path(p).stem[:30])})
+        except Exception as ex: return self._gen_err(ex)
+
     def api_gen_run(self, req):
         E = self.E(); d = req.json()
         try:

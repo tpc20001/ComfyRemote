@@ -69,29 +69,35 @@ def detect(E, img_name, timeout=180):
     return {'ok': False, 'message': '抓骨架太久（ComfyUI 在忙別的？）'}
 
 
-def parse(j):
+def parse(j, pick=None):
     """SavePoseKpsAsJsonFile 的 JSON → {w, h, kps:[[x,y,c]×18]}（挑最大的那個人）."""
     if isinstance(j, str): j = json.loads(j)
     if isinstance(j, list): j = j[0] if j else {}
     W = float(j.get('canvas_width') or j.get('width') or 0); H = float(j.get('canvas_height') or j.get('height') or 0)
     best, area, bp = None, -1, None
+    cand = []
     for pp in j.get('people') or []:
         k = pp.get('pose_keypoints_2d') or []
         pts = [k[i:i + 3] for i in range(0, min(len(k), 54), 3)]
         vis = [q for q in pts if len(q) == 3 and q[2] > 0]
         if len(vis) < 4: continue
         xs = [q[0] for q in vis]; ys = [q[1] for q in vis]; a = (max(xs) - min(xs)) * (max(ys) - min(ys))
+        cand.append((a, pts, pp))
         if a > area: best, area, bp = pts, a, pp
+    if pick is not None and cand:   # V0.4.20 一張照片很多人：選第幾個（照大小排，1＝最大）
+        cand.sort(key=lambda c: -c[0]); _a, best, bp = cand[max(0, min(len(cand) - 1, int(pick)))]
     if not best: return {'ok': False, 'message': '照片裡找不到人（要看得到大半個身體）'}
     while len(best) < 18: best.append([0, 0, 0])
     norm = bool(best and max(q[0] for q in best) <= 1.5 and W)
     if norm: best = [[q[0] * W, q[1] * H, q[2]] for q in best]   # 有的版本是 0～1
     out = {'ok': True, 'w': W, 'h': H, 'kps': [[round(float(q[0]), 1), round(float(q[1]), 1), float(q[2])] for q in best[:18]]}
+    many = len(cand) > 1 and pick is None
     for k, n, key in (('rh', 21, 'hand_right_keypoints_2d'), ('lh', 21, 'hand_left_keypoints_2d'), ('face', 70, 'face_keypoints_2d')):   # V0.4.13 手指、臉
         v = (bp or {}).get(key) or []
         pts = [v[i:i + 3] for i in range(0, min(len(v), n * 3), 3)]
         if len(pts) == n and sum(1 for q in pts if len(q) == 3 and q[2] > 0) >= n // 3:
             out[k] = [[round(float(q[0]) * (W if norm else 1), 1), round(float(q[1]) * (H if norm else 1), 1), float(q[2])] for q in pts]
+    if many: out['people'] = [parse(j, pick=i) for i in range(min(6, len(cand)))]   # V0.4.20 很多人：全部給手機挑（照大小排）
     return out
 
 

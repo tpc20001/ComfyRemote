@@ -172,7 +172,7 @@ def t_ig():
         assert call('/api/igthumb?f=' + q)[0] == 200
         # V0.4.17 照搬 YT Download 的 IG 登入：三個都要、: 換 %3A、只回狀態
         j = json.loads(call('/api/igck', {'v': 'sessionid=12345678%3Aabcdefghijklmnopqr%3A1;'})[1]); assert not j['ok'] and '還少了' in j['message'], j
-        import igsafe as _igs; Gs = G.igs(); Gs._req = lambda *a, **k: (_ for _ in ()).throw(OSError('no net in test'))
+        import igsafe as _igs; Gs = G.igs(); Gs._req = lambda *a, **k: (_ for _ in ()).throw(OSError('no net in test')); Gs.whoami = lambda: None   # 測試裡不要背景問帳號（會跟下面的請求搶）
         j = json.loads(call('/api/igck', {'sessionid': '"sessionid=12345678:abcdefghijklmnopqr:1"', 'csrftoken': 'csrfABCDEFGH123', 'ds_user_id': '12345678'})[1]); assert j['ok'] and j['set'] and j['full'], j
         assert Gs.ck()['sessionid'] == '12345678%3Aabcdefghijklmnopqr%3A1' and 'abcdef' not in json.dumps(json.loads(call('/api/igck')[1]))
         C = _igs.ig_check
@@ -203,6 +203,7 @@ def t_ig():
         import posedet; r = posedet.parse([{'canvas_width': 512, 'canvas_height': 1024, 'people': [{'pose_keypoints_2d': [10, 20, 1] * 5 + [0, 0, 0] * 13}, {'pose_keypoints_2d': [0, 0, 1, 500, 1000, 1, 5, 5, 1, 9, 9, 1]}]}])
         assert r['ok'] and len(r['kps']) == 18 and r['kps'][1] == [500, 1000, 1] and r['w'] == 512, r
         assert not posedet.parse({'people': []})['ok']
+        r2 = posedet.parse([{'canvas_width': 512, 'canvas_height': 1024, 'people': [{'pose_keypoints_2d': [10, 20, 1] * 5 + [0, 0, 0] * 13}, {'pose_keypoints_2d': [0, 0, 1, 500, 1000, 1, 5, 5, 1, 9, 9, 1]}]}]); assert len(r2['people']) == 2 and r2['people'][1]['kps'][0] == [10, 20, 1], r2   # V0.4.20 很多人：全部給手機挑
         class _FC:   # V0.4.08 存骨架節點只寫檔、不回傳 → 要從 /view 讀到
             def __init__(s, u): s.pr = None
             def object_info(s, c): return {'input': {'required': {'image': ['IMAGE'], 'detect_body': [['enable', 'disable']], 'resolution': ['INT', {'default': 512}]}}}
