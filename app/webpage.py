@@ -692,6 +692,14 @@ function stSplit(t,lang){t=String(t||'').replace(/\s+/g,' ').trim();if(!t)return
   for(const s0 of sent){const s=s0.trim();if(!s)continue;if(len(s)>lim){if(cur)out.push(cur),cur='';const w=lang==='en'?s.split(/\s+/):Array.from(s);let b=[];for(const x of w){b.push(x);if(b.length>=lim){out.push(lang==='en'?b.join(' '):b.join(''));b=[]}}if(b.length)out.push(lang==='en'?b.join(' '):b.join(''));continue}
     const sp=lang==='en'?' ':'';if(len(cur+sp+s)<=lim)cur=(cur?cur+sp:'')+s;else{if(cur)out.push(cur);cur=s}}if(cur)out.push(cur);return out.slice(0,12)}
 let STF={p:null,q:null};
+const FH=['⚡ FastH3 照片動起來（8 步快）','⚡ FastH3 首尾幀（8 步快）'];
+async function fhPrep(st,quiet){const say=t=>{if(st)st.textContent=t};   // V0.4.46 ⚡ FastH3：從官方範本做流程、缺的模型排下載；回傳 true＝可以跑了
+  try{for(const n of FH)if(!GWFS.some(w=>w.name===n)){say('從 ComfyUI 官方範本做流程中…（ComfyUI 要開著）');const r=await api(U('/api/gen_tpl',{tpl:'video_fastvideo_fasth3_i2v',name:n}),{});if(!r.ok)throw new Error(r.message||'做不了流程（ComfyUI 可能要更新）')}
+    try{const j=await api('/api/gen?full=1');if(j.ok&&j.wfs)GWFS=j.wfs}catch(e){}
+    const m=await api(U('/api/models',{wf:FH[0]}));const miss=(m.items||[]).filter(x=>!x.ok&&x.known);
+    if(!miss.length){say('✔ FastH3 準備好了：生圖頁選「⚡ FastH3 照片動起來」，或產品介紹影片選「⚡ 快速」');return true}
+    const gb=miss.reduce((a,x)=>a+(x.size||0),0)/1e9;if(!quiet&&!confirm(`FastH3 還缺 ${miss.length} 個模型（約 ${gb.toFixed(1)} GB）：\n${miss.map(x=>x.file).join('\n')}\n\n現在開始下載？`)){say('還缺模型：'+miss.map(x=>x.file).join('、'));return false}
+    const d=await api('/api/models',{a:'dl',files:miss.map(x=>x.file)});say((d.message||'開始下載')+'：到「⬇ 下載」看進度，下載好再按一次');return false}catch(e){say('✖ '+e.message);toast('✖ '+e.message,6000);return false}}
 const stLangs=()=>{const L=LS.get('stlangs',['zh']);return Array.isArray(L)&&L.length?L.filter(k=>ST_LANG[k]):['zh']};
 function stPlan(){const L=stLangs(),T=k=>String(LS.get('sttext_'+k,'')).trim(),src=L.find(k=>T(k))||Object.keys(ST_LANG).find(k=>T(k)),tr=LS.get('sttr',true);   // 每種語言：有自己的稿就照稿；沒有就（勾了的話）用第一份稿叫 AI 翻
   return L.map(k=>T(k)?{lang:k,lines:stSplit(T(k),k)}:(tr&&src?{lang:k,lines:stSplit(T(src),src),tr:true}:{lang:k,lines:[]})).filter(m=>m.lines.length)}
@@ -702,6 +710,7 @@ function stOpen(){let ov=$('#stOv');if(!ov){ov=document.createElement('div');ov.
   <div class="row" style="gap:8px"><label class="drop" style="flex:1;text-align:center;cursor:pointer;padding:8px"><input type="file" accept="image/*" id="stFp" hidden><div id="stVp">🧑 你的照片<br><span class="mu" style="font-size:12px">全身或上半身、臉清楚（例如在會議室拍的）</span></div></label>
     <label class="drop" style="flex:1;text-align:center;cursor:pointer;padding:8px"><input type="file" accept="image/*" id="stFq" hidden><div id="stVq">📦 產品 render 圖<br><span class="mu" style="font-size:12px">單獨一個、背景乾淨最好</span></div></label></div>
   <div class="psbar"><span class="mu">場景</span><button class="pill ${pl==='keep'?'acc':''}" data-stp="keep">📷 照片原本的地方</button>${Object.entries(ST_PLACE).map(([k,v])=>`<button class="pill ${k===pl?'acc':''}" data-stp="${k}">${v[0]}</button>`).join('')}</div>
+  <div class="psbar"><span class="mu">講話影片用</span><button class="pill ${LS.get('steng','face')==='fast'?'acc':''}" data-ste="fast">⚡ 快速（FastH3 8 步，新）</button><button class="pill ${LS.get('steng','face')!=='fast'?'acc':''}" data-ste="face">🙂 穩定（H3 臉穩定）</button></div>
   <div class="psbar"><span class="mu">要做哪些語言（可以多選）</span>${Object.entries(ST_LANG).map(([k,v])=>`<button class="pill ${stLangs().includes(k)?'acc':''}" data-stl="${k}">${v}</button>`).join('')}</div>
   <div id="stTx"></div>
   <label class="row" style="gap:6px;margin-top:6px;font-size:13px"><input type="checkbox" id="stTr" ${LS.get('sttr',true)?'checked':''}> 沒寫稿的語言，用第一份稿讓 AI 自己翻（實驗，可能不準；要準就自己貼那個語言的稿）</label>
@@ -716,9 +725,11 @@ function stOpen(){let ov=$('#stOv');if(!ov){ov=document.createElement('div');ov.
   ov.querySelectorAll('[data-stp]').forEach(b=>b.onclick=()=>{LS.set('stplace',b.dataset.stp);ov.querySelectorAll('[data-stp]').forEach(x=>x.classList.toggle('acc',x===b))});
   ov.querySelectorAll('[data-stl]').forEach(b=>b.onclick=()=>{let L=stLangs();L=L.includes(b.dataset.stl)?L.filter(x=>x!==b.dataset.stl):L.concat(b.dataset.stl);if(!L.length)L=[b.dataset.stl];LS.set('stlangs',L);ov.querySelectorAll('[data-stl]').forEach(x=>x.classList.toggle('acc',L.includes(x.dataset.stl)));tx();info()});
   $('#stTr').onchange=e=>{LS.set('sttr',e.target.checked);info()};tx();info();
+  ov.querySelectorAll('[data-ste]').forEach(b=>b.onclick=()=>{LS.set('steng',b.dataset.ste);ov.querySelectorAll('[data-ste]').forEach(x=>x.classList.toggle('acc',x===b))});
   $('#stGo').onclick=async()=>{const P=stPlan();if(!STF.p||!STF.q)return toast('先選你的照片和產品圖');if(!P.length)return toast('先寫稿');
     const MW=['兩張圖合併（INT8 快）','兩張圖合併（Qwen 快）'].find(n=>GWFS.some(x=>x.name===n))||(GWFS.find(x=>/兩張圖合併/.test(x.name))||{}).name;
-    const VW=['H3 照片動起來（臉穩定）','H3 照片動起來'].find(n=>GWFS.some(x=>x.name===n));if(!MW||!VW)return toast('找不到「兩張圖合併」或「H3 照片動起來」流程（先到設定匯入官方範本）',6000);
+    if(LS.get('steng','face')==='fast'&&!(await fhPrep(null)))return toast('⚡ FastH3 還沒準備好（模型下載中或做不了流程）；先選「🙂 穩定」也可以',7000);
+    const VW=(LS.get('steng','face')==='fast'?[FH[0]]:['H3 照片動起來（臉穩定）','H3 照片動起來']).find(n=>GWFS.some(x=>x.name===n));if(!MW||!VW)return toast('找不到「兩張圖合併」或「H3 照片動起來」流程（先到設定匯入官方範本）',6000);
     const b=$('#stGo');b.disabled=true;try{const up=async f=>{const bl=await shrink(f);const r=await api('/api/gen_upload',await bl.arrayBuffer(),true);if(!r.ok)throw new Error(r.message||'上傳失敗');return r.img};
       b.textContent='上傳照片中…';const a=await up(STF.p),c=await up(STF.q);const k=LS.get('stplace','office'),pl=k==='keep'?null:(ST_PLACE[k]||ST_PLACE.office);
       const pr=`Put the product from image 2 into the hand of the person in image 1, held naturally at chest height and presented toward the camera with a confident smile${pl?`, and place the person ${pl[1]}`:''}. Keep the person's face, hairstyle, skin tone, body and outfit exactly the same as image 1${pl?'':', and keep the original place, background and lighting of image 1'}. Keep the product exactly the same shape, color, logo and details as image 2, at a realistic size in the hand. Photorealistic.`;
@@ -2257,6 +2268,9 @@ function sdBuild(){const P=sdP();if(P)SDK=P.key;
 <section class="gcard"><b style="color:var(--strong);font-size:16px">🔄 產品在手上展開／折疊（測試中）</b>
 <p class="mu" style="font-size:13px;margin:6px 0">你的照片＋產品「收起來」和「展開」兩張 render → 做出兩張「拿著產品」的圖（收起來、展開），再用首尾幀讓產品在手上變形。</p>
 <button class="btn" id="sdMf" style="width:100%">🔄 開始</button></section>
+<section class="gcard"><b style="color:var(--strong);font-size:16px">⚡ FastH3 快速影片（測試中）</b>
+<p class="mu" style="font-size:13px;margin:6px 0">ComfyUI 官方新範本：MiniMax H3 蒸餾成 8 步＋稀疏注意力，一樣有聲音、會講話，<b>應該比現在的 H3 快很多</b>。要多下載一個 20.6GB 的模型（文字編碼器、VAE 跟現在的 H3 共用）。做好後生圖頁會多兩個流程：「⚡ FastH3 照片動起來」「⚡ FastH3 首尾幀」，產品介紹影片也可以選它。</p>
+<button class="btn" id="sdFh" style="width:100%">⚡ 準備 FastH3（做流程＋下載模型）</button><div id="sdFhS" class="mu" style="font-size:12.5px;margin-top:6px"></div></section>
 <details class="gcard" id="sdOld" ${LS.get('sdold',false)?'open':''}><summary style="cursor:pointer"><b>🧪 以前測過的（sd.cpp：Z-Image、FastWan、Wan 5B、H3）</b> <span class="mu" style="font-size:12px">效果不好，先收起來；模型都還在</span></summary><div style="display:grid;gap:12px;margin-top:10px">
 <section class="gcard"><b style="color:var(--strong)">⚡ Stable（stable-diffusion.cpp）</b>
 <p class="mu" style="font-size:13px;margin:6px 0 0">用 C++ 直接叫顯示卡（CUDA）跑，不經過 Python，比較省記憶體。<b>跟「🎨 Comfy」完全分開</b>：這裡出錯不會影響 Comfy 生圖；模型跟 ComfyUI 共用，同一個檔不會下載兩次。這裡跑的時候 Comfy 生圖會先等。</p>
@@ -2275,7 +2289,7 @@ function sdBuild(){const P=sdP();if(P)SDK=P.key;
 <div class="row" style="gap:8px"><button class="btn" id="sdGo" style="flex:2">▶ 開始</button><button class="btn" id="sdStop" style="flex:1;background:var(--btn);color:var(--text)">■ 停</button></div>
 <div id="sdJob" style="margin-top:8px"></div></section>
 <section class="gcard"><div class="ghd"><b>結果（用了幾秒）</b><span class="grow"></span><span class="mu" style="font-size:12px">秒數＝從開始載入模型到做完</span></div><div id="sdRes" style="display:grid;gap:10px;margin-top:8px"></div></section></div></details></div>`;
-  $('#sdStg').onclick=()=>stOpen();$('#sdVp').onclick=()=>vpOpen();$('#sdMf').onclick=()=>mfOpen();$('#sdOld').ontoggle=e=>LS.set('sdold',e.target.open);   // V0.4.43 🎤 放在 Stable（測試用）；舊的 sd.cpp 測試收起來
+  $('#sdStg').onclick=()=>stOpen();$('#sdFh').onclick=()=>fhPrep($('#sdFhS'));$('#sdVp').onclick=()=>vpOpen();$('#sdMf').onclick=()=>mfOpen();$('#sdOld').ontoggle=e=>LS.set('sdold',e.target.open);   // V0.4.43 🎤 放在 Stable（測試用）；舊的 sd.cpp 測試收起來
   $('#sdPk').onclick=e=>{const b=e.target.closest('[data-k]');if(!b)return;SDK=b.dataset.k;LS.set('sdk',SDK);$$('#sdPk .pill').forEach(x=>x.classList.toggle('acc',x===b));sdForm();sdMod()};
   $('#sdT').oninput=e=>LS.set('sdp',e.target.value);$('#sdSeed').oninput=e=>LS.set('sdseed',e.target.value.replace(/[^0-9]/g,''));
   $('#sdF').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('#sdImgV').innerHTML='上傳中…';try{const b=await shrink(f);const r=await api('/api/gen_upload',await b.arrayBuffer(),true);if(r&&r.ok){LS.set('sdimg',r.img)}else toast((r&&r.message)||'上傳失敗')}catch(x){toast('上傳失敗')}sdImg()};

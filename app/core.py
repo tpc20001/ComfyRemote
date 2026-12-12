@@ -645,6 +645,7 @@ class Engine:
         'minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors': ('model_patches', 'https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/model_patches/minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors', 3.0e9),
         'sdpose_wholebody_fp16.safetensors': ('checkpoints', 'https://huggingface.co/Comfy-Org/SDPose/resolve/main/checkpoints/sdpose_wholebody_fp16.safetensors', 2.0e9),
         'rt_detr_v4-x-hgnet_fp16.safetensors': ('diffusion_models', 'https://huggingface.co/Comfy-Org/SDPose/resolve/main/diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors', 0.2e9),
+        'fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors': ('diffusion_models', 'https://huggingface.co/FastVideo/FastVideo-FastH3-Comfy/resolve/main/diffusion_models/fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors', 20.61e9),   # V0.4.46 FastH3：H3 蒸餾成 8 步＋稀疏注意力（官方範本）
         'minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors': ('loras', 'https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors', 1.0e9),
     }
 
@@ -706,7 +707,8 @@ class Engine:
                  ('video_wan21_scail2_character_replacement_int8', '🕺 影片換角色（換掉影片裡的人）'),   # V0.4.23 換 INT8 版（RTX 30 沒有 fp8 運算，int8 比較快）   # V0.4.18 SCAIL-2：跳舞影片＋一張照片 → 影片裡的人換成照片的人，背景、動作不變（官方範本，核心節點就能跑）
                  ('video_wan_animate2_distilled', '🕺 照片照著影片跳（Wan Animate 2）'),
                  ('video_capybara_v0_1_video_edit', '👗 影片換裝（打字改衣服、顏色、配件）'),   # V0.4.28 獨立功能：影片＋一句話 → 人、動作、背景不變，只改說的那樣（Capybara，核心節點）   # V0.4.23 換蒸餾 INT8 版（步數少、快）            # V0.4.18 照片裡的人（或狗）照影片的動作跳，背景照提示詞
-                 ('video_minimax_h3_i2v', 'H3 首尾幀生影片'),                  # V0.2.35 兩張圖（開始、結束畫面）＋一句話 → 中間的動作
+                 ('video_minimax_h3_i2v', 'H3 首尾幀生影片'),
+                 ('video_fastvideo_fasth3_i2v', '⚡ FastH3 照片動起來（8 步快）'), ('video_fastvideo_fasth3_i2v', '⚡ FastH3 首尾幀（8 步快）'),   # V0.4.46 官方 FastH3（蒸餾 8 步＋VSA 稀疏注意力，不用 LoRA）                  # V0.2.35 兩張圖（開始、結束畫面）＋一句話 → 中間的動作
                  ('image_qwen_image_2_1_turbo_image_edit', 'Qwen 2.1 Turbo 改圖')]   # V0.1.78 實測後只留這個（23.6 秒、效果可以）＋你的 GROK INT8（40 秒、效果最好）
     # V0.1.33 🧪 比較用的改圖模型（官方範本自動做成流程；模型等你按下載才會抓）
     _OLD_LINEUP = [
@@ -768,7 +770,7 @@ class Engine:
         """抓 ComfyUI 的官方範本存成流程。回傳流程名字；ComfyUI 沒開／沒有這個範本丟錯."""
         tpl = re.sub(r'[^0-9A-Za-z_.-]', '', str(tpl or '')).replace('.json', '')
         if not tpl: raise comfy.ComfyError('範本名稱不對')
-        name = name or next((n for t, n in self.TEMPLATES if t == tpl and n not in (self.SIMPLE_NAME, self.FACE_NAME, self.VOICE_NAME, self.FL_NAME)), None) or tpl
+        name = name or next((n for t, n in self.TEMPLATES if t == tpl and n not in (self.SIMPLE_NAME, self.FACE_NAME, self.VOICE_NAME, self.FL_NAME, self.FAST_NAME, self.FAST_FL_NAME)), None) or tpl
         p = self.gen_wf_path(name)
         if p.exists() and not force: return name
         st = self.comfy_status(True)
@@ -783,6 +785,7 @@ class Engine:
         if not data: raise comfy.ComfyError(f'你的 ComfyUI 裡找不到範本「{tpl}」（{err[:120]}）：ComfyUI 可能要更新')
         raw = json.loads(data.decode('utf-8-sig'))
         if tpl.startswith('video_minimax_h3'): raw = self._h3_defaults(raw, tpl, name)
+        if tpl.startswith('video_fastvideo_fasth3'): raw = self._fast_defaults(raw, name)
         wf = comfy.load_workflow(json.dumps(raw))
         if tpl.startswith(('image_', 'utility_')): wf = self._img_defaults(wf, tpl)
         if tpl.startswith('video_wan21_scail2'):   # V0.4.23 跳舞影片多半是直的：預設 512×896（範本是橫的 896×512）
@@ -965,6 +968,31 @@ class Engine:
               'integrated_multimodal_description: [Shot 1] Live-action, the scene begins exactly as Picture 1; {action}, with natural, smooth and continuous motion, '
               'and ends exactly as Picture 2. Keep the same people, faces, hairstyles, outfits and place as in the two pictures. One continuous shot, no new people, no on-screen text.\n'
               'overall_soundscape: Quiet natural ambience matching the scene.\nnon_diegetic_music: N/A')
+    FAST_NAME = '⚡ FastH3 照片動起來（8 步快）'
+    FAST_FL_NAME = '⚡ FastH3 首尾幀（8 步快）'
+
+    @classmethod
+    def _fast_defaults(cls, wf, name=''):
+        """V0.4.46 FastH3 範本（還沒展開子圖）：預設 4 秒、只打動作就好（程式包成 H3 I2VA 格式）；首尾幀版多一個「尾幀」格子."""
+        SG = {str(g.get('id')): g for g in (wf.get('definitions') or {}).get('subgraphs') or []}
+        for n in wf.get('nodes') or []:
+            g = SG.get(str(n.get('type'))); wv = n.get('widgets_values')
+            if g and isinstance(wv, list):
+                ins = {x.get('name'): x for x in n.get('inputs') or []}; k = 0
+                for gi in g.get('inputs') or []:
+                    if str(gi.get('type')) not in comfy.WIDGET_TYPES: continue
+                    lab = (ins.get(gi.get('name')) or {}).get('label') or gi.get('label') or gi.get('name') or ''
+                    if lab == 'duration' and k < len(wv): wv[k] = 4
+                    if gi.get('name') == 'prompt' and k < len(wv): wv[k] = ''
+                    k += 1
+            if n.get('type') == 'LoadImage': n['title'] = '🎬 首幀（開始畫面）' if name == cls.FAST_FL_NAME else '🧑 照片'
+        if name == cls.FAST_FL_NAME:
+            wf.setdefault('extra', {})['cr'] = {'simple': True, 'prompt_tpl': cls.FL_TPL, 'placeholder': '中間發生什麼？例如：產品從折起來慢慢展開（8 步快速版）',
+                                                'xslots': [{'title': '🏁 尾幀（結束畫面）', 'cls': 'MiniMaxH3ImageToVideo', 'input': 'last_frame', 'like': 'first_frame'}]}
+        else:
+            wf.setdefault('extra', {})['cr'] = {'simple': True, 'prompt_tpl': cls.SIMPLE_TPL, 'placeholder': '要他做什麼動作？例如：揮手、轉頭對鏡頭微笑（8 步快速版，比一般 H3 快很多）'}
+        return wf
+
     FACE_NAME = 'H3 照片動起來（臉穩定）'
     FACE_TPL = ('subject_definitions:\n<Subject 1> is the person in <Picture 1>.\n<Picture 1> is the first frame of [Shot 1].\n\n'
                 'summary:\n[keyframe completion + reference generation] The video starts exactly from <Picture 1>. <Subject 1> {action}.\n\n'
@@ -2917,12 +2945,18 @@ class Engine:
             elif c == 'CreateVideo' and not comfy.is_link(ins.get('fps')): ins['fps'] = round(vi['fps'], 3)
         self.log.w(f'生圖：#{jid} 影片換裝：顯示卡 {vram:.0f}GB → {W}×{H}、{n} 格（{n / max(1, vi["fps"]):.1f} 秒）、每秒 {vi["fps"]:.0f} 格；原影片 {w0}×{h0}、{vi["frames"]} 格')
 
-    def stage_prompt(self, line, lang='en', place='', tr=False):
+    def stage_prompt(self, line, lang='en', place='', tr=False, i2va=False):
         """V0.4.42 🎤 產品介紹：一段台詞 → H3 臉穩定版的完整提示詞（對嘴講話、手上拿著產品、聲音是現場收音）."""
         L = {'en': 'English', 'zh': 'Mandarin Chinese', 'tw': 'Taiwanese-accented Mandarin Chinese', 'ja': 'Japanese', 'ko': 'Korean'}.get(lang, 'English')
         q = str(line).strip().replace('"', "'")
         if tr: q = f'(a natural, fluent {L} translation of this line) {q}'   # 沒填這個語言的稿：叫模型自己翻（實驗，不保證準）
         where = place or 'on a large keynote stage with a big screen behind and spotlights'
+        if i2va:                                                             # V0.4.46 FastH3（I2VA 格式，沒有 subject_definitions）
+            return ('For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\n'
+                    f'integrated_multimodal_description: [Shot 1] Live-action, static medium shot. The person shown in <Picture 1> stands {where}, holding the product in one hand, '
+                    f'looks at the audience, holds up the product, makes natural presenter hand gestures with the free hand, and says in {L} with accurate lip-sync and a confident, friendly tone: "{q}". '
+                    'The video starts exactly from <Picture 1>: keep the same face, hairstyle, outfit, product shape, color and logo, background and lighting. One continuous shot, no new people, no on-screen text.\n'
+                    f'overall_soundscape: Clear close-microphone speech in {L}: "{q}", with light room reverb.\nnon_diegetic_music: N/A')
         return ('subject_definitions:\n<Subject 1> is the person in <Picture 1>.\n<Picture 1> is the first frame of [Shot 1].\n\n'
                 f'summary:\n[keyframe completion + reference generation] The video starts exactly from <Picture 1>. <Subject 1> stands {where}, holding the product in one hand, '
                 f'and presents it to the audience, speaking in {L}.\n\n'
@@ -3130,7 +3164,7 @@ class Engine:
             try: P = json.loads(J.get('params') or '{}')
             except Exception: P = {}
             cr = ((wf.get('extra') or {}).get('cr') or {}) if isinstance(wf, dict) else {}; ptxt = J['prompt']
-            ptpl = {self.SIMPLE_NAME: self.SIMPLE_TPL, self.FL_NAME: self.FL_TPL}.get(J['wf']) or cr.get('prompt_tpl')   # V0.2.40 照官方 H3 提示詞格式（程式裡的最新版，不用重做流程）
+            ptpl = {self.SIMPLE_NAME: self.SIMPLE_TPL, self.FL_NAME: self.FL_TPL, self.FAST_NAME: self.SIMPLE_TPL, self.FAST_FL_NAME: self.FL_TPL}.get(J['wf']) or cr.get('prompt_tpl')   # V0.2.40 照官方 H3 提示詞格式（程式裡的最新版，不用重做流程）
             if ptpl and ptxt.strip() and not re.search(r'Scene\s*:|Shot\s*\d|<Picture|<Video|subject_definitions|integrated_multimodal_description', ptxt):
                 dur = next((float(v) for k, v in (P or {}).items() if isinstance(v, (int, float)) and ('duration' in str(k).lower() or any('影片長度' in str(it.get('label')) and it['id'] == k for g in self.gen_params(J['wf']) for it in g['items']))), 4.0)
                 mus = '#music' in ptxt; ptxt = ptxt.replace('#music', '').strip()                 # V0.2.53 🎵 配樂開關
@@ -3255,7 +3289,7 @@ class Engine:
                     if c.get('kind') == 'stage' and outs and not self.is_video_name(outs[0]):   # V0.4.42 🎤 產品介紹：合併好的「主講人拿著產品」→ 一段一段講台詞的影片，接成一支
                         first = None
                         for M in (c.get('multi') or [{'lang': c.get('lang') or 'en', 'lines': c.get('lines') or []}]):   # V0.4.45 多國語言：同一張圖，每種語言各做一支（嘴型照那個語言）
-                          P0 = [self.stage_prompt(x, M.get('lang') or 'en', c.get('place') or '', M.get('tr')) for x in (M.get('lines') or []) if str(x).strip()]
+                          P0 = [self.stage_prompt(x, M.get('lang') or 'en', c.get('place') or '', M.get('tr'), i2va=str(c.get('wf') or '').startswith('⚡ FastH3')) for x in (M.get('lines') or []) if str(x).strip()]
                           if P0:
                             first = first or self.gen_reuse(jid, 0)
                             nid = self.gen_add(c['wf'], P0[0], first, '', 1, J.get('src') or '電腦', params=c.get('params') or None,

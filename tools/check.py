@@ -780,6 +780,15 @@ def t_lineup():
         if any(isinstance(x, int) for x in st): assert steps in st, (nm, st)
         n += 1
     print(f'    ✔ {n} 個官方改圖範本都轉得對（真的節點定義）')
+    I2 = dict(I); I2['BlockSparseAttention'] = {'input': {'required': {'model': ['MODEL'], 'mode': [['vsa']], 'a': ['INT', {}], 'b': ['FLOAT', {}], 'c': ['INT', {}], 'd': ['STRING', {}], 'e': ['INT', {}], 'f': ['INT', {}], 'g': [['exact_kv_and_rows']], 'h': ['BOOLEAN', {}]}}, 'input_order': {'required': ['model', 'mode', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']}}
+    for nm in (core.Engine.FAST_NAME, core.Engine.FAST_FL_NAME):            # V0.4.46 ⚡ FastH3：一張照片、提示詞包成 H3 格式、預設 4 秒、首尾幀多尾幀格子
+        raw = core.Engine._fast_defaults(json.loads((KIT / 'tools' / 'testdata' / 'video_fastvideo_fasth3_i2v.json').read_text(encoding='utf-8')), nm)
+        wf = json.loads(json.dumps(comfy.load_workflow(json.dumps(raw)))); cr = wf['extra']['cr']
+        api, _ = comfy.prepare(wf, 'x.jpg', cr['prompt_tpl'].replace('{action}', 'waves'), get_info=I2.get); A = comfy.analyze(api)
+        assert len(A['image']) == 1 and [api[k]['class_type'] for k in A['outputs']] == ['SaveVideo'] and api[A['pos'][0]]['class_type'] == 'MiniMaxH3ImageToVideo', (nm, A)
+        assert any(v['inputs'].get('value') == 4 for v in api.values() if v['class_type'] == 'PrimitiveFloat') and ('xslots' in cr) == (nm == core.Engine.FAST_FL_NAME), nm
+    assert 'subject_definitions' not in core.Engine.stage_prompt(None, 'hi', 'ja', '', i2va=True) and 'Japanese' in core.Engine.stage_prompt(None, 'hi', 'ja', '', i2va=True)
+    print('    ✔ ⚡ FastH3 兩個流程轉得對')
     import types, tempfile as _tf                                            # 👤 人物庫接到新模型的參考圖入口
     pd = pathlib.Path(_tf.mkdtemp()); (pd / 'a01').mkdir(); (pd / 'a01' / 'p.jpg').write_bytes(b'x')
     St = types.SimpleNamespace(people_in=lambda t: [{'code': 'a01', 'photos': ['p.jpg']}], cfg={'people_refs': 3}, log=types.SimpleNamespace(w=lambda *a: None), _pdir=lambda: pd)
