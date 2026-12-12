@@ -2348,6 +2348,9 @@ function sdBuild(){const P=sdP();if(P)SDK=P.key;
 <section class="gcard"><b style="color:var(--strong);font-size:16px">⚡ FastH3 快速影片（測試中）</b>
 <p class="mu" style="font-size:13px;margin:6px 0">ComfyUI 官方新範本：MiniMax H3 蒸餾成 8 步＋稀疏注意力，一樣有聲音、會講話，<b>應該比現在的 H3 快很多</b>。要多下載一個 20.6GB 的模型（文字編碼器、VAE 跟現在的 H3 共用）。做好後生圖頁會多兩個流程：「⚡ FastH3 照片動起來」「⚡ FastH3 首尾幀」，產品介紹影片也可以選它。</p>
 <button class="btn" id="sdFh" style="width:100%">⚡ 準備 FastH3（做流程＋下載模型）</button><div id="sdFhS" class="mu" style="font-size:12.5px;margin-top:6px"></div></section>
+<section class="gcard"><b style="color:var(--strong);font-size:16px">👗 Lucy 只換衣服（測試中）</b>
+<p class="mu" style="font-size:13px;margin:6px 0">不用遮罩：放一支影片＋一句話（例如「換成粉色絲綢旗袍，立領、短袖、刺繡」），只換衣服，人、臉、手、動作、背景都照原本的（Lucy Edit 1.1，Wan2.2 5B）。要先在 ComfyUI 裝好 <b>Lucy-Edit-ComfyUI</b> 擴充；模型約 10GB，按下面就會排下載。</p>
+<button class="btn" id="sdLu" style="width:100%">👗 開始（打開生圖頁、選好流程）</button><div id="sdLuS" class="mu" style="font-size:12.5px;margin-top:6px"></div></section>
 <section class="gcard"><b style="color:var(--strong);font-size:16px">🗣 照稿對嘴（發音最準，測試中）</b>
 <p class="mu" style="font-size:13px;margin:6px 0">AI 自己講如果發音不準，用這個：<b>先把稿念成聲音</b>（電腦內建語音念，或上傳一段聲音檔：同事念的、翻譯 App 念的都可以），再讓照片裡的人<b>照這段聲音對嘴</b>（LTX-2.3 官方範本）。字一定念對，嘴型照聲音；日文、韓文也一樣。</p>
 <button class="btn" id="sdIa" style="width:100%">🗣 開始</button></section>
@@ -2369,7 +2372,12 @@ function sdBuild(){const P=sdP();if(P)SDK=P.key;
 <div class="row" style="gap:8px"><button class="btn" id="sdGo" style="flex:2">▶ 開始</button><button class="btn" id="sdStop" style="flex:1;background:var(--btn);color:var(--text)">■ 停</button></div>
 <div id="sdJob" style="margin-top:8px"></div></section>
 <section class="gcard"><div class="ghd"><b>結果（用了幾秒）</b><span class="grow"></span><span class="mu" style="font-size:12px">秒數＝從開始載入模型到做完</span></div><div id="sdRes" style="display:grid;gap:10px;margin-top:8px"></div></section></div></details></div>`;
-  $('#sdStg').onclick=()=>stOpen();$('#sdFh').onclick=()=>fhPrep($('#sdFhS'));$('#sdIa').onclick=()=>iaOpen();$('#sdVp').onclick=()=>vpOpen();$('#sdMf').onclick=()=>mfOpen();$('#sdOld').ontoggle=e=>LS.set('sdold',e.target.open);   // V0.4.43 🎤 放在 Stable（測試用）；舊的 sd.cpp 測試收起來
+  $('#sdStg').onclick=()=>stOpen();$('#sdFh').onclick=()=>fhPrep($('#sdFhS'));$('#sdIa').onclick=()=>iaOpen();
+  $('#sdLu').onclick=async()=>{const nm='👗 Lucy 只換衣服（測試）',st=$('#sdLuS');try{const j=await api('/api/gen?full=1');if(j.ok&&j.wfs)GWFS=j.wfs}catch(e){}   // V0.4.52
+    if(!GWFS.some(w=>w.name===nm))return st.textContent='還沒有這個流程：電腦上的 ComfyRemote 按 ☁ 更新後重開一次';
+    const m=await api(U('/api/models',{wf:nm}));const miss=(m.items||[]).filter(x=>!x.ok&&x.known);
+    if(miss.length){const gb=miss.reduce((a,x)=>a+(x.size||0),0)/1e9;if(confirm(`還缺 ${miss.length} 個模型（約 ${gb.toFixed(1)} GB）：\n${miss.map(x=>x.file).join('\n')}\n\n現在開始下載？`)){const d=await api('/api/models',{a:'dl',files:miss.map(x=>x.file)});st.textContent=(d.message||'開始下載')+'：到「⬇ 下載」看進度，下載好再按一次'}return}
+    LS.set('gwf',nm);CUR='gen';LS.set('tab','gen');tabs();show();scrollTo(0,0);toast('選好「👗 Lucy 只換衣服」了：放影片、寫要換成什麼衣服，按開始',5000)};$('#sdVp').onclick=()=>vpOpen();$('#sdMf').onclick=()=>mfOpen();$('#sdOld').ontoggle=e=>LS.set('sdold',e.target.open);   // V0.4.43 🎤 放在 Stable（測試用）；舊的 sd.cpp 測試收起來
   $('#sdPk').onclick=e=>{const b=e.target.closest('[data-k]');if(!b)return;SDK=b.dataset.k;LS.set('sdk',SDK);$$('#sdPk .pill').forEach(x=>x.classList.toggle('acc',x===b));sdForm();sdMod()};
   $('#sdT').oninput=e=>LS.set('sdp',e.target.value);$('#sdSeed').oninput=e=>LS.set('sdseed',e.target.value.replace(/[^0-9]/g,''));
   $('#sdF').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('#sdImgV').innerHTML='上傳中…';try{const b=await shrink(f);const r=await api('/api/gen_upload',await b.arrayBuffer(),true);if(r&&r.ok){LS.set('sdimg',r.img)}else toast((r&&r.message)||'上傳失敗')}catch(x){toast('上傳失敗')}sdImg()};

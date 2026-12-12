@@ -619,6 +619,8 @@ class Engine:
     # ⬇ 內建流程用到的模型：檔名 → (資料夾, 下載網址, 大約大小)。都是 Comfy-Org 官方重新打包的版本
     MODEL_SRC = {
         'wan_animate_2_distill_int8_convrot.safetensors': ('diffusion_models', 'https://huggingface.co/Comfy-Org/Wan-Animate-2/resolve/main/diffusion_models/wan_animate_2_distill_int8_convrot.safetensors', 15.5e9),
+        'lucy-edit-1.1-dev-cui-fp16.safetensors': ('diffusion_models', 'https://huggingface.co/decart-ai/Lucy-Edit-Dev-ComfyUI/resolve/main/lucy-edit-1.1-dev-cui-fp16.safetensors', 10.0e9),   # V0.4.52 👗 Lucy 只換衣服
+        'wan2.2_vae.safetensors': ('vae', 'https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/vae/wan2.2_vae.safetensors', 1.4e9),
         'umt5_xxl_fp8_e4m3fn_scaled.safetensors': ('text_encoders', 'https://huggingface.co/Comfy-Org/Wan-Animate-2/resolve/main/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors', 6.27e9),
         'clip_vision_h.safetensors': ('clip_vision', 'https://huggingface.co/Comfy-Org/Wan-Animate-2/resolve/main/clip_vision/clip_vision_h.safetensors', 1.18e9),
         'Wan2_1_VAE_bf16.safetensors': ('vae', 'https://huggingface.co/Comfy-Org/Wan-Animate-2/resolve/main/vae/Wan2_1_VAE_bf16.safetensors', 0.242e9),
@@ -693,7 +695,8 @@ class Engine:
                             ('gen_preset4_done', 'wf_GROK_fast.json', 'GROK 改圖（快速）'),
                             ('gen_preset5b_done', 'wf_GROK_int8.json', 'GROK 改圖（INT8 快）'),
                             ('gen_preset6_done', 'wf_merge_int8.json', '兩張圖合併（INT8 快）'),
-                            ('gen_preset7_done', 'wf_merge3_int8.json', '三張圖合併（人物＋衣服＋場景）')):   # V0.2.69 一次換衣服又換場景   # V0.2.36 圖一人物＋圖二衣服／場景／動作，跟 GROK INT8 同一個模型   # 5b：加速 LoRA 換 2511 專用、取樣 euler／simple（舊的覆蓋，備份到 _old）   # 主模型換官方 INT8 ConvRot：RTX 30 沒有 fp8 運算，int8 直接算比較快   # 快速版：拿掉每張都清記憶體的節點（模型、LoRA、步數都一樣）   # 第一次才放，之後不覆蓋
+                            ('gen_preset7_done', 'wf_merge3_int8.json', '三張圖合併（人物＋衣服＋場景）'),
+                            ('gen_preset8_done', 'wf_lucy.json', '👗 Lucy 只換衣服（測試）')):   # V0.4.52 Lucy Edit 1.1：不用遮罩，只換衣服（要先裝 Lucy-Edit-ComfyUI 擴充）   # V0.2.69 一次換衣服又換場景   # V0.2.36 圖一人物＋圖二衣服／場景／動作，跟 GROK INT8 同一個模型   # 5b：加速 LoRA 換 2511 專用、取樣 euler／simple（舊的覆蓋，備份到 _old）   # 主模型換官方 INT8 ConvRot：RTX 30 沒有 fp8 運算，int8 直接算比較快   # 快速版：拿掉每張都清記憶體的節點（模型、LoRA、步數都一樣）   # 第一次才放，之後不覆蓋
             pre = HERE / fn
             if not self.cfg.get(key) and pre.exists():
                 dst = wd / f'{nm}.json'
@@ -2921,17 +2924,17 @@ class Engine:
             for k in [k for k in prompt if k not in keep]: prompt.pop(k, None)
         self.log.w(f'生圖：#{jid} 影片換角色：{n} 段的提示詞換成' + ('你打的' if (J.get('prompt') or '').strip() else '中性描述（保留原影片背景）') + (f'、找人的字改成 person' if m else '') + ('、拿掉第一段預覽' if prev else ''))
 
-    def _to16(self, x, src, jid):
-        """影片轉成每秒 16 格（已經是就不轉；轉過的留著下次用）."""
+    def _to16(self, x, src, jid, fps=16):
+        """影片轉成每秒 fps 格（16：影片換裝；24：Lucy）。已經是就不轉；轉過的留著下次用."""
         vi = self.video_info(src)
-        if vi['fps'] <= 16.5: return x, src
-        nx = Path(x).stem + '_16fps.mp4'; dst = self.data / 'inputs' / nx
+        if abs(vi['fps'] - fps) <= 0.6 or (fps == 16 and vi['fps'] <= 16.5): return x, src
+        nx = Path(x).stem + f'_{fps}fps.mp4'; dst = self.data / 'inputs' / nx
         if not dst.is_file():
             ff = self._ffmpeg()
             if not ff: return x, src
-            rc, out, err = run([ff, '-v', 'error', '-y', '-i', str(src), '-vf', 'fps=16', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(dst)], timeout=600)
+            rc, out, err = run([ff, '-v', 'error', '-y', '-i', str(src), '-vf', f'fps={fps}', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(dst)], timeout=600)
             if rc != 0 or not dst.is_file(): raise RuntimeError((err or out)[-200:])
-        self.log.w(f'生圖：#{jid} 影片換裝：原影片每秒 {vi["fps"]:.0f} 格 → 轉成 16 格（{vi["dur"]:.1f} 秒，長度不變）')
+        self.log.w(f'生圖：#{jid} 原影片每秒 {vi["fps"]:.0f} 格 → 轉成 {fps} 格（{vi["dur"]:.1f} 秒，長度不變）')
         return nx, dst
 
     IA_NAME = '🗣 照聲音對嘴（LTX-2.3）'
@@ -3007,6 +3010,32 @@ class Engine:
             except Exception: pass
         if not dst.is_file() or dst.stat().st_size < 1000: raise comfy.ComfyError('念稿失敗：' + o.stderr.decode('utf-8', 'replace')[-200:])
         d = self.audio_dur(dst); self.log.w(f'生圖：電腦語音（{voice}）念好稿 {nm}（{d:.1f} 秒）'); return nm, d, voice
+
+    LUCY_TAIL = 'Realistic fabric texture with natural folds, wrinkles and lighting that matches the scene.'
+
+    def _lucy_fix(self, prompt, vid, jid):
+        """V0.4.52 👗 Lucy Edit 1.1（Wan2.2 5B）：照影片比例、長邊照顯示卡（12GB：832）、最多 81 格（每秒 24 格約 3.4 秒）、
+        提示詞：官方建議用 Change 開頭、20～30 個字描述材質／版型；只打中文短句就幫它包一下."""
+        vi = self.video_info(vid); g = self.perf.gpu or {}; vram = (g.get('mem_t') or 12288) / 1024
+        side = int(self.cfg.get('lucy_side') or (832 if vram <= 12.5 else 1024 if vram <= 16.5 else 1280))
+        cap = int(self.cfg.get('lucy_frames') or 81)
+        w0, h0 = max(1, vi['w']), max(1, vi['h']); k = side / max(w0, h0)
+        W, H = max(32, int(w0 * k) // 32 * 32), max(32, int(h0 * k) // 32 * 32)
+        n = min(cap, int(vi['frames'])); n = max(5, (n - 1) // 4 * 4 + 1)
+        pos = comfy.analyze(prompt).get('pos')
+        for key, v in prompt.items():
+            c = v.get('class_type'); ins = v.get('inputs') or {}
+            if c == 'ResizeImageMaskNode':
+                ins['resize_type.width'], ins['resize_type.height'] = W, H
+                if ins.get('scale_method') == 'center': ins['scale_method'] = 'lanczos'
+            elif c == 'ImageFromBatch' and not comfy.is_link(ins.get('length')): ins['length'] = n
+            elif c == 'CreateVideo' and not comfy.is_link(ins.get('fps')): ins['fps'] = round(vi['fps'], 3)
+        if pos and isinstance(prompt[pos[0]]['inputs'].get(pos[1]), str):
+            t = prompt[pos[0]]['inputs'][pos[1]].strip().rstrip('。.')
+            if t and not re.match(r'(change|replace|add|remove|transform|make|turn)\b', t, re.I): t = f'Change the outfit of the person: {t}'
+            if t and 'fabric texture' not in t: t += '. ' + self.LUCY_TAIL
+            prompt[pos[0]]['inputs'][pos[1]] = t
+        self.log.w(f'生圖：#{jid} 👗 Lucy：顯示卡 {vram:.0f}GB → {W}×{H}、{n} 格（{n / max(1, vi["fps"]):.1f} 秒）；原影片 {w0}×{h0}')
 
     def _capy_fix(self, prompt, vid, jid, info=None):
         """V0.4.41 影片換裝（Capybara）：範本是 960×960、121 格（給大顯示卡）。3060 12GB 會在 CLIPVisionEncode 爆顯存（一次吃整支影片）。
@@ -3313,9 +3342,12 @@ class Engine:
             try: L = [x for x in json.loads(J.get('imgs') or '[]') if x] or ([J['img']] if J['img'] else [])
             except Exception: L = [J['img']] if J['img'] else []
             img = []; vid_local = None
-            capy = bool(re.search(r'影片換裝|capybara', J['wf'] or '', re.I))
+            capy = bool(re.search(r'影片換裝|capybara', J['wf'] or '', re.I)); lucy = 'Lucy' in (J['wf'] or '')
             for i, x in enumerate(L):
                 src = self.data / 'inputs' / x
+                if lucy and self.is_video_name(x):                                   # V0.4.52 Lucy：每秒 24 格（官方範例）
+                    try: x, src = self._to16(x, src, jid, 24)
+                    except Exception as ex: self.log.w(f'生圖：#{jid} 轉 24 格失敗（用原影片）：{ex}')
                 if capy and self.is_video_name(x):                                   # V0.4.41 影片換裝：先轉成每秒 16 格（格數少一半，顯示卡記憶體才夠；長度不變）
                     try: x, src = self._to16(x, src, jid)
                     except Exception as ex: self.log.w(f'生圖：#{jid} 轉 16 格失敗（用原影片）：{ex}')
@@ -3387,6 +3419,8 @@ class Engine:
                 pic = next((x for x in L if not self.is_video_name(x)), None)
                 J['msg'] = '上傳聲音到 ComfyUI…'; an = C.upload('cr_' + str(aud), ap.read_bytes())
                 self._ia2v_fix(prompt, wf, an, self.audio_dur(ap), self.img_size(self.data / 'inputs' / pic) if pic else (1024, 1024), jid)
+            if any(v.get('class_type') == 'LucyConditionConcatNode' for v in prompt.values()) and vid_local is not None:   # V0.4.52 👗 Lucy：尺寸、格數照影片和顯示卡
+                self._lucy_fix(prompt, vid_local, jid)
             if any(v.get('class_type') == 'HunyuanVideo15ImageToVideo' for v in prompt.values()) and vid_local is not None:   # V0.4.41 影片換裝：照顯示卡大小調格數、尺寸
                 try: self._capy_fix(prompt, vid_local, jid, self._obj_info(C))
                 except Exception as ex: self.log.w(f'生圖：#{jid} 影片換裝調整失敗（照範本跑）：{ex}')

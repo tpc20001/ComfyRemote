@@ -409,7 +409,7 @@ def t_gen():
     wf = comfy.load_workflow((APP / 'wf_GROK.json').read_bytes()); api, info = comfy.prepare(wf, 'x.jpg', '測試')
     assert api['117']['class_type'] == 'LoadImage' and api['5']['inputs']['prompt'] == '測試' and '119' not in api and '131' in api, info
     d = tempfile.mkdtemp(); E = core.Engine(d, version='0.0.1'); E.cfg.set('bg_ramp_sec', 0); E.cfg.set('comfy_url', f'http://127.0.0.1:{port}')
-    assert E.comfy_status(True)['ok'] and sorted(w['name'] for w in E.gen_workflows()) == ['GROK 改圖', 'GROK 改圖（INT8 快）', 'GROK 改圖（快速）', '三張圖合併（人物＋衣服＋場景）', '兩張圖合併', '兩張圖合併（INT8 快）']   # V0.1.15 影片換主角拿掉了
+    assert E.comfy_status(True)['ok'] and sorted(w['name'] for w in E.gen_workflows()) == ['GROK 改圖', 'GROK 改圖（INT8 快）', 'GROK 改圖（快速）', '三張圖合併（人物＋衣服＋場景）', '兩張圖合併', '兩張圖合併（INT8 快）', '👗 Lucy 只換衣服（測試）']   # V0.1.15 影片換主角拿掉了
     shutil.copy2(str(APP / 'wf_animate2.json'), str(E.data / 'workflows' / '影片換主角.json'))                                # 分段功能還在：測試自己放回去
     W2 = next(w for w in E.gen_workflows() if w['name'] == '兩張圖合併'); assert W2['n_img'] == 2 and len(W2['slots']) == 2, W2
     W3 = next(w for w in E.gen_workflows() if w['name'] == '兩張圖合併（INT8 快）'); assert W3['n_img'] == 2 and W3['slots'] == ['圖一：人物', '圖二：衣服／場景／動作'] and W3['pos'], W3   # V0.2.36
@@ -812,6 +812,14 @@ def t_lineup():
         assert 'fabric texture' in api[A['pos'][0]]['inputs'][A['pos'][1]] and (api.get('kp_txt', {}).get('inputs', {}).get('text') == want) and ((cv['inputs']['images'] == ['kp_mix', 0]) == bool(want)), (txt, cv)
         if want: assert api[api['kp_mix']['inputs']['destination'][0]]['class_type'] == 'VAEDecode' and api[api['kp_mix']['inputs']['source'][0]]['class_type'] == 'ResizeImageMaskNode'
     print('    ✔ 👗 影片換裝：原本的臉和手貼回去（提示詞改到就不貼）')
+    I3 = dict(I); I3['LucyConditionConcatNode'] = {'input': {'required': {'model': ['MODEL'], 'concat_latent': ['LATENT']}}, 'input_order': {'required': ['model', 'concat_latent']}}   # V0.4.52 👗 Lucy 只換衣服
+    api, _ = comfy.prepare(comfy.load_workflow((APP / 'wf_lucy.json').read_text(encoding='utf-8')), 'v.mp4', '換成粉色旗袍', get_info=I3.get); A = comfy.analyze(api)
+    assert A['kinds'] == ['video'] and [api[k]['class_type'] for k in A['outputs']] == ['SaveVideo'], A
+    Fk = types.SimpleNamespace(cfg={}, perf=types.SimpleNamespace(gpu={'mem_t': 12288}), log=types.SimpleNamespace(w=lambda *a: None), video_info=lambda p: {'w': 1080, 'h': 1920, 'fps': 24, 'frames': 120, 'dur': 5}, LUCY_TAIL=core.Engine.LUCY_TAIL)
+    core.Engine._lucy_fix(Fk, api, 'v', 1); V = {v['class_type']: v['inputs'] for v in api.values()}
+    assert (V['ResizeImageMaskNode']['resize_type.width'], V['ResizeImageMaskNode']['resize_type.height']) == (448, 832) and V['ImageFromBatch']['length'] == 81 and V['CreateVideo']['fps'] == 24, V
+    assert api[A['pos'][0]]['inputs'][A['pos'][1]].startswith('Change the outfit of the person: 換成粉色旗袍') and 'fabric texture' in api[A['pos'][0]]['inputs'][A['pos'][1]]
+    print('    ✔ 👗 Lucy：直的影片 448×832、81 格、提示詞用 Change 開頭')
     import types, tempfile as _tf                                            # 👤 人物庫接到新模型的參考圖入口
     pd = pathlib.Path(_tf.mkdtemp()); (pd / 'a01').mkdir(); (pd / 'a01' / 'p.jpg').write_bytes(b'x')
     St = types.SimpleNamespace(people_in=lambda t: [{'code': 'a01', 'photos': ['p.jpg']}], cfg={'people_refs': 3}, log=types.SimpleNamespace(w=lambda *a: None), _pdir=lambda: pd)
