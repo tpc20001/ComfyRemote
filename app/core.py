@@ -2883,6 +2883,40 @@ class Engine:
             for k in [k for k in prompt if k not in keep]: prompt.pop(k, None)
         self.log.w(f'生圖：#{jid} 影片換角色：{n} 段的提示詞換成' + ('你打的' if (J.get('prompt') or '').strip() else '中性描述（保留原影片背景）') + (f'、找人的字改成 person' if m else '') + ('、拿掉第一段預覽' if prev else ''))
 
+    def _to16(self, x, src, jid):
+        """影片轉成每秒 16 格（已經是就不轉；轉過的留著下次用）."""
+        vi = self.video_info(src)
+        if vi['fps'] <= 16.5: return x, src
+        nx = Path(x).stem + '_16fps.mp4'; dst = self.data / 'inputs' / nx
+        if not dst.is_file():
+            ff = self._ffmpeg()
+            if not ff: return x, src
+            rc, out, err = run([ff, '-v', 'error', '-y', '-i', str(src), '-vf', 'fps=16', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(dst)], timeout=600)
+            if rc != 0 or not dst.is_file(): raise RuntimeError((err or out)[-200:])
+        self.log.w(f'生圖：#{jid} 影片換裝：原影片每秒 {vi["fps"]:.0f} 格 → 轉成 16 格（{vi["dur"]:.1f} 秒，長度不變）')
+        return nx, dst
+
+    def _capy_fix(self, prompt, vid, jid):
+        """V0.4.41 影片換裝（Capybara）：範本是 960×960、121 格（給大顯示卡）。3060 12GB 會在 CLIPVisionEncode 爆顯存（一次吃整支影片）。
+        → 長邊照顯示卡縮（12GB：640）、保持影片比例（不裁成正方形）、格數照影片長度（12GB 最多 65 格＝16 格／秒 4 秒）、輸出每秒格數＝影片的."""
+        vi = self.video_info(vid); g = self.perf.gpu or {}; vram = (g.get('mem_t') or 12288) / 1024
+        side = int(self.cfg.get('vedit_side') or (640 if vram <= 12.5 else 832 if vram <= 16.5 else 960))
+        cap = int(self.cfg.get('vedit_frames') or (65 if vram <= 12.5 else 97 if vram <= 16.5 else 121))
+        w0, h0 = max(1, vi['w']), max(1, vi['h']); k = side / max(w0, h0)
+        W, H = max(16, int(w0 * k) // 16 * 16), max(16, int(h0 * k) // 16 * 16)
+        n = min(cap, int(vi['frames'])); n = max(5, (n - 1) // 4 * 4 + 1)
+        for v in prompt.values():
+            c = v.get('class_type'); ins = v.get('inputs') or {}
+            if c == 'HunyuanVideo15ImageToVideo':
+                if not comfy.is_link(ins.get('length')): ins['length'] = n
+                for key, val in (('width', W), ('height', H)):
+                    x = ins.get(key)
+                    if comfy.is_link(x) and prompt.get(str(x[0]), {}).get('class_type') == 'PrimitiveInt': prompt[str(x[0])]['inputs']['value'] = val
+                    elif not comfy.is_link(x): ins[key] = val
+            elif c == 'ImageFromBatch' and not comfy.is_link(ins.get('length')): ins['length'] = n
+            elif c == 'CreateVideo' and not comfy.is_link(ins.get('fps')): ins['fps'] = round(vi['fps'], 3)
+        self.log.w(f'生圖：#{jid} 影片換裝：顯示卡 {vram:.0f}GB → {W}×{H}、{n} 格（{n / max(1, vi["fps"]):.1f} 秒）、每秒 {vi["fps"]:.0f} 格；原影片 {w0}×{h0}、{vi["frames"]} 格')
+
     def blank_prompt(self, name):
         """V0.4.34 沒打提示詞時要送什麼：照流程名稱給一句中性描述（保持照片原樣），看不出來就留白——不用範本自己的預設字（那些都是範本例子，不是你要的）."""
         n = str(name or '')
@@ -3069,9 +3103,14 @@ class Engine:
             try: L = [x for x in json.loads(J.get('imgs') or '[]') if x] or ([J['img']] if J['img'] else [])
             except Exception: L = [J['img']] if J['img'] else []
             img = []; vid_local = None
+            capy = bool(re.search(r'影片換裝|capybara', J['wf'] or '', re.I))
             for i, x in enumerate(L):
-                J['msg'] = '上傳到 ComfyUI…' + (f'（{i + 1}／{len(L)}）' if len(L) > 1 else ''); img.append(C.upload('cr_' + x, (self.data / 'inputs' / x).read_bytes()))
-                if self.is_video_name(x) and vid_local is None: vid_local = self.data / 'inputs' / x
+                src = self.data / 'inputs' / x
+                if capy and self.is_video_name(x):                                   # V0.4.41 影片換裝：先轉成每秒 16 格（格數少一半，顯示卡記憶體才夠；長度不變）
+                    try: x, src = self._to16(x, src, jid)
+                    except Exception as ex: self.log.w(f'生圖：#{jid} 轉 16 格失敗（用原影片）：{ex}')
+                J['msg'] = '上傳到 ComfyUI…' + (f'（{i + 1}／{len(L)}）' if len(L) > 1 else ''); img.append(C.upload('cr_' + x, src.read_bytes()))
+                if self.is_video_name(x) and vid_local is None: vid_local = src
             try: P = json.loads(J.get('params') or '{}')
             except Exception: P = {}
             cr = ((wf.get('extra') or {}).get('cr') or {}) if isinstance(wf, dict) else {}; ptxt = J['prompt']
@@ -3130,6 +3169,9 @@ class Engine:
                         ex = str((v.get('inputs') or {}).get('expression') or ''); ins = v['inputs']
                         if re.search(r'\bb\b', ex) and 'values.b' not in ins: ins['values.b'] = 81
                         if re.search(r'\bc\b', ex) and 'values.c' not in ins: ins['values.c'] = 5
+            if any(v.get('class_type') == 'HunyuanVideo15ImageToVideo' for v in prompt.values()) and vid_local is not None:   # V0.4.41 影片換裝：照顯示卡大小調格數、尺寸
+                try: self._capy_fix(prompt, vid_local, jid)
+                except Exception as ex: self.log.w(f'生圖：#{jid} 影片換裝調整失敗（照範本跑）：{ex}')
             if any(v.get('class_type') == 'WanSCAILToVideo' for v in prompt.values()):   # V0.4.30 影片換角色：範本自己的「蘋果園」提示詞、「girl, handkerchief」去背字不能留
                 try: self._scail_fix(prompt, J, jid)
                 except Exception as ex: self.log.w(f'生圖：#{jid} 影片換角色調整失敗（照範本跑）：{ex}')
