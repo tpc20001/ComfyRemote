@@ -815,11 +815,20 @@ def t_lineup():
     I3 = dict(I); I3['LucyConditionConcatNode'] = {'input': {'required': {'model': ['MODEL'], 'concat_latent': ['LATENT']}}, 'input_order': {'required': ['model', 'concat_latent']}}   # V0.4.52 👗 Lucy 只換衣服
     api, _ = comfy.prepare(comfy.load_workflow((APP / 'wf_lucy.json').read_text(encoding='utf-8')), 'v.mp4', '換成粉色旗袍', get_info=I3.get); A = comfy.analyze(api)
     assert A['kinds'] == ['video'] and [api[k]['class_type'] for k in A['outputs']] == ['SaveVideo'], A
-    Fk = types.SimpleNamespace(cfg={}, perf=types.SimpleNamespace(gpu={'mem_t': 12288}), log=types.SimpleNamespace(w=lambda *a: None), video_info=lambda p: {'w': 1080, 'h': 1920, 'fps': 24, 'frames': 120, 'dur': 5}, LUCY_TAIL=core.Engine.LUCY_TAIL)
+    Fk = types.SimpleNamespace(cfg={}, perf=types.SimpleNamespace(gpu={'mem_t': 12288}), log=types.SimpleNamespace(w=lambda *a: None), video_info=lambda p: {'w': 1080, 'h': 1920, 'fps': 24, 'frames': 120, 'dur': 5}, LUCY_TAIL=core.Engine.LUCY_TAIL, LUCY_K=core.Engine.LUCY_K)
     core.Engine._lucy_fix(Fk, api, 'v', 1); V = {v['class_type']: v['inputs'] for v in api.values()}
     assert (V['ResizeImageMaskNode']['resize_type.width'], V['ResizeImageMaskNode']['resize_type.height']) == (448, 832) and V['ImageFromBatch']['length'] == 81 and V['CreateVideo']['fps'] == 24, V
     assert api[A['pos'][0]]['inputs'][A['pos'][1]].startswith('Change the outfit of the person: 換成粉色旗袍') and 'fabric texture' in api[A['pos'][0]]['inputs'][A['pos'][1]]
     print('    ✔ 👗 Lucy：直的影片 448×832、81 格、提示詞用 Change 開頭')
+    _ld = pathlib.Path(tempfile.mkdtemp()); (_ld / 'inputs').mkdir(); (_ld / 'inputs' / 'prev.mp4').write_bytes(b'x' * 100)   # V0.4.56 Lucy 長片第 2 段：開頭接上一段最後 5 格、做完切掉
+    api, _ = comfy.prepare(comfy.load_workflow((APP / 'wf_lucy.json').read_text(encoding='utf-8')), 'v.mp4', 'x', get_info=I3.get)
+    Fk.data = _ld; Fk.LUCY_K = core.Engine.LUCY_K; Fk.video_info = lambda p: {'w': 1080, 'h': 1920, 'fps': 24, 'frames': 200 if str(p).endswith('v') else 76, 'dur': 8}
+    _C = types.SimpleNamespace(upload=lambda n, b: n)
+    R2 = core.Engine._lucy_fix(Fk, api, 'v', 2, {'start': 81, 'prev': 'prev.mp4'}, _C)
+    assert R2 == {'F': 200, 'n': 76, 'start': 81} and api['ls_tail']['inputs']['batch_index'] == 71 and api['ls_cut']['inputs'] == {'image': api['ls_cut']['inputs']['image'], 'batch_index': 5, 'length': 76}, (R2, api.get('ls_tail'))
+    _ifb = next(v for k, v in api.items() if v['class_type'] == 'ImageFromBatch' and not k.startswith('ls_'))['inputs']; assert (_ifb['batch_index'], _ifb['length']) == (81, 76), _ifb
+    assert api[next(k for k, v in api.items() if v['class_type'] == 'VAEEncode')]['inputs']['pixels'] == ['ls_cat', 0] and api[next(k for k, v in api.items() if v['class_type'] == 'CreateVideo')]['inputs']['images'] == ['ls_cut', 0]
+    print('    ✔ 👗 Lucy 長片：第 2 段從 81 格接著做、開頭接上一段最後 5 格')
     import tempfile as _tf2; _md = pathlib.Path(_tf2.mkdtemp()); (_md / 'diffusion_models').mkdir(); (_md / 'vae').mkdir()   # V0.4.53 💾 模型佔硬碟：只算模型資料夾的檔案大小
     (_md / 'diffusion_models' / 'a.safetensors').write_bytes(b'0' * 3000); (_md / 'vae' / 'b.safetensors').write_bytes(b'0' * 1000)
     Fd = types.SimpleNamespace(mdl_dirs=lambda: {'diffusion_models': [str(_md / 'diffusion_models')], 'unet': [str(_md / 'diffusion_models')], 'vae': [str(_md / 'vae')]}, log=types.SimpleNamespace(err=print), __dict__={})
@@ -830,6 +839,12 @@ def t_lineup():
         time.sleep(0.05)
     _v = Fd._cdisk['v']; assert _v['models'] == 4000 and _v['files'] == 2 and _v['kinds'] == {'diffusion_models': 3000, 'vae': 1000} and _v['total'] > 0, _v
     print('    ✔ 💾 模型佔硬碟：同一個資料夾不重複算')
+    _jd = pathlib.Path(tempfile.mkdtemp()); _L = core.Log(_jd); del _L.taps   # V0.4.56 熱更新後 LOG 是舊的（沒有 taps）：紀錄還是要有每 5 秒那幾行和結尾
+    Ej = core.Engine.__new__(core.Engine); Ej.data = _jd; Ej.version = 't'; Ej.log = _L; Ej.perf = types.SimpleNamespace(gpu={}, cpu=1.0, ram_used=1, ram_total=2, commit_used=1, commit_total=2)
+    Ej.db = types.SimpleNamespace(one=lambda *a: {'state': 'done', 'msg': '', 'dur': 1}, x=lambda *a: None); Ej.comfy_st = {}
+    _st = Ej._joblog_start({'id': 7, 'wf': 'w', 'prompt': 'p'}); time.sleep(0.3); Ej._joblog_stop(_st, {'id': 7})
+    _t = Ej.joblog_path(7).read_text(encoding='utf-8'); assert '| CPU 1%' in _t and '#7 結束' in _t, _t
+    print('    ✔ 📋 紀錄：熱更新後（舊的 LOG）每 5 秒的資料和結尾都有')
     import types, tempfile as _tf                                            # 👤 人物庫接到新模型的參考圖入口
     pd = pathlib.Path(_tf.mkdtemp()); (pd / 'a01').mkdir(); (pd / 'a01' / 'p.jpg').write_bytes(b'x')
     St = types.SimpleNamespace(people_in=lambda t: [{'code': 'a01', 'photos': ['p.jpg']}], cfg={'people_refs': 3}, log=types.SimpleNamespace(w=lambda *a: None), _pdir=lambda: pd)
@@ -926,6 +941,11 @@ def t_video(E, F, img):
     assert len({E.db.one('SELECT batch FROM gen_jobs WHERE id=?', (r['id'],))[0] for r in L3}) == 1, '長片沒有收成同一組'
     fo = json.loads(L3[-1]['outs']); assert len(fo) == 2 and '長片_3段' in fo[1] and E.gen_file(fo[1]), fo
     print('    ✔ 🎞 長片：三段自動接龍、最後接成一支')
+    (j9,) = E.gen_add('長片測試', 'z', img, chain={'kind': 'stage', 'wf': '長片測試', 'multi': [{'lang': 'ja', 'lines': ['x']}], 'place': 'p'})   # V0.4.56 chain 整個存（之前只留 6 個欄位）
+    assert json.loads(E.db.one('SELECT chain FROM gen_jobs WHERE id=?', (j9,))['chain'])['multi'][0]['lang'] == 'ja'
+    for _ in range(300):
+        time.sleep(0.1)
+        if E.db.one('SELECT state FROM gen_jobs WHERE id=?', (j9,))['state'] in ('done', 'fail'): break
     pr = subprocess.run([fp, '-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', str(out)], capture_output=True, text=True).stdout.split()
     assert 'video' in pr and 'audio' in pr, pr
     F.STATE['info'].clear(); E.info_fresh.discard('UNETLoader'); E.comfy_info.pop('UNETLoader', None)

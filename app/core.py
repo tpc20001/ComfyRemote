@@ -2147,8 +2147,8 @@ class Engine:
         mask = mask if _safe(mask) else ''; ref = ref if _safe(ref) else ''
         if mask and img and (self.data / 'inputs' / str(mask)).is_file() and not self.is_video_name(img):
             self.db.x(f'UPDATE gen_jobs SET mask=?, cue=? WHERE id IN ({",".join("?" * len(ids))})', [str(mask), cue if cue in ('gray', 'red') else ''] + ids)
-        if isinstance(chain, dict) and chain.get('wf'):
-            self.db.x(f'UPDATE gen_jobs SET chain=? WHERE id IN ({",".join("?" * len(ids))})', [json.dumps({k: chain.get(k) for k in ('kind', 'wf', 'prompt', 'params', 'prompts', 'segs')}, ensure_ascii=False)] + ids)
+        if isinstance(chain, dict) and chain.get('kind'):                   # V0.4.56 整個存下來（之前只留 6 個欄位：產品介紹的台詞／語言、變形、實拍影片＋產品的設定都被丟掉，後面那段不會接著做）
+            self.db.x(f'UPDATE gen_jobs SET chain=? WHERE id IN ({",".join("?" * len(ids))})', [json.dumps(chain, ensure_ascii=False)[:200000]] + ids)
         if ref and (self.data / 'inputs' / str(ref)).is_file() and not self.is_video_name(ref):
             self.db.x(f'UPDATE gen_jobs SET ref=? WHERE id IN ({",".join("?" * len(ids))})', [str(ref)] + ids)
         with self.lock: self.gen_q.extend(ids)
@@ -2894,6 +2894,15 @@ class Engine:
         if not out.is_file(): raise comfy.ComfyError('接影片失敗')
         return str(out.relative_to(self.data)).replace('\\', '/')
 
+    def video_add_audio(self, rel, orig):
+        """V0.4.56 長片接好後放回原影片的聲音（照影片長度截）→ 新檔的相對路徑；原影片沒有聲音就照舊."""
+        ff = self._ffmpeg(); p = self.gen_file(rel); src = self.data / 'inputs' / str(orig or '')
+        if not ff or p is None or not orig or not src.is_file(): return rel
+        out = p.with_name(p.stem + '_有聲.mp4'); kw = {'creationflags': 0x08000000} if IS_WIN else {}
+        r = subprocess.run([ff, '-v', 'error', '-y', '-i', str(p), '-i', str(src), '-map', '0:v:0', '-map', '1:a:0?', '-c:v', 'copy', '-c:a', 'aac', '-shortest', str(out)], capture_output=True, timeout=600, **kw)
+        if r.returncode or not out.is_file(): return rel
+        return str(out.relative_to(self.data)).replace('\\', '/')
+
     def gen_gif(self, rel, width=480, fps=12):
         """V0.2.92 影片 → GIF（LINE、聊天軟體可以直接動）：ffmpeg 兩段式調色盤，存在影片旁邊；做過就直接給."""
         p = self.gen_file(rel)
@@ -3044,7 +3053,9 @@ class Engine:
 
     LUCY_TAIL = 'Realistic fabric texture with natural folds, wrinkles and lighting that matches the scene.'
 
-    def _lucy_fix(self, prompt, vid, jid):
+    LUCY_K = 5   # 長片：每段開頭放上一段結果的最後 5 格（Wan 的 VAE 一格＋四格一組 → 剛好兩個 latent 格）
+
+    def _lucy_fix(self, prompt, vid, jid, seg=None, C=None):
         """V0.4.52 👗 Lucy Edit 1.1（Wan2.2 5B）：照影片比例、長邊照顯示卡（12GB：832）、最多 81 格（每秒 24 格約 3.4 秒）、
         提示詞：官方建議用 Change 開頭、20～30 個字描述材質／版型；只打中文短句就幫它包一下."""
         vi = self.video_info(vid); g = self.perf.gpu or {}; vram = (g.get('mem_t') or 12288) / 1024
@@ -3052,21 +3063,37 @@ class Engine:
         cap = int(self.cfg.get('lucy_frames') or 81)
         w0, h0 = max(1, vi['w']), max(1, vi['h']); k = side / max(w0, h0)
         W, H = max(32, int(w0 * k) // 32 * 32), max(32, int(h0 * k) // 32 * 32)
-        n = min(cap, int(vi['frames'])); n = max(5, (n - 1) // 4 * 4 + 1)
-        pos = comfy.analyze(prompt).get('pos')
+        F = int(vi['frames']); n = min(cap, F); n = max(5, (n - 1) // 4 * 4 + 1)
+        pos = comfy.analyze(prompt).get('pos'); K = self.LUCY_K; start = 0; nn = n
+        if seg and isinstance(seg, dict) and seg.get('prev'):               # V0.4.56 長片第 2 段起：開頭接上一段結果的最後 K 格 → 衣服接得上，做完再把這 K 格切掉
+            start = int(seg.get('start') or 0); nn = max(4, min(cap - K, F - start)); tot = (K + nn - 1) // 4 * 4 + 1; nn = tot - K
+            pv = self.data / 'inputs' / str(seg['prev'])
+            if not pv.is_file() or C is None: raise comfy.ComfyError('長片：上一段的結果不見了')
+            pn = int(self.video_info(pv)['frames']); up = C.upload('cr_' + pv.name, pv.read_bytes())
+            rs = next(k for k, v in prompt.items() if v.get('class_type') == 'ResizeImageMaskNode')
+            enc = next(k for k, v in prompt.items() if v.get('class_type') == 'VAEEncode')
+            cv = next(k for k, v in prompt.items() if v.get('class_type') == 'CreateVideo')
+            T = lambda k, c, **i: prompt.__setitem__(k, {'class_type': c, 'inputs': i, '_meta': {'title': '長片：接上一段'}})
+            T('ls_lv', 'LoadVideo', file=up); T('ls_gc', 'GetVideoComponents', video=['ls_lv', 0])
+            T('ls_tail', 'ImageFromBatch', image=['ls_gc', 0], batch_index=max(0, pn - K), length=K)
+            rsi = dict(prompt[rs]['inputs']); rsi['input'] = ['ls_tail', 0]; prompt['ls_rs'] = {'class_type': 'ResizeImageMaskNode', 'inputs': rsi}
+            T('ls_cat', 'ImageBatch', image1=['ls_rs', 0], image2=[rs, 0]); prompt[enc]['inputs']['pixels'] = ['ls_cat', 0]
+            T('ls_cut', 'ImageFromBatch', image=prompt[cv]['inputs']['images'], batch_index=K, length=nn); prompt[cv]['inputs']['images'] = ['ls_cut', 0]
+            n = nn
         for key, v in prompt.items():
             c = v.get('class_type'); ins = v.get('inputs') or {}
             if c == 'ResizeImageMaskNode':
                 ins['resize_type.width'], ins['resize_type.height'] = W, H
                 if ins.get('scale_method') == 'center': ins['scale_method'] = 'lanczos'
-            elif c == 'ImageFromBatch' and not comfy.is_link(ins.get('length')): ins['length'] = n
+            elif c == 'ImageFromBatch' and key not in ('ls_tail', 'ls_cut') and not comfy.is_link(ins.get('length')): ins['length'] = n; ins['batch_index'] = start
             elif c == 'CreateVideo' and not comfy.is_link(ins.get('fps')): ins['fps'] = round(vi['fps'], 3)
         if pos and isinstance(prompt[pos[0]]['inputs'].get(pos[1]), str):
             t = prompt[pos[0]]['inputs'][pos[1]].strip().rstrip('。.')
             if t and not re.match(r'(change|replace|add|remove|transform|make|turn)\b', t, re.I): t = f'Change the outfit of the person: {t}'
             if t and 'fabric texture' not in t: t += '. ' + self.LUCY_TAIL
             prompt[pos[0]]['inputs'][pos[1]] = t
-        self.log.w(f'生圖：#{jid} 👗 Lucy：顯示卡 {vram:.0f}GB → {W}×{H}、{n} 格（{n / max(1, vi["fps"]):.1f} 秒）；原影片 {w0}×{h0}')
+        self.log.w(f'生圖：#{jid} 👗 Lucy：顯示卡 {vram:.0f}GB → {W}×{H}、{n} 格（{n / max(1, vi["fps"]):.1f} 秒）；原影片 {w0}×{h0}' + (f'；長片從第 {start} 格（{start / 24:.1f} 秒）接著做' if start else ''))
+        return {'F': F, 'n': n, 'start': start}
 
     def _capy_fix(self, prompt, vid, jid, info=None):
         """V0.4.41 影片換裝（Capybara）：範本是 960×960、121 格（給大顯示卡）。3060 12GB 會在 CLIPVisionEncode 爆顯存（一次吃整支影片）。
@@ -3299,7 +3326,11 @@ class Engine:
         w(f'照片／影片：{J.get("imgs") or J.get("img") or ""}　參數：{J.get("params") or "{}"}')
         w(f'電腦：記憶體 {gb(self.perf.ram_total)} GB　顯示卡 {g.get("name", "?")} 顯存 {(g.get("mem_t") or 0) / 1024:.1f} GB　驅動 {g.get("drv", "?")}')
         w('欄位：時間 經過 | 進度 | CPU | 記憶體 已用/總共 | 認可（超過記憶體＝在借 SSD） | 顯示卡使用率 | 顯存 已用/總共 | 溫度')
-        st['tap'] = lambda line: w('  ' + line); self.log.taps.append(st['tap'])
+        st['tap'] = lambda line: w('  ' + line)
+        try:                                                                 # V0.4.56 找到了：熱更新後 LOG 還是舊的那個（沒有 taps）→ 這裡出錯，整個紀錄就只剩開頭
+            if not isinstance(getattr(self.log, 'taps', None), list): self.log.taps = []
+            self.log.taps.append(st['tap'])
+        except Exception as ex: w(f'（過程紀錄抄不到：{type(ex).__name__}: {ex}；重開 ComfyRemote 一次就會有）')
         def loop():
             while not st['stop']:
                 try:
@@ -3396,7 +3427,8 @@ class Engine:
                 if self.is_video_name(x) and vid_local is None: vid_local = src
             try: P = json.loads(J.get('params') or '{}')
             except Exception: P = {}
-            aud = P.pop('_audio', None) if isinstance(P, dict) else None          # V0.4.47 🗣 照聲音對嘴：聲音檔（inputs 裡的檔名）
+            aud = P.pop('_audio', None) if isinstance(P, dict) else None
+            lseg = P.pop('_seg', None) if isinstance(P, dict) else None          # V0.4.56 👗 Lucy 長片：這是第幾段（從第幾格開始、上一段的結果）          # V0.4.47 🗣 照聲音對嘴：聲音檔（inputs 裡的檔名）
             cr = ((wf.get('extra') or {}).get('cr') or {}) if isinstance(wf, dict) else {}; ptxt = J['prompt']
             ptpl = {self.SIMPLE_NAME: self.SIMPLE_TPL, self.FL_NAME: self.FL_TPL, self.FAST_NAME: self.SIMPLE_TPL, self.FAST_FL_NAME: self.FL_TPL}.get(J['wf']) or cr.get('prompt_tpl')   # V0.2.40 照官方 H3 提示詞格式（程式裡的最新版，不用重做流程）
             if ptpl and ptxt.strip() and not re.search(r'Scene\s*:|Shot\s*\d|<Picture|<Video|subject_definitions|integrated_multimodal_description', ptxt):
@@ -3461,7 +3493,12 @@ class Engine:
                 J['msg'] = '上傳聲音到 ComfyUI…'; an = C.upload('cr_' + str(aud), ap.read_bytes())
                 self._ia2v_fix(prompt, wf, an, self.audio_dur(ap), self.img_size(self.data / 'inputs' / pic) if pic else (1024, 1024), jid)
             if any(v.get('class_type') == 'LucyConditionConcatNode' for v in prompt.values()) and vid_local is not None:   # V0.4.52 👗 Lucy：尺寸、格數照影片和顯示卡
-                self._lucy_fix(prompt, vid_local, jid)
+                LI = self._lucy_fix(prompt, vid_local, jid, lseg, C)
+                if not lseg and not J.get('chain') and LI['F'] > LI['n'] + 8 and self.cfg.get('lucy_long', True):   # 影片比一段長：這段做完自動接著做下一段，最後接成一支
+                    nseg = min(int(self.cfg.get('lucy_max_segs') or 4), 1 + -(-(LI['F'] - LI['n']) // max(1, LI['n'] - self.LUCY_K)))
+                    J['chain'] = json.dumps({'kind': 'lseq', 'F': LI['F'], 'next': LI['n'], 'segs': [], 'left': nseg - 1, 'orig': J.get('img') or '', 'params': P})
+                    self.db.x('UPDATE gen_jobs SET chain=? WHERE id=?', (J['chain'], jid))
+                    self.log.w(f'生圖：#{jid} 👗 Lucy 長片：影片 {LI["F"] / 24:.1f} 秒，分 {nseg} 段做（每段接著上一段的最後 {self.LUCY_K} 格，衣服才會一樣），最後接成一支' + ('（太長了，只做前面這幾段）' if nseg >= int(self.cfg.get('lucy_max_segs') or 4) else ''))
             if any(v.get('class_type') == 'HunyuanVideo15ImageToVideo' for v in prompt.values()) and vid_local is not None:   # V0.4.41 影片換裝：照顯示卡大小調格數、尺寸
                 try: self._capy_fix(prompt, vid_local, jid, self._obj_info(C))
                 except Exception as ex: self.log.w(f'生圖：#{jid} 影片換裝調整失敗（照範本跑）：{ex}')
@@ -3539,6 +3576,23 @@ class Engine:
                                                chain={'kind': 'seq', 'wf': c['wf'], 'prompts': P0[1:], 'params': c.get('params'), 'segs': []} if len(P0) > 1 else None)
                             b0 = int(J.get('batch') or 0) or jid; self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(nid) + 1))})', [b0, jid] + nid)
                             self.log.w(f'生圖：#{jid} 主講人拿產品的圖好了，接著做 {M.get("lang")} {len(P0)} 段講話影片（#{nid[0]} 起）')
+                    if c.get('kind') == 'lseq' and outs and self.is_video_name(outs[0]):   # V0.4.56 👗 Lucy 長片：做好一段 → 下一段（開頭接這段的最後幾格）→ 全部接成一支、放回原影片的聲音
+                        segs = list(c.get('segs') or []) + [outs[0]]; nx = int(c.get('next') or 0); F = int(c.get('F') or 0)
+                        if int(c.get('left') or 0) > 0 and nx < F - 4:
+                            prev = self.gen_reuse(jid, 0); sd = self.db.one('SELECT seed FROM gen_jobs WHERE id=?', (jid,))
+                            step = int(self.cfg.get('lucy_frames') or 81) - self.LUCY_K
+                            pp = dict(c.get('params') or {}); pp['_seg'] = {'start': nx, 'prev': prev}
+                            nid = self.gen_add(J['wf'], J['prompt'], c.get('orig') or J.get('img') or '', J.get('neg') or '', 1, J.get('src') or '電腦',
+                                               seed=int(sd['seed']) if sd and sd['seed'] is not None else -1, params=pp,
+                                               chain={'kind': 'lseq', 'F': F, 'next': nx + step, 'segs': segs, 'left': int(c['left']) - 1, 'orig': c.get('orig'), 'params': c.get('params')})
+                            b0 = int(J.get('batch') or 0) or jid; self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(nid) + 1))})', [b0, jid] + nid)
+                            self.log.w(f'生圖：#{jid} 👗 Lucy 長片第 {len(segs)} 段好了，接著做下一段 #{nid[0]}（從 {nx / 24:.1f} 秒開始）')
+                        elif len(segs) > 1:
+                            fin = self.video_concat(segs)
+                            try: fin = self.video_add_audio(fin, c.get('orig') or '')
+                            except Exception as ex: self.log.w(f'生圖：#{jid} 長片放回聲音失敗（沒有聲音也可以看）：{ex}')
+                            outs.append(fin); self.db.x('UPDATE gen_jobs SET outs=? WHERE id=?', (json.dumps(outs), jid))
+                            self.log.w(f'生圖：#{jid} 👗 Lucy 長片 {len(segs)} 段接好了：{fin}')
                     if c.get('kind') == 'seq' and outs and self.is_video_name(outs[0]):   # V0.3.13 🎞 長片：這段的最後一格接下一段，全部做完接成一支
                         segs = list(c.get('segs') or []) + [outs[0]]; rest = [x for x in (c.get('prompts') or []) if str(x).strip()]
                         if rest:
