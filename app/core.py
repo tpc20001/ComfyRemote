@@ -3281,11 +3281,17 @@ class Engine:
             old = sorted(p.parent.glob('job_*.txt'), key=lambda x: x.stat().st_mtime)[:-150]
             for o in old: o.unlink()
         except Exception: pass
-        st = {'stop': False, 'fh': open(p, 'a', encoding='utf-8'), 'lock': threading.Lock(), 't0': time.time(), 'S': []}
-        def w(line):
+        st = {'stop': False, 'p': p, 'lock': threading.Lock(), 't0': time.time(), 'S': [], 'err': 0}
+        def w(line):                                                         # V0.4.55 每行打開→寫→關（之前一直開著的檔，在 Windows 上後面的行都沒寫進去）；寫失敗會記在 LOG
             with st['lock']:
-                try: st['fh'].write(line + '\n'); st['fh'].flush()
-                except Exception: pass
+                try:
+                    with open(p, 'a', encoding='utf-8', errors='replace') as fh: fh.write(line + '\n')
+                except Exception as ex:
+                    st['err'] += 1
+                    if st['err'] <= 3:
+                        try:
+                            with open(self.log.d / 'app_log.txt', 'a', encoding='utf-8') as fh2: fh2.write(f'[{now_s()}] 工作紀錄寫不進去 #{jid}：{type(ex).__name__}: {ex}\n')
+                        except Exception: pass
         g = self.perf.gpu or {}; gb = lambda b: f'{(b or 0) / 1e9:.1f}'
         w(f'===== #{jid} 開始 {now_s()}　ComfyRemote V{self.version} =====')
         w(f'流程：{J.get("wf")}')
@@ -3304,7 +3310,9 @@ class Engine:
                       f'GPU {g.get("util", "?")}% | 顯存 {(g.get("mem") or 0) / 1024:.1f}/{(g.get("mem_t") or 0) / 1024:.1f} GB | {g.get("temp", "?")}°C')
                     st['S'].append({'e': e, 'gu': g.get('util'), 'vm': g.get('mem'), 'vt': g.get('mem_t'), 'tp': g.get('temp'), 'cpu': P.cpu,
                                     'sw': max(0.0, (P.commit_used - P.ram_total) / 1e9) if P.commit_used and P.ram_total else 0.0, 'nd': nd})
-                except Exception: pass
+                except Exception as ex:                                      # V0.4.55 這一行出錯也寫出來（之前整段吞掉，紀錄就只剩開頭）
+                    st['lerr'] = st.get('lerr', 0) + 1
+                    if st['lerr'] <= 3: w(f'[{time.strftime("%H:%M:%S")}] （這一筆讀不到：{type(ex).__name__}: {ex}）')
                 for _ in range(5):
                     if st['stop']: break
                     time.sleep(1)
@@ -3355,8 +3363,10 @@ class Engine:
                 dg = self.joblog_diag(st['S'], (r2['msg'] if r2 else '') or '', ((self.comfy_st.get('stats') or {}).get('system') or {}).get('argv') if isinstance(self.comfy_st.get('stats'), dict) else None)
                 if dg: self.db.x('UPDATE gen_jobs SET diag=? WHERE id=?', (dg, J['id']))
             except Exception: pass
-            with st['lock']: st['fh'].write((f'🩺 診斷：{dg}\n' if dg else '') + f'===== #{J["id"]} 結束 {now_s()}：{(r["state"] if r else "?")} {(r["msg"] if r else "") or ""}（這一輪 {e // 60} 分 {e % 60} 秒）=====\n\n'); st['fh'].close()
-        except Exception: pass
+            with st['lock']:
+                with open(st['p'], 'a', encoding='utf-8', errors='replace') as fh:
+                    fh.write((f'🩺 診斷：{dg}\n' if dg else '') + f'===== #{J["id"]} 結束 {now_s()}：{(r["state"] if r else "?")} {(r["msg"] if r else "") or ""}（這一輪 {e // 60} 分 {e % 60} 秒）=====\n\n')
+        except Exception: self.log.err('工作紀錄結尾')
 
     def _gen_job(self, J):
         jid = J['id']; t = self.task('gen', f'🎨 #{jid} {J["prompt"][:40]}'); t0 = time.time(); C = None
