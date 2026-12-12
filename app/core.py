@@ -3235,6 +3235,22 @@ class Engine:
                         last = self.gen_reuse(jid, 0)
                         nid = self.gen_add(c['wf'], c.get('prompt') or J['prompt'], img0, '', 1, J.get('src') or '電腦', params=c.get('params') or None, imgs=[img0, last])
                         self.gen_set_batch([jid] + nid); self.log.w(f'生圖：#{jid} 尾幀做好了，接著排首尾幀影片 #{nid[0]}')
+                    if c.get('kind') == 'morph1' and outs and not self.is_video_name(outs[0]):   # V0.4.44 🔄 產品變形：①手上拿著「收起來」的產品好了 → ②同一張圖把產品換成「展開」的樣子
+                        A = self.gen_reuse(jid, 0)
+                        nid = self.gen_add(c['mwf'], c.get('p2') or '', A, '', 1, J.get('src') or '電腦', params=c.get('mparams') or None, imgs=[A, c['open']],
+                                           chain={'kind': 'morph2', 'A': A, 'vwf': c['vwf'], 'vp': c.get('vp') or '', 'vparams': c.get('vparams'), 'rev': c.get('rev')})
+                        b0 = int(J.get('batch') or 0) or jid; self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(nid) + 1))})', [b0, jid] + nid)
+                        self.log.w(f'生圖：#{jid} 變形第 1 張（收起來）好了，接著做第 2 張（展開）#{nid[0]}')
+                    if c.get('kind') == 'morph2' and outs and not self.is_video_name(outs[0]) and c.get('A'):   # ③兩張當首尾幀 → 中間變形的影片
+                        B = self.gen_reuse(jid, 0); a0, b1 = (B, c['A']) if c.get('rev') else (c['A'], B)
+                        nid = self.gen_add(c['vwf'], c.get('vp') or '', a0, '', 1, J.get('src') or '電腦', params=c.get('vparams') or None, imgs=[a0, b1])
+                        b0 = int(J.get('batch') or 0) or jid; self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(nid) + 1))})', [b0, jid] + nid)
+                        self.log.w(f'生圖：#{jid} 變形兩張都好了，接著做變形影片 #{nid[0]}')
+                    if c.get('kind') == 'vprod' and outs and not self.is_video_name(outs[0]) and c.get('video'):   # V0.4.44 📹 實拍影片＋產品：第一格合好產品 → 影片換角色（合好的那張當新的人，原影片的動作、背景照舊）
+                        first = self.gen_reuse(jid, 0)
+                        nid = self.gen_add(c['wf'], c.get('prompt') or '', first, '', 1, J.get('src') or '電腦', params=c.get('params') or None, imgs=[first, c['video']])
+                        b0 = int(J.get('batch') or 0) or jid; self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(nid) + 1))})', [b0, jid] + nid)
+                        self.log.w(f'生圖：#{jid} 第一格放好產品了，接著做整支影片 #{nid[0]}')
                     if c.get('kind') == 'stage' and outs and not self.is_video_name(outs[0]):   # V0.4.42 🎤 產品介紹：合併好的「主講人拿著產品」→ 一段一段講台詞的影片，接成一支
                         P0 = [self.stage_prompt(x, c.get('lang') or 'en', c.get('place') or '') for x in (c.get('lines') or []) if str(x).strip()]
                         if P0:

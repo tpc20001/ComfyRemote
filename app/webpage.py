@@ -720,6 +720,43 @@ function stOpen(){let ov=$('#stOv');if(!ov){ov=document.createElement('div');ov.
       const pr=`The person from image 1 stands ${pl[1]}, holding the product from image 2 in one hand at chest height and presenting it to the camera with a confident smile. Keep the person's face, hairstyle, skin tone and outfit exactly the same as image 1. Keep the product exactly the same shape, color, logo and details as image 2, at a realistic size in the hand. Photorealistic, natural lighting, medium shot from the waist up.`;
       const r=await api('/api/gen_run',{wf:MW,prompt:pr,neg:'',imgs:[a],slots:[[a],[c]],n:1,params:LS.get('gpar:'+MW,{}),chain:{kind:'stage',wf:VW,lines:L,lang,place:pl[1],params:LS.get('gpar:'+VW,{})}});
       if(!r.ok)throw new Error(r.message||'排不進去');ov.style.display='none';toast(`✔ 排好了：先合成主講人拿產品的圖，再接著做 ${L.length} 段講話影片，全部好了會接成一支（在歷史看進度）`,7000);gJobs&&gJobs()}catch(e){toast('✖ '+e.message,6000)}finally{b.disabled=false;b.textContent='▶ 開始做（先合成圖，再一段一段做影片）'}}}
+// V0.4.44 📹 實拍影片＋產品、🔄 產品變形：共用的小視窗
+function xOv(id,title,body){let ov=$('#'+id);if(!ov){ov=document.createElement('div');ov.id=id;ov.style.cssText='position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center';document.body.appendChild(ov);ov.onclick=e=>{if(e.target===ov)ov.style.display='none'}}ov.style.display='flex';
+  ov.innerHTML=`<div style="background:var(--card,#151821);border-radius:18px 18px 0 0;padding:14px;width:min(640px,100%);max-height:92vh;overflow:auto"><div class="row" style="align-items:center"><b style="font-size:17px;flex:1">${title}</b><button class="pill" data-xx="1">✕</button></div>${body}</div>`;
+  ov.querySelector('[data-xx]').onclick=()=>ov.style.display='none';return ov}
+const XF={};
+function xPick(ov,key,acc){const inp=ov.querySelector(`[data-xf="${key}"]`),v=ov.querySelector(`[data-xv="${key}"]`);const show=()=>{const f=XF[key];if(f)v.innerHTML=/^video\//.test(f.type)?`<video src="${URL.createObjectURL(f)}#t=0.3" muted playsinline style="max-width:100%;max-height:18vh;border-radius:8px"></video>`:`<img src="${URL.createObjectURL(f)}" style="max-width:100%;max-height:16vh;border-radius:8px">`};inp.accept=acc;inp.onchange=e=>{if(e.target.files[0]){XF[key]=e.target.files[0];show()}};show()}
+const xBox=(k,t,sub)=>`<label class="drop" style="flex:1;text-align:center;cursor:pointer;padding:8px;min-width:30%"><input type="file" data-xf="${k}" hidden><div data-xv="${k}">${t}<br><span class="mu" style="font-size:12px">${sub}</span></div></label>`;
+const xWf=(L,re)=>L.find(n=>GWFS.some(x=>x.name===n))||(re?(GWFS.find(x=>re.test(x.name))||{}).name:'');
+async function xUp(f,raw){const bl=raw?f:await shrink(f);const r=await api('/api/gen_upload',await bl.arrayBuffer(),true);if(!r||!r.ok)throw new Error((r&&r.message)||'上傳失敗');return r.img}
+const XMW=()=>xWf(['兩張圖合併（INT8 快）','兩張圖合併（Qwen 快）'],/兩張圖合併/);
+function vpOpen(){const ov=xOv('vpOv','📹 實拍影片＋產品放手上',`<div class="mu" style="font-size:12.5px;margin:6px 0">拍的訣竅：手掌攤開或比出拿東西的手勢、手不要動太快、不要被擋住；先拍 3～5 秒（超過 5 秒只用前 5 秒）。</div>
+  <div class="row" style="gap:8px">${xBox('vv','🎬 你拍的影片','3～5 秒')}${xBox('vq','📦 產品 render 圖','單獨一個、背景乾淨')}</div>
+  <textarea id="vpT" style="width:100%;box-sizing:border-box;min-height:60px;margin-top:8px" placeholder="（可以不寫）怎麼拿：例如「用右手掌心托著，產品正面朝鏡頭」">${esc(LS.get('vptext',''))}</textarea>
+  <button class="btn" id="vpGo" style="width:100%;margin-top:8px">▶ 開始（①第一格放產品 ②整支影片換上）</button>
+  <div class="mu" style="font-size:12px;margin-top:6px">第②步用「影片換角色」，你之前 5 秒跑過約 16 分鐘。第①步那張圖不滿意，可以在歷史按「再跑一次」換一張，再自己用影片換角色接。</div>`);
+  xPick(ov,'vv','video/*');xPick(ov,'vq','image/*');$('#vpT').oninput=e=>LS.set('vptext',e.target.value);
+  $('#vpGo').onclick=async()=>{if(!XF.vv||!XF.vq)return toast('先選影片和產品圖');const MW=XMW(),SC=xWf(['🕺 影片換角色（換掉影片裡的人）'],/影片換角色/);if(!MW||!SC)return toast('找不到「兩張圖合併」或「影片換角色」流程',5000);
+    const b=$('#vpGo');b.disabled=true;try{b.textContent='上傳影片中…';let v=await xUp(XF.vv,true);const I=await api(U('/api/vframe',{img:v,t:0}));if(!I.ok)throw new Error(I.message||'抽不到第一格');
+      if(I.dur>5.2){b.textContent='只取前 5 秒…';const t=await api('/api/vtrim',{img:v,s:0,d:5,f16:true});if(t&&t.ok)v=t.img}
+      b.textContent='上傳產品圖…';const q=await xUp(XF.vq),how=$('#vpT').value.trim();
+      const pr=`Image 1 is a frame from a real video. Put the product from image 2 into the person's hand in image 1${how?' ('+how+')':', held naturally and presented toward the camera'}. Keep everything else in image 1 exactly the same: the person, face, hair, clothes, hand pose, room, lighting and framing. Keep the product exactly as in image 2 (shape, color, logo, details) at a realistic size and perspective. Photorealistic.`;
+      const r=await api('/api/gen_run',{wf:MW,prompt:pr,neg:'',imgs:[I.img],slots:[[I.img],[q]],n:1,params:LS.get('gpar:'+MW,{}),chain:{kind:'vprod',wf:SC,video:v,prompt:'The person is holding the product in their hand during the whole video. Keep the original video background, lighting and camera.',params:LS.get('gpar:'+SC,{})}});
+      if(!r.ok)throw new Error(r.message||'排不進去');ov.style.display='none';toast('✔ 排好了：先做第一格（產品放手上），好了自動接著做整支影片（在歷史看進度）',7000);gJobs&&gJobs()}catch(e){toast('✖ '+e.message,6000)}finally{b.disabled=false;b.textContent='▶ 開始（①第一格放產品 ②整支影片換上）'}}}
+function mfOpen(){const rev=LS.get('mfrev',false);const ov=xOv('mfOv','🔄 產品在手上展開／折疊',`<div class="mu" style="font-size:12.5px;margin:6px 0">會做 3 個工作：①你拿著「收起來」的產品 ②同一張改成「展開」的產品 ③兩張當首尾幀，中間讓產品變形（H3 首尾幀，有聲音）。</div>
+  <div class="row" style="gap:8px;flex-wrap:wrap">${xBox('mp','🧑 你的照片','全身或上半身')}${xBox('mc','📦 收起來的 render','折疊／關閉狀態')}${xBox('mo','📦 展開的 render','展開／打開狀態')}</div>
+  <div class="psbar"><span class="mu">方向</span><button class="pill ${rev?'':'acc'}" data-mr="0">收起來 → 展開</button><button class="pill ${rev?'acc':''}" data-mr="1">展開 → 收起來</button></div>
+  <textarea id="mfT" style="width:100%;box-sizing:border-box;min-height:60px;margin-top:8px" placeholder="（可以不寫）怎麼變形：例如「兩側板子往外滑開，上蓋往上掀開，中間亮起藍光」">${esc(LS.get('mftext',''))}</textarea>
+  <button class="btn" id="mfGo" style="width:100%;margin-top:8px">▶ 開始（3 個工作會自動接著做）</button>`);
+  xPick(ov,'mp','image/*');xPick(ov,'mc','image/*');xPick(ov,'mo','image/*');$('#mfT').oninput=e=>LS.set('mftext',e.target.value);
+  ov.querySelectorAll('[data-mr]').forEach(b=>b.onclick=()=>{LS.set('mfrev',b.dataset.mr==='1');ov.querySelectorAll('[data-mr]').forEach(x=>x.classList.toggle('acc',x===b))});
+  $('#mfGo').onclick=async()=>{if(!XF.mp||!XF.mc||!XF.mo)return toast('三張圖都要選');const MW=XMW(),FW=xWf(['H3 首尾幀生影片'],/首尾幀/);if(!MW||!FW)return toast('找不到「兩張圖合併」或「H3 首尾幀生影片」流程',5000);
+    const b=$('#mfGo');b.disabled=true;try{b.textContent='上傳中…';const p=await xUp(XF.mp),c=await xUp(XF.mc),o=await xUp(XF.mo);const how=$('#mfT').value.trim(),rv=LS.get('mfrev',false);
+      const p1=`Put the product from image 2 into the hand of the person in image 1, held naturally at chest height and presented toward the camera. Keep the person, face, hair, clothes, room, lighting and framing of image 1 exactly the same. Keep the product exactly as in image 2 (shape, color, logo, details) at a realistic size and perspective. Photorealistic.`;
+      const p2=`Image 1 shows a person holding a product. Replace only the product in the person's hand with the product from image 2, which is the same product in its opened, expanded state: same position in the hand, same grip, same scale and perspective. Keep everything else in image 1 exactly identical.`;
+      const act=`the product in the person's hand smoothly and mechanically ${rv?'folds and closes from its open state back into its closed compact state':'unfolds and expands from its closed compact state into its fully open state'}${how?', '+how:', parts sliding and rotating precisely into place'}, while the person keeps holding it steady and watches it with a confident smile`;
+      const r=await api('/api/gen_run',{wf:MW,prompt:p1,neg:'',imgs:[p],slots:[[p],[c]],n:1,params:LS.get('gpar:'+MW,{}),chain:{kind:'morph1',mwf:MW,open:o,p2,mparams:LS.get('gpar:'+MW,{}),vwf:FW,vp:act,vparams:LS.get('gpar:'+FW,{}),rev:rv}});
+      if(!r.ok)throw new Error(r.message||'排不進去');ov.style.display='none';toast('✔ 排好了：①收起來 → ②展開 → ③變形影片，會自動一個接一個做（在歷史看進度）',7000);gJobs&&gJobs()}catch(e){toast('✖ '+e.message,6000)}finally{b.disabled=false;b.textContent='▶ 開始（3 個工作會自動接著做）'}}}
 function veOpen(){let ov=$('#veOv');if(!ov){ov=document.createElement('div');ov.id='veOv';ov.style.cssText='position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center';document.body.appendChild(ov);ov.onclick=e=>{if(e.target===ov)ov.style.display='none'}}ov.style.display='flex';
   const have=(GWFS||[]).some(x=>x.name===VE_WF);
   ov.innerHTML=`<div style="background:var(--card,#151821);border-radius:16px 16px 0 0;padding:16px;width:min(560px,100%);max-height:85vh;overflow:auto"><b style="font-size:17px">👗 影片換裝</b>
@@ -2210,6 +2247,12 @@ function sdBuild(){const P=sdP();if(P)SDK=P.key;
 <section class="gcard" style="border-color:var(--accent)"><b style="color:var(--strong);font-size:16px">🎤 產品介紹影片（測試中）</b>
 <p class="mu" style="font-size:13px;margin:6px 0">兩張照片（主講人＋產品）→ 約 10 秒、會講話有聲音的影片。用你電腦上的 ComfyUI 跑：先合成「主講人在台上拿著產品」，再把台詞切成 5 秒一段、每段對嘴講話，最後接成一支。台詞寫兩句左右＝約 10 秒。</p>
 <button class="btn" id="sdStg" style="width:100%">🎤 開始做產品介紹影片</button></section>
+<section class="gcard"><b style="color:var(--strong);font-size:16px">📹 實拍影片＋產品放手上（測試中）</b>
+<p class="mu" style="font-size:13px;margin:6px 0">你自己拍一段（手攤開或拿著東西，3～5 秒）＋產品 render 圖 → 先把產品放進影片第一格的手上，再用「影片換角色」把整支影片換成手上有產品的樣子。動作、會議室都是你實拍的，最穩。</p>
+<button class="btn" id="sdVp" style="width:100%">📹 開始</button></section>
+<section class="gcard"><b style="color:var(--strong);font-size:16px">🔄 產品在手上展開／折疊（測試中）</b>
+<p class="mu" style="font-size:13px;margin:6px 0">你的照片＋產品「收起來」和「展開」兩張 render → 做出兩張「拿著產品」的圖（收起來、展開），再用首尾幀讓產品在手上變形。</p>
+<button class="btn" id="sdMf" style="width:100%">🔄 開始</button></section>
 <details class="gcard" id="sdOld" ${LS.get('sdold',false)?'open':''}><summary style="cursor:pointer"><b>🧪 以前測過的（sd.cpp：Z-Image、FastWan、Wan 5B、H3）</b> <span class="mu" style="font-size:12px">效果不好，先收起來；模型都還在</span></summary><div style="display:grid;gap:12px;margin-top:10px">
 <section class="gcard"><b style="color:var(--strong)">⚡ Stable（stable-diffusion.cpp）</b>
 <p class="mu" style="font-size:13px;margin:6px 0 0">用 C++ 直接叫顯示卡（CUDA）跑，不經過 Python，比較省記憶體。<b>跟「🎨 Comfy」完全分開</b>：這裡出錯不會影響 Comfy 生圖；模型跟 ComfyUI 共用，同一個檔不會下載兩次。這裡跑的時候 Comfy 生圖會先等。</p>
@@ -2228,7 +2271,7 @@ function sdBuild(){const P=sdP();if(P)SDK=P.key;
 <div class="row" style="gap:8px"><button class="btn" id="sdGo" style="flex:2">▶ 開始</button><button class="btn" id="sdStop" style="flex:1;background:var(--btn);color:var(--text)">■ 停</button></div>
 <div id="sdJob" style="margin-top:8px"></div></section>
 <section class="gcard"><div class="ghd"><b>結果（用了幾秒）</b><span class="grow"></span><span class="mu" style="font-size:12px">秒數＝從開始載入模型到做完</span></div><div id="sdRes" style="display:grid;gap:10px;margin-top:8px"></div></section></div></details></div>`;
-  $('#sdStg').onclick=()=>stOpen();$('#sdOld').ontoggle=e=>LS.set('sdold',e.target.open);   // V0.4.43 🎤 放在 Stable（測試用）；舊的 sd.cpp 測試收起來
+  $('#sdStg').onclick=()=>stOpen();$('#sdVp').onclick=()=>vpOpen();$('#sdMf').onclick=()=>mfOpen();$('#sdOld').ontoggle=e=>LS.set('sdold',e.target.open);   // V0.4.43 🎤 放在 Stable（測試用）；舊的 sd.cpp 測試收起來
   $('#sdPk').onclick=e=>{const b=e.target.closest('[data-k]');if(!b)return;SDK=b.dataset.k;LS.set('sdk',SDK);$$('#sdPk .pill').forEach(x=>x.classList.toggle('acc',x===b));sdForm();sdMod()};
   $('#sdT').oninput=e=>LS.set('sdp',e.target.value);$('#sdSeed').oninput=e=>LS.set('sdseed',e.target.value.replace(/[^0-9]/g,''));
   $('#sdF').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('#sdImgV').innerHTML='上傳中…';try{const b=await shrink(f);const r=await api('/api/gen_upload',await b.arrayBuffer(),true);if(r&&r.ok){LS.set('sdimg',r.img)}else toast((r&&r.message)||'上傳失敗')}catch(x){toast('上傳失敗')}sdImg()};
