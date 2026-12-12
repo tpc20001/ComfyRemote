@@ -712,7 +712,8 @@ class Engine:
                  ('video_wan_animate2_distilled', '🕺 照片照著影片跳（Wan Animate 2）'),
                  ('video_capybara_v0_1_video_edit', '👗 影片換裝（打字改衣服、顏色、配件）'),   # V0.4.28 獨立功能：影片＋一句話 → 人、動作、背景不變，只改說的那樣（Capybara，核心節點）   # V0.4.23 換蒸餾 INT8 版（步數少、快）            # V0.4.18 照片裡的人（或狗）照影片的動作跳，背景照提示詞
                  ('video_minimax_h3_i2v', 'H3 首尾幀生影片'),
-                 ('video_ltx2_3_ia2v', '🗣 照聲音對嘴（LTX-2.3）'),   # V0.4.47 照片＋一段聲音 → 對嘴講話的影片（發音照聲音檔，最準；官方範本，核心節點）
+                 ('video_ltx2_3_ia2v', '🗣 照聲音對嘴（LTX-2.3）'),
+                 ('utility_seedvr2_3b_int8_upscale_video', 'SeedVR2 影片放大（1080p）'),   # V0.4.57 Lucy 做完自動放大（照著做好的影片補細節）   # V0.4.47 照片＋一段聲音 → 對嘴講話的影片（發音照聲音檔，最準；官方範本，核心節點）
                  ('video_fastvideo_fasth3_i2v', '⚡ FastH3 照片動起來（8 步快）'), ('video_fastvideo_fasth3_i2v', '⚡ FastH3 首尾幀（8 步快）'),   # V0.4.46 官方 FastH3（蒸餾 8 步＋VSA 稀疏注意力，不用 LoRA）                  # V0.2.35 兩張圖（開始、結束畫面）＋一句話 → 中間的動作
                  ('image_qwen_image_2_1_turbo_image_edit', 'Qwen 2.1 Turbo 改圖')]   # V0.1.78 實測後只留這個（23.6 秒、效果可以）＋你的 GROK INT8（40 秒、效果最好）
     # V0.1.33 🧪 比較用的改圖模型（官方範本自動做成流程；模型等你按下載才會抓）
@@ -757,6 +758,7 @@ class Engine:
               '🕺 影片換角色（換掉影片裡的人）': {'blank_ok': True, 'placeholder': '不用打字也可以：照片放「要換上去的人」、影片放「原本跳舞的影片」，按開始 → 影片裡的人換成照片的人，動作、背景、鏡頭都不變。可以寫一句描述新角色（英文效果好），例如：a man in a black leather jacket'},
               '👗 影片換裝（打字改衣服、顏色、配件）': {'placeholder': '寫要改什麼（英文效果最好），其他都不變，例如：\nChange her white top to a pink top with the same style, keep everything else the same\nAdd black round glasses to the woman\nChange the sneakers to red high heels'},
               '🕺 照片照著影片跳（Wan Animate 2）': {'placeholder': '照片放要跳舞的人（或你家的狗），影片放跳舞的影片；這裡寫背景，例如：on a bright stage with colorful lights'},
+              'SeedVR2 影片放大（1080p）': {'blank_ok': True, 'placeholder': '不用打字：放一支影片，放大到長邊約 1920（1080p），照著原本的畫面補細節'},
               '🗣 照聲音對嘴（LTX-2.3）': {'placeholder': '照片放要講話的人；聲音檔在 Stable 分頁「🗣 照稿對嘴」放。這裡可以寫動作／場景（英文效果好），例如：a man holding a product, talking to the camera in a meeting room'},
               'SeedVR2 放大 2 倍': {'blank_ok': True, 'placeholder': '不用打字：照片放大 2 倍、補細節（SeedVR2 3B，1 步）。結果頁每張圖也有「✨ 放大」按鈕'}}
     TPL_SET = {'SeedVR2 放大 2 倍': {('ResizeImageMaskNode', 'resize_type.multiplier'): 2}}   # 範本做好後改的預設值
@@ -3053,13 +3055,36 @@ class Engine:
 
     LUCY_TAIL = 'Realistic fabric texture with natural folds, wrinkles and lighting that matches the scene.'
 
+    UP_V = 'SeedVR2 影片放大（1080p）'
+
+    def _svr_fix(self, prompt, vid, jid):
+        """V0.4.57 SeedVR2 影片放大：長邊放到約 1920（cfg lucy_up_side）、最多 2 倍；切段算（12GB 不爆）；每秒格數照原影片."""
+        vi = self.video_info(vid); tgt = int(self.cfg.get('lucy_up_side') or 1920); k = round(max(1.0, min(2.0, tgt / max(1, vi['w'], vi['h']))), 3)
+        for key, v in prompt.items():
+            c = v.get('class_type'); ins = v.get('inputs') or {}
+            if c == 'ResizeImageMaskNode' and 'resize_type.multiplier' in ins and not comfy.is_link(ins['resize_type.multiplier']): ins['resize_type.multiplier'] = k
+            elif c == 'PrimitiveBoolean' and not comfy.is_link(ins.get('value')) and any(comfy.is_link(x) and str(x[0]) == str(key) for v2 in prompt.values() if v2.get('class_type') == 'ComfySwitchNode' for x in (v2.get('inputs') or {}).values()): ins['value'] = True
+            elif c == 'CreateVideo' and not comfy.is_link(ins.get('fps')): ins['fps'] = round(vi['fps'], 3)
+        self.log.w(f'生圖：#{jid} SeedVR2 放大：{vi["w"]}×{vi["h"]} × {k} → 約 {int(vi["w"] * k)}×{int(vi["h"] * k)}，切段算')
+
+    def _queue_up(self, jid, J, idx):
+        """V0.4.57 Lucy 做好 → 自動排 SeedVR2 放大（流程沒有就從官方範本做一個）."""
+        if not self.cfg.get('lucy_up', True): return
+        try:
+            if not any(w['name'] == self.UP_V for w in self.gen_workflows()): self.gen_from_template('utility_seedvr2_3b_int8_upscale_video', self.UP_V)
+            inp = self.gen_reuse(jid, idx)
+            nid = self.gen_add(self.UP_V, '', inp, '', 1, J.get('src') or '電腦', imgs=[inp])
+            b0 = int(J.get('batch') or 0) or jid; self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(nid) + 1))})', [b0, jid] + nid)
+            self.log.w(f'生圖：#{jid} 👗 Lucy 做好了，接著 SeedVR2 放大到 1080p #{nid[0]}')
+        except Exception as ex: self.log.w(f'生圖：#{jid} 排 SeedVR2 放大失敗（Lucy 的結果還在）：{ex}')
+
     LUCY_K = 5   # 長片：每段開頭放上一段結果的最後 5 格（Wan 的 VAE 一格＋四格一組 → 剛好兩個 latent 格）
 
     def _lucy_fix(self, prompt, vid, jid, seg=None, C=None):
         """V0.4.52 👗 Lucy Edit 1.1（Wan2.2 5B）：照影片比例、長邊照顯示卡（12GB：832）、最多 81 格（每秒 24 格約 3.4 秒）、
         提示詞：官方建議用 Change 開頭、20～30 個字描述材質／版型；只打中文短句就幫它包一下."""
         vi = self.video_info(vid); g = self.perf.gpu or {}; vram = (g.get('mem_t') or 12288) / 1024
-        side = int(self.cfg.get('lucy_side') or (832 if vram <= 12.5 else 1024 if vram <= 16.5 else 1280))
+        side = int(self.cfg.get('lucy_side') or 1280)                     # V0.4.57 預設 1280（Lucy 底下的 Wan2.2 5B 本來就是 720p）；設定可以選 832／1024
         cap = int(self.cfg.get('lucy_frames') or 81)
         w0, h0 = max(1, vi['w']), max(1, vi['h']); k = side / max(w0, h0)
         W, H = max(32, int(w0 * k) // 32 * 32), max(32, int(h0 * k) // 32 * 32)
@@ -3492,8 +3517,13 @@ class Engine:
                 pic = next((x for x in L if not self.is_video_name(x)), None)
                 J['msg'] = '上傳聲音到 ComfyUI…'; an = C.upload('cr_' + str(aud), ap.read_bytes())
                 self._ia2v_fix(prompt, wf, an, self.audio_dur(ap), self.img_size(self.data / 'inputs' / pic) if pic else (1024, 1024), jid)
+            if any(v.get('class_type') == 'SeedVR2Conditioning' for v in prompt.values()) and vid_local is not None:   # V0.4.57 SeedVR2 影片放大
+                try: self._svr_fix(prompt, vid_local, jid)
+                except Exception as ex: self.log.w(f'生圖：#{jid} SeedVR2 調整失敗（照範本跑）：{ex}')
             if any(v.get('class_type') == 'LucyConditionConcatNode' for v in prompt.values()) and vid_local is not None:   # V0.4.52 👗 Lucy：尺寸、格數照影片和顯示卡
                 LI = self._lucy_fix(prompt, vid_local, jid, lseg, C)
+                if not lseg and not J.get('chain') and LI['F'] <= LI['n'] + 8 and self.cfg.get('lucy_up', True):   # V0.4.57 短片：做完直接放大
+                    J['chain'] = json.dumps({'kind': 'lup'}); self.db.x('UPDATE gen_jobs SET chain=? WHERE id=?', (J['chain'], jid))
                 if not lseg and not J.get('chain') and LI['F'] > LI['n'] + 8 and self.cfg.get('lucy_long', True):   # 影片比一段長：這段做完自動接著做下一段，最後接成一支
                     nseg = min(int(self.cfg.get('lucy_max_segs') or 4), 1 + -(-(LI['F'] - LI['n']) // max(1, LI['n'] - self.LUCY_K)))
                     J['chain'] = json.dumps({'kind': 'lseq', 'F': LI['F'], 'next': LI['n'], 'segs': [], 'left': nseg - 1, 'orig': J.get('img') or '', 'params': P})
@@ -3592,7 +3622,9 @@ class Engine:
                             try: fin = self.video_add_audio(fin, c.get('orig') or '')
                             except Exception as ex: self.log.w(f'生圖：#{jid} 長片放回聲音失敗（沒有聲音也可以看）：{ex}')
                             outs.append(fin); self.db.x('UPDATE gen_jobs SET outs=? WHERE id=?', (json.dumps(outs), jid))
-                            self.log.w(f'生圖：#{jid} 👗 Lucy 長片 {len(segs)} 段接好了：{fin}')
+                            self.log.w(f'生圖：#{jid} 👗 Lucy 長片 {len(segs)} 段接好了：{fin}'); self._queue_up(jid, J, len(outs) - 1)
+                        else: self._queue_up(jid, J, 0)
+                    if c.get('kind') == 'lup' and outs and self.is_video_name(outs[0]): self._queue_up(jid, J, 0)
                     if c.get('kind') == 'seq' and outs and self.is_video_name(outs[0]):   # V0.3.13 🎞 長片：這段的最後一格接下一段，全部做完接成一支
                         segs = list(c.get('segs') or []) + [outs[0]]; rest = [x for x in (c.get('prompts') or []) if str(x).strip()]
                         if rest:

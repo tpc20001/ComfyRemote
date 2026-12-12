@@ -2365,6 +2365,9 @@ function sdBuild(){const P=sdP();if(P)SDK=P.key;
 <button class="btn" id="sdFh" style="width:100%">⚡ 準備 FastH3（做流程＋下載模型）</button><div id="sdFhS" class="mu" style="font-size:12.5px;margin-top:6px"></div></section>
 <section class="gcard"><b style="color:var(--strong);font-size:16px">👗 Lucy 只換衣服（測試中）</b>
 <p class="mu" style="font-size:13px;margin:6px 0">不用遮罩：放一支影片＋一句話（例如「換成粉色絲綢旗袍，立領、短袖、刺繡」），只換衣服，人、臉、手、動作、背景都照原本的（Lucy Edit 1.1，Wan2.2 5B）。要先在 ComfyUI 裝好 <b>Lucy-Edit-ComfyUI</b> 擴充；模型約 10GB，按下面就會排下載。</p>
+<div class="psbar"><span class="mu">畫質</span><button class="pill" data-lus="832">832（快）</button><button class="pill" data-lus="1024">1024</button><button class="pill" data-lus="1280">1280（最清楚、最慢）</button></div>
+<label class="row" style="gap:6px;font-size:13px;margin:4px 0 8px"><input type="checkbox" id="sdLuUp"> 做完自動用 SeedVR2 放大到 1080p（照著做好的影片補細節，不會改長相；第一次要下載模型）</label>
+<div class="mu" style="font-size:12px;margin-bottom:8px">超過 3.4 秒的影片會自動分段（最多約 13 秒），每段接著上一段做，最後接成一支、放回原本的聲音。</div>
 <button class="btn" id="sdLu" style="width:100%">👗 開始（打開生圖頁、選好流程）</button><div id="sdLuS" class="mu" style="font-size:12.5px;margin-top:6px"></div></section>
 <section class="gcard"><b style="color:var(--strong);font-size:16px">🗣 照稿對嘴（發音最準，測試中）</b>
 <p class="mu" style="font-size:13px;margin:6px 0">AI 自己講如果發音不準，用這個：<b>先把稿念成聲音</b>（電腦內建語音念，或上傳一段聲音檔：同事念的、翻譯 App 念的都可以），再讓照片裡的人<b>照這段聲音對嘴</b>（LTX-2.3 官方範本）。字一定念對，嘴型照聲音；日文、韓文也一樣。</p>
@@ -2388,6 +2391,8 @@ function sdBuild(){const P=sdP();if(P)SDK=P.key;
 <div id="sdJob" style="margin-top:8px"></div></section>
 <section class="gcard"><div class="ghd"><b>結果（用了幾秒）</b><span class="grow"></span><span class="mu" style="font-size:12px">秒數＝從開始載入模型到做完</span></div><div id="sdRes" style="display:grid;gap:10px;margin-top:8px"></div></section></div></details></div>`;
   $('#sdStg').onclick=()=>stOpen();$('#sdFh').onclick=()=>fhPrep($('#sdFhS'));$('#sdIa').onclick=()=>iaOpen();
+  (async()=>{try{const c=(await api('/api/settings')).cfg||{};const sd=+c.lucy_side||1280;$$('[data-lus]').forEach(b=>{b.classList.toggle('acc',+b.dataset.lus===sd);b.onclick=async()=>{await api('/api/settings',{lucy_side:+b.dataset.lus});$$('[data-lus]').forEach(x=>x.classList.toggle('acc',x===b));toast('Lucy 畫質：'+b.dataset.lus)}});
+    const u=$('#sdLuUp');if(u){u.checked=c.lucy_up!==false;u.onchange=async()=>{await api('/api/settings',{lucy_up:u.checked});toast(u.checked?'做完會自動放大':'不自動放大')}}}catch(e){}})();   // V0.4.57
   $('#sdLu').onclick=async()=>{const nm='👗 Lucy 只換衣服（測試）',st=$('#sdLuS');try{const j=await api('/api/gen?full=1');if(j.ok&&j.wfs)GWFS=j.wfs}catch(e){}   // V0.4.52
     if(!GWFS.some(w=>w.name===nm))return st.textContent='還沒有這個流程：電腦上的 ComfyRemote 按 ☁ 更新後重開一次';
     const m=await api(U('/api/models',{wf:nm}));const miss=(m.items||[]).filter(x=>!x.ok&&x.known);

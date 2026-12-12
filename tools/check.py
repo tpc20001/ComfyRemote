@@ -816,7 +816,7 @@ def t_lineup():
     api, _ = comfy.prepare(comfy.load_workflow((APP / 'wf_lucy.json').read_text(encoding='utf-8')), 'v.mp4', '換成粉色旗袍', get_info=I3.get); A = comfy.analyze(api)
     assert A['kinds'] == ['video'] and [api[k]['class_type'] for k in A['outputs']] == ['SaveVideo'], A
     Fk = types.SimpleNamespace(cfg={}, perf=types.SimpleNamespace(gpu={'mem_t': 12288}), log=types.SimpleNamespace(w=lambda *a: None), video_info=lambda p: {'w': 1080, 'h': 1920, 'fps': 24, 'frames': 120, 'dur': 5}, LUCY_TAIL=core.Engine.LUCY_TAIL, LUCY_K=core.Engine.LUCY_K)
-    core.Engine._lucy_fix(Fk, api, 'v', 1); V = {v['class_type']: v['inputs'] for v in api.values()}
+    Fk.cfg['lucy_side'] = 832; core.Engine._lucy_fix(Fk, api, 'v', 1); V = {v['class_type']: v['inputs'] for v in api.values()}
     assert (V['ResizeImageMaskNode']['resize_type.width'], V['ResizeImageMaskNode']['resize_type.height']) == (448, 832) and V['ImageFromBatch']['length'] == 81 and V['CreateVideo']['fps'] == 24, V
     assert api[A['pos'][0]]['inputs'][A['pos'][1]].startswith('Change the outfit of the person: 換成粉色旗袍') and 'fabric texture' in api[A['pos'][0]]['inputs'][A['pos'][1]]
     print('    ✔ 👗 Lucy：直的影片 448×832、81 格、提示詞用 Change 開頭')
@@ -829,6 +829,13 @@ def t_lineup():
     _ifb = next(v for k, v in api.items() if v['class_type'] == 'ImageFromBatch' and not k.startswith('ls_'))['inputs']; assert (_ifb['batch_index'], _ifb['length']) == (81, 76), _ifb
     assert api[next(k for k, v in api.items() if v['class_type'] == 'VAEEncode')]['inputs']['pixels'] == ['ls_cat', 0] and api[next(k for k, v in api.items() if v['class_type'] == 'CreateVideo')]['inputs']['images'] == ['ls_cut', 0]
     print('    ✔ 👗 Lucy 長片：第 2 段從 81 格接著做、開頭接上一段最後 5 格')
+    api, _ = comfy.prepare(comfy.load_workflow((KIT / 'tools' / 'testdata' / 'utility_seedvr2_3b_int8_upscale_video.json').read_text(encoding='utf-8')), 'v.mp4', '', get_info=I.get)   # V0.4.57 SeedVR2 影片放大到 1080p
+    assert comfy.analyze(api)['kinds'] == ['video']
+    Fs = types.SimpleNamespace(cfg={}, log=types.SimpleNamespace(w=lambda *a: None), video_info=lambda p: {'w': 1280, 'h': 704, 'fps': 24, 'frames': 81, 'dur': 3.4})
+    core.Engine._svr_fix(Fs, api, 'v', 1); V = [v for v in api.values()]
+    assert [v['inputs']['resize_type.multiplier'] for v in V if v['class_type'] == 'ResizeImageMaskNode'] == [1.5] and all(comfy.is_link(v['inputs']['fps']) for v in V if v['class_type'] == 'CreateVideo'), V
+    assert [v['inputs']['value'] for v in V if v['class_type'] == 'PrimitiveBoolean'] == [True], [v for v in V if v['class_type'] in ('PrimitiveBoolean', 'ComfySwitchNode')]
+    print('    ✔ 🔍 SeedVR2 影片放大：1280 → 1920、切段算、每秒格數照原片')
     import tempfile as _tf2; _md = pathlib.Path(_tf2.mkdtemp()); (_md / 'diffusion_models').mkdir(); (_md / 'vae').mkdir()   # V0.4.53 💾 模型佔硬碟：只算模型資料夾的檔案大小
     (_md / 'diffusion_models' / 'a.safetensors').write_bytes(b'0' * 3000); (_md / 'vae' / 'b.safetensors').write_bytes(b'0' * 1000)
     Fd = types.SimpleNamespace(mdl_dirs=lambda: {'diffusion_models': [str(_md / 'diffusion_models')], 'unet': [str(_md / 'diffusion_models')], 'vae': [str(_md / 'vae')]}, log=types.SimpleNamespace(err=print), __dict__={})
