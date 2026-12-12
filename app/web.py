@@ -335,6 +335,9 @@ class WebServer:
     def api_perf(self, req):
         return jresp(dict(self.E().perf.view(), ok=True, time=time.strftime('%H:%M:%S')))
 
+    def api_cdisk(self, req):   # V0.4.53 💾 ComfyUI 模型佔硬碟多少（只看模型資料夾裡的檔案大小）
+        return jresp(dict(self.E().comfy_disk(bool(req.q('force'))), ok=True))
+
     def api_bgctl(self, req):
         """後台總控制：a＝pause／resume／stop／up／down／all_pause／all_resume／guard（on、cpu_max、ramp_sec）／demo（排示範工作）."""
         E = self.E(); d = req.json() if req.method == 'POST' else {}; a = d.get('a'); k = d.get('k')

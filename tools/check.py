@@ -820,6 +820,16 @@ def t_lineup():
     assert (V['ResizeImageMaskNode']['resize_type.width'], V['ResizeImageMaskNode']['resize_type.height']) == (448, 832) and V['ImageFromBatch']['length'] == 81 and V['CreateVideo']['fps'] == 24, V
     assert api[A['pos'][0]]['inputs'][A['pos'][1]].startswith('Change the outfit of the person: 換成粉色旗袍') and 'fabric texture' in api[A['pos'][0]]['inputs'][A['pos'][1]]
     print('    ✔ 👗 Lucy：直的影片 448×832、81 格、提示詞用 Change 開頭')
+    import tempfile as _tf2; _md = pathlib.Path(_tf2.mkdtemp()); (_md / 'diffusion_models').mkdir(); (_md / 'vae').mkdir()   # V0.4.53 💾 模型佔硬碟：只算模型資料夾的檔案大小
+    (_md / 'diffusion_models' / 'a.safetensors').write_bytes(b'0' * 3000); (_md / 'vae' / 'b.safetensors').write_bytes(b'0' * 1000)
+    Fd = types.SimpleNamespace(mdl_dirs=lambda: {'diffusion_models': [str(_md / 'diffusion_models')], 'unet': [str(_md / 'diffusion_models')], 'vae': [str(_md / 'vae')]}, log=types.SimpleNamespace(err=print), __dict__={})
+    Fd = type('Fd', (), {})(); Fd.mdl_dirs = lambda: {'diffusion_models': [str(_md / 'diffusion_models')], 'unet': [str(_md / 'diffusion_models')], 'vae': [str(_md / 'vae')]}; Fd.log = types.SimpleNamespace(err=print)
+    core.Engine.comfy_disk(Fd, True)
+    for _ in range(50):
+        if not Fd._cdisk['busy']: break
+        time.sleep(0.05)
+    _v = Fd._cdisk['v']; assert _v['models'] == 4000 and _v['files'] == 2 and _v['kinds'] == {'diffusion_models': 3000, 'vae': 1000} and _v['total'] > 0, _v
+    print('    ✔ 💾 模型佔硬碟：同一個資料夾不重複算')
     import types, tempfile as _tf                                            # 👤 人物庫接到新模型的參考圖入口
     pd = pathlib.Path(_tf.mkdtemp()); (pd / 'a01').mkdir(); (pd / 'a01' / 'p.jpg').write_bytes(b'x')
     St = types.SimpleNamespace(people_in=lambda t: [{'code': 'a01', 'photos': ['p.jpg']}], cfg={'people_refs': 3}, log=types.SimpleNamespace(w=lambda *a: None), _pdir=lambda: pd)

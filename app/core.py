@@ -1769,6 +1769,37 @@ class Engine:
             self._dfc = (time.time(), v); return v
         except Exception: return None
 
+    def comfy_disk(self, force=False):
+        """V0.4.53 💾 ComfyUI 的模型佔那顆硬碟多少：只看 ComfyUI 模型資料夾裡每個檔的「大小」（不打開、不讀內容），其他資料夾都不碰。
+        算一次要掃資料夾 → 背景算、10 分鐘更新一次；回傳上次的結果."""
+        C = self.__dict__.setdefault('_cdisk', {'t': 0, 'v': None, 'busy': False})
+        if (force or time.time() - C['t'] > 600) and not C['busy']:
+            C['busy'] = True
+            def go():
+                try:
+                    D = self.mdl_dirs(); roots = []; kinds = {}; seen = set(); tot = 0; n = 0
+                    for k, ps in D.items():
+                        for r in ps:
+                            try: rp = Path(r).resolve()
+                            except Exception: continue
+                            for p in rp.rglob('*'):
+                                try:
+                                    if not p.is_file(): continue
+                                    key = str(p).lower()
+                                    if key in seen: continue
+                                    seen.add(key); sz = p.stat().st_size; tot += sz; n += 1; kinds[k] = kinds.get(k, 0) + sz
+                                except Exception: pass
+                            roots.append(str(rp))
+                    base = roots[0] if roots else None
+                    du = shutil.disk_usage(base) if base else None
+                    C['v'] = {'models': tot, 'files': n, 'kinds': dict(sorted(kinds.items(), key=lambda kv: -kv[1])), 'drive': (os.path.splitdrive(base)[0] or base) if base else '',
+                              'total': du.total if du else 0, 'used': du.used if du else 0, 'free': du.free if du else 0, 'at': time.strftime('%H:%M')}
+                    C['t'] = time.time()
+                except Exception: self.log.err('算模型佔硬碟')
+                finally: C['busy'] = False
+            threading.Thread(target=go, name='ComfyDisk', daemon=True).start()
+        return dict(C['v'] or {}, busy=C['busy'])
+
     MDL_FOLDERS = ('diffusion_models', 'unet', 'checkpoints', 'text_encoders', 'clip', 'vae', 'loras', 'model_patches', 'controlnet', 'upscale_models', 'clip_vision', 'audio_encoders', 'latent_upscale_models')
 
     def mdl_dirs(self):

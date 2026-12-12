@@ -2188,16 +2188,29 @@ function pfDraw(cv,s,big){if(!cv)return;const r=cv.getBoundingClientRect(),dpr=w
     v.forEach((y,i)=>{if(y==null)return;const X=x0+i/(N-1)*W,Y=H-Math.min(1,y/s.max)*(H-2)-1;st?g.lineTo(X,Y):(g.moveTo(X,Y),st=true)});
     if(st){g.strokeStyle=s.c;g.lineWidth=big?1.6:1.2;g.stroke();g.lineTo(W,H);g.lineTo(x0,H);g.closePath();g.globalAlpha=.18;g.fillStyle=s.c;g.fill();g.globalAlpha=1}}
   g.strokeStyle=s.c;g.globalAlpha=.55;g.lineWidth=1;g.strokeRect(.5,.5,W-1,H-1);g.globalAlpha=1}
-function pfRender(host){const P=PF.d;if(!P||!host||!host.isConnected)return;const tiles=pfTiles(P);if(!tiles.find(t=>t.k===PF.sel))PF.sel='cpu';const sel=tiles.find(t=>t.k===PF.sel);
+// V0.4.53 💾 ComfyUI 模型佔硬碟：只看模型資料夾的檔案大小（10 分鐘更新一次），用肉眼看有沒有越下載越多
+function pfDiskH(){const D=PF.disk;if(!D||!D.total)return `<h3>💾 ComfyUI 模型佔硬碟</h3><div class="snote" style="margin:0 2px 10px">${D&&D.busy?'計算中…（第一次要掃一下模型資料夾）':'ComfyUI 開著才算得出來'}</div>`;
+  const pc=x=>(100*x/D.total),m=pc(D.models),o=Math.max(0,pc(D.used-D.models)),f=pc(D.free),warn=f<10?'var(--bad,#ff4d6d)':f<20?'var(--warn,#f0ad4e)':'var(--green,#45d483)';
+  const K={diffusion_models:'影片／圖片主模型',unet:'主模型（unet）',checkpoints:'checkpoints',text_encoders:'文字編碼器',clip:'clip',vae:'VAE',loras:'LoRA',model_patches:'model_patches',controlnet:'controlnet',upscale_models:'放大模型',clip_vision:'clip_vision',audio_encoders:'聲音編碼器',latent_upscale_models:'latent 放大'};
+  return `<h3>💾 ComfyUI 模型佔 ${esc(D.drive||'')} 槽 <small style="font-weight:600;color:var(--sub)">${esc(D.at||'')}${D.busy?' · 更新中…':''}</small></h3>
+  <div style="display:flex;height:22px;border-radius:8px;overflow:hidden;background:rgba(128,128,128,.15);margin:6px 2px"><div style="width:${m}%;background:#b48cff" title="ComfyUI 模型"></div><div style="width:${o}%;background:#6b7280" title="其他檔案"></div><div style="width:${f}%;background:${warn};opacity:.55" title="剩下"></div></div>
+  <div class="pfdt"><div><span>🟣 ComfyUI 模型</span><b>${fmtB(D.models)}（${m.toFixed(1)}%）</b></div><div><span>⚫ 其他檔案</span><b>${fmtB(Math.max(0,D.used-D.models))}（${o.toFixed(1)}%）</b></div>
+  <div><span>剩下</span><b style="color:${warn}">${fmtB(D.free)}（${f.toFixed(1)}%）</b></div><div><span>整顆</span><b>${fmtB(D.total)}</b></div></div>
+  <details style="margin:4px 2px"><summary class="mu" style="cursor:pointer;font-size:12.5px">哪一種佔最多（${D.files} 個檔）</summary><div class="pfdt">${Object.entries(D.kinds||{}).map(([k,v])=>`<div><span>${esc(K[k]||k)}</span><b>${fmtB(v)}</b></div>`).join('')}</div></details>
+  <div class="snote" style="margin:0 2px 10px">只看 ComfyUI 模型資料夾裡的檔案大小（不打開檔案、不看其他資料夾），10 分鐘更新一次。要刪沒用到的：設定 → 💾 模型檔。<button class="pill" id="pfDiskR" style="margin-left:6px">↻ 現在重算</button></div>`}
+async function pfDiskLoad(force){try{const r=await api(U('/api/cdisk',force?{force:1}:{}));if(r.ok){PF.disk=r;const e=$('#pfDisk');if(e){e.innerHTML=pfDiskH();pfDiskBind()}}if(r.busy)setTimeout(()=>pfDiskLoad(),4000)}catch(e){}}
+function pfDiskBind(){const b=$('#pfDiskR');if(b)b.onclick=()=>{PF.disk=Object.assign({},PF.disk,{busy:true});pfDiskLoad(true)}}
+function pfRender(host){if(!PF.diskT||Date.now()-PF.diskT>60000){PF.diskT=Date.now();pfDiskLoad()}const P=PF.d;if(!P||!host||!host.isConnected)return;const tiles=pfTiles(P);if(!tiles.find(t=>t.k===PF.sel))PF.sel='cpu';const sel=tiles.find(t=>t.k===PF.sel);
   const keep=host.scrollTop,g=P.gpu||{};
   host.innerHTML=`<h2 class="stt">📊 電腦效能 <small style="font-size:12px;color:var(--sub);font-weight:600">${esc(P.time)} · 每 2 秒</small></h2>
 <section class="ssec pfbig"><div class="pfhd"><b style="color:${pfSeries(P,sel.k).c}">${esc(sel.t)}</b><span>${sel.v}</span></div><canvas class="pfcv"></canvas>
 <div class="pfax"><span>3 分鐘</span><span>0–100%</span><span>現在</span></div><div class="pfdt">${pfDetail(P,sel.k)}</div></section>
 <div class="pft">${tiles.map(t=>`<button class="pftl${t.k===PF.sel?' on':''}" data-pk="${t.k}"><canvas></canvas><div><b>${esc(t.t)}</b><span>${t.v}</span><small>${t.sub||''}</small></div></button>`).join('')}</div>
 <section class="ssec"><h3>🌡 溫度</h3><div class="pftemp"><div><span>GPU</span><b class="${g.temp>=80?'hot':g.temp>=65?'warm':''}">${g.temp!=null?Math.round(g.temp)+'°C':'—'}</b></div></div>
-<div class="snote" style="margin:0 2px 10px">${g.name?'顯示卡溫度從 nvidia-smi 讀的。CPU 溫度 Windows 沒有直接提供。':'沒有偵測到 NVIDIA 顯示卡（nvidia-smi）。'}</div></section>`;
+<div class="snote" style="margin:0 2px 10px">${g.name?'顯示卡溫度從 nvidia-smi 讀的。CPU 溫度 Windows 沒有直接提供。':'沒有偵測到 NVIDIA 顯示卡（nvidia-smi）。'}</div></section>
+<section class="ssec" id="pfDisk">${pfDiskH()}</section>`;
   pfDraw(host.querySelector('.pfcv'),pfSeries(P,sel.k),true);$$('.pftl',host).forEach(b=>{pfDraw(b.querySelector('canvas'),pfSeries(P,b.dataset.pk),false);
-    b.onclick=()=>{PF.sel=b.dataset.pk;LS.set('pf_sel',PF.sel);pfRender(host)}});host.scrollTop=keep}
+    b.onclick=()=>{PF.sel=b.dataset.pk;LS.set('pf_sel',PF.sel);pfRender(host)}});pfDiskBind();host.scrollTop=keep}
 
 // ================= 🖥 後台狀態（照 TikLive）：電腦現在在背景做什麼、排隊什麼；可以暫停／繼續／取消
 const BCST={run:['▶ 進行中','#45d483'],idle:['— 沒事','var(--sub)'],pause:['⏸ 暫停中','#ff4d6d'],hold:['⚖ 讓路中','#f0ad4e']};
