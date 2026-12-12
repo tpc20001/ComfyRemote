@@ -806,7 +806,7 @@ def t_lineup():
     SAMI = lambda c: {'input': {'required': {'ckpt_name': [['sam3.1_multiplex_fp16.safetensors']]}}} if c == 'CheckpointLoaderSimple' else I.get(c)
     for txt, want in (('換成粉色旗袍', 'face, hand'), ('戴上黑色眼鏡', 'hand'), ('換上紅色手套和墨鏡', None)):
         api, _ = comfy.prepare(wf, 'x.mp4', txt, get_info=I.get)
-        Fk = types.SimpleNamespace(cfg={}, perf=types.SimpleNamespace(gpu={'mem_t': 12288}), log=types.SimpleNamespace(w=lambda *a: None), video_info=lambda p: {'w': 1080, 'h': 1920, 'fps': 16, 'frames': 64, 'dur': 4},
+        Fk = types.SimpleNamespace(cfg={'vedit_keep': True}, perf=types.SimpleNamespace(gpu={'mem_t': 12288}), log=types.SimpleNamespace(w=lambda *a: None), video_info=lambda p: {'w': 1080, 'h': 1920, 'fps': 16, 'frames': 64, 'dur': 4},
                                    VEDIT_FACE_RE=core.Engine.VEDIT_FACE_RE, VEDIT_HAND_RE=core.Engine.VEDIT_HAND_RE); Fk._keep_parts = lambda *a, **k: core.Engine._keep_parts(Fk, *a, **k)
         core.Engine._capy_fix(Fk, api, 'v', 1, SAMI); A = comfy.analyze(api); cv = next(v for v in api.values() if v['class_type'] == 'CreateVideo')
         assert 'fabric texture' in api[A['pos'][0]]['inputs'][A['pos'][1]] and (api.get('kp_txt', {}).get('inputs', {}).get('text') == want) and ((cv['inputs']['images'] == ['kp_mix', 0]) == bool(want)), (txt, cv)

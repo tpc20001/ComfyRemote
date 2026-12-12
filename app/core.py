@@ -3030,7 +3030,7 @@ class Engine:
         self.log.w(f'生圖：#{jid} 影片換裝：顯示卡 {vram:.0f}GB → {W}×{H}、{n} 格（{n / max(1, vi["fps"]):.1f} 秒）、每秒 {vi["fps"]:.0f} 格；原影片 {w0}×{h0}、{vi["frames"]} 格')
         pos = comfy.analyze(prompt).get('pos'); pv = prompt.get(str(pos[0]), {}).get('inputs', {}) if pos else {}
         utxt = pv.get(pos[1]) if pos and isinstance(pv.get(pos[1]), str) else ''
-        if self.cfg.get('vedit_keep', True):
+        if self.cfg.get('vedit_keep', False):   # V0.4.51 你看過：遮罩貼回去的邊很難看 → 先關掉（設定 vedit_keep 可以再開）
             try: self._keep_parts(prompt, jid, utxt, info)
             except Exception as ex: self.log.w(f'生圖：#{jid} 影片換裝：貼回原本的臉和手失敗（照原本的跑）：{ex}')
         if utxt.strip() and 'fabric texture' not in utxt:                    # V0.4.50 布料質感：加一句寫實布料的描述（提示詞是中文也可以）
