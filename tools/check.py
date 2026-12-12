@@ -226,6 +226,9 @@ def t_ig():
         with _zf.ZipFile(_b, 'w') as z: z.writestr('OpenPoses/坐姿/chair.json', json.dumps({'canvas_width': 512, 'canvas_height': 768, 'people': [{'pose_keypoints_2d': [100, 200, 1] * 18}]})); z.writestr('x/readme.txt', 'hi')
         jj = json.loads(call('/api/poseimp?n=a.zip', _b.getvalue(), raw=True)[1]); assert jj['ok'] and len(jj['items']) == 1 and jj['items'][0]['cat'] == '坐姿' and jj['items'][0]['name'] == 'chair' and jj['items'][0]['w'] == 512, jj
         assert not json.loads(call('/api/poseimp?n=x.json', b'{}', raw=True)[1])['ok']
+        import webpage as _wp   # V0.4.39 「開始」按鈕：V0.4.31 一行註解把 const NS 吃掉，按了沒反應
+        _g = _wp.PAGE[_wp.PAGE.index('async function gGo('):]; _g = _g[:_g.index('\nfunction ')]
+        assert any(l.strip().startswith('const NS=w.n_img||0') or ';const NS=w.n_img||0' in l.split('//')[0] for l in _g.split('\n')), '開始按鈕的 NS 被註解吃掉了'
         import sdcpp   # V0.4.29 ⚡ Stable 分頁：沒安裝／缺模型 → 好好講；裝了（假的 exe）→ 指令組得對；模型清單同一個檔只列一次
         Sd = E.sd(); Sd._dirs = lambda folder: [E.data / 'm' / folder]
         I = json.loads(call('/api/sd')[1]); assert I['ok'] and not I['installed'] and {p['key'] for p in I['presets']} == {'zimg', 'fastwan', 'wan5b', 'h3'}, I

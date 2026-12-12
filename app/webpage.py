@@ -1313,7 +1313,8 @@ async function gNews(){const r=await api(U('/api/cmp',{a:'runs'}));const b=$('#g
 let GNOASK=false;   // IG 分享自動開始：批量不再跳確認
 async function gGo(){const w=gWf();if(!w.name)return toast('先選流程');const p0=$('#gp').value.trim(),PKX=pkSuffix(),p=pkJoin(p0);   // V0.3.41 🏷 積木加在後面
   if(w.need_img&&!GFILES.length&&!GIMGS.length)return toast(((w.kinds||[])[0]==='video'?'先選影片':'先選照片')+((w.n_img||0)>1?'：'+(w.slots||[])[0]:''));
-  if((w.kinds||[])[0]==='video'&&gSrcList().some(x=>!x.v))return toast('這個流程第一格要放影片：把照片 ✕ 拿掉，點上面選一支影片',5000);   // V0.4.31const NS=w.n_img||0;
+  if((w.kinds||[])[0]==='video'&&gSrcList().some(x=>!x.v))return toast('這個流程第一格要放影片：把照片 ✕ 拿掉，點上面選一支影片',5000);   // V0.4.31
+  const NS=w.n_img||0;
   if(/首尾幀/.test(w.name)&&!(GSF[1]||[]).length&&!(GSI[1]||[]).length&&(GIMGS.length||GFILES.length))return gChainFL(w,p);   // V0.2.54 沒有尾幀：先用改圖做
   for(let i=1;i<NS;i++)if(!(GSF[i]||[]).length&&!(GSI[i]||[]).length)return toast('還沒選：'+((w.slots||[])[i]||'圖'+(i+1)));
   if(/首尾幀/.test(w.name)){const src=k=>k===0?(GFILES[0]?URL.createObjectURL(GFILES[0]):GIMGS[0]&&IMGU('inputs/'+GIMGS[0])):((GSF[1]||[])[0]?URL.createObjectURL(GSF[1][0]):(GSI[1]||[])[0]&&IMGU('inputs/'+GSI[1][0]));   // V0.2.51 首尾兩張比例差太多：影片會被拉歪或裁掉
