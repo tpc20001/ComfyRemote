@@ -615,6 +615,7 @@ class Engine:
     # ================================================================ 🎨 ComfyUI 生圖（手機／電腦排工作 → 本機 ComfyUI 跑 → 結果存到 Data\outputs）
     GEN_IMG_EXT = {b'\xff\xd8\xff': '.jpg', b'\x89PNG': '.png', b'RIFF': '.webp'}
     VIDEO_EXT = ('.mp4', '.mov', '.webm', '.mkv', '.m4v')
+    AUDIO_EXT = ('.mp3', '.wav', '.m4a', '.ogg', '.flac', '.aac')   # V0.4.47 聲音檔（照聲音對嘴）
     # ⬇ 內建流程用到的模型：檔名 → (資料夾, 下載網址, 大約大小)。都是 Comfy-Org 官方重新打包的版本
     MODEL_SRC = {
         'wan_animate_2_distill_int8_convrot.safetensors': ('diffusion_models', 'https://huggingface.co/Comfy-Org/Wan-Animate-2/resolve/main/diffusion_models/wan_animate_2_distill_int8_convrot.safetensors', 15.5e9),
@@ -708,6 +709,7 @@ class Engine:
                  ('video_wan_animate2_distilled', '🕺 照片照著影片跳（Wan Animate 2）'),
                  ('video_capybara_v0_1_video_edit', '👗 影片換裝（打字改衣服、顏色、配件）'),   # V0.4.28 獨立功能：影片＋一句話 → 人、動作、背景不變，只改說的那樣（Capybara，核心節點）   # V0.4.23 換蒸餾 INT8 版（步數少、快）            # V0.4.18 照片裡的人（或狗）照影片的動作跳，背景照提示詞
                  ('video_minimax_h3_i2v', 'H3 首尾幀生影片'),
+                 ('video_ltx2_3_ia2v', '🗣 照聲音對嘴（LTX-2.3）'),   # V0.4.47 照片＋一段聲音 → 對嘴講話的影片（發音照聲音檔，最準；官方範本，核心節點）
                  ('video_fastvideo_fasth3_i2v', '⚡ FastH3 照片動起來（8 步快）'), ('video_fastvideo_fasth3_i2v', '⚡ FastH3 首尾幀（8 步快）'),   # V0.4.46 官方 FastH3（蒸餾 8 步＋VSA 稀疏注意力，不用 LoRA）                  # V0.2.35 兩張圖（開始、結束畫面）＋一句話 → 中間的動作
                  ('image_qwen_image_2_1_turbo_image_edit', 'Qwen 2.1 Turbo 改圖')]   # V0.1.78 實測後只留這個（23.6 秒、效果可以）＋你的 GROK INT8（40 秒、效果最好）
     # V0.1.33 🧪 比較用的改圖模型（官方範本自動做成流程；模型等你按下載才會抓）
@@ -752,6 +754,7 @@ class Engine:
               '🕺 影片換角色（換掉影片裡的人）': {'blank_ok': True, 'placeholder': '不用打字也可以：照片放「要換上去的人」、影片放「原本跳舞的影片」，按開始 → 影片裡的人換成照片的人，動作、背景、鏡頭都不變。可以寫一句描述新角色（英文效果好），例如：a man in a black leather jacket'},
               '👗 影片換裝（打字改衣服、顏色、配件）': {'placeholder': '寫要改什麼（英文效果最好），其他都不變，例如：\nChange her white top to a pink top with the same style, keep everything else the same\nAdd black round glasses to the woman\nChange the sneakers to red high heels'},
               '🕺 照片照著影片跳（Wan Animate 2）': {'placeholder': '照片放要跳舞的人（或你家的狗），影片放跳舞的影片；這裡寫背景，例如：on a bright stage with colorful lights'},
+              '🗣 照聲音對嘴（LTX-2.3）': {'placeholder': '照片放要講話的人；聲音檔在 Stable 分頁「🗣 照稿對嘴」放。這裡可以寫動作／場景（英文效果好），例如：a man holding a product, talking to the camera in a meeting room'},
               'SeedVR2 放大 2 倍': {'blank_ok': True, 'placeholder': '不用打字：照片放大 2 倍、補細節（SeedVR2 3B，1 步）。結果頁每張圖也有「✨ 放大」按鈕'}}
     TPL_SET = {'SeedVR2 放大 2 倍': {('ResizeImageMaskNode', 'resize_type.multiplier'): 2}}   # 範本做好後改的預設值
     VARIANTS = {}
@@ -1506,9 +1509,16 @@ class Engine:
     # ---- 照片、結果檔
     def gen_save_input(self, data, name='', tag=''):
         ext = next((e for m, e in self.GEN_IMG_EXT.items() if bytes(data[:len(m)]) == m), None)
+        b = bytes(data[:16])                                                 # V0.4.47 聲音檔：WAV 也是 RIFF 開頭（不是 webp）；手機錄音多半是 m4a
+        if b[:4] == b'RIFF' and b[8:12] == b'WAVE': ext = '.wav'
+        elif b[:3] == b'ID3' or (len(b) > 1 and b[0] == 0xFF and b[1] in (0xFB, 0xF3, 0xF2, 0xFA)): ext = '.mp3'
+        elif b[4:8] == b'ftyp' and b[8:11] in (b'M4A', b'M4B'): ext = '.m4a'
+        elif b[:4] == b'OggS': ext = '.ogg'
+        elif b[:4] == b'fLaC': ext = '.flac'
+        elif len(b) > 1 and b[0] == 0xFF and b[1] in (0xF1, 0xF9): ext = '.aac'
         if not ext and bytes(data[4:8]) == b'ftyp': ext = '.mov' if bytes(data[8:10]) == b'qt' else '.mp4'          # 影片（手機錄的 mp4／mov）
         elif not ext and bytes(data[:4]) == b'\x1a\x45\xdf\xa3': ext = '.webm'
-        if not ext: raise comfy.ComfyError('這不是 JPG／PNG／WEBP 照片，也不是 MP4／MOV／WEBM 影片')
+        if not ext: raise comfy.ComfyError('這不是 JPG／PNG／WEBP 照片、MP4／MOV／WEBM 影片，也不是 MP3／WAV／M4A 聲音檔')
         if len(data) > (600e6 if ext in self.VIDEO_EXT else 60e6): raise comfy.ComfyError('檔案太大（照片 60 MB、影片 600 MB 以內）')
         tag = re.sub(r'[^0-9A-Za-z_-]', '', str(tag or ''))[:24]                  # 例如 f0067＝從影片取的第 67 格（歷史紀錄會標出來）
         nm = f'{time.strftime("%Y%m%d_%H%M%S")}_{uuid.uuid4().hex[:6]}{"_" + tag if tag else ""}{ext}'; (self.data / 'inputs' / nm).write_bytes(bytes(data))
@@ -2924,6 +2934,80 @@ class Engine:
         self.log.w(f'生圖：#{jid} 影片換裝：原影片每秒 {vi["fps"]:.0f} 格 → 轉成 16 格（{vi["dur"]:.1f} 秒，長度不變）')
         return nx, dst
 
+    IA_NAME = '🗣 照聲音對嘴（LTX-2.3）'
+    IA_PROMPT = ('The person in the image is talking to the camera with accurate lip-sync, natural facial expressions and small natural head and hand movements, '
+                 'holding the product steady. Static camera, same person, same outfit, same background and lighting as the image.')
+
+    def audio_dur(self, path):
+        """聲音檔幾秒（ffprobe）."""
+        fp = self._ffmpeg('ffprobe')
+        if not fp: raise comfy.ComfyError('找不到 ffprobe.exe（放在程式資料夾，和 ffmpeg.exe 一起）')
+        rc, out, err = run([fp, '-v', 'error', '-show_entries', 'format=duration', '-of', 'json', str(path)], timeout=60)
+        try: return float(json.loads(out)['format']['duration'])
+        except Exception: raise comfy.ComfyError('讀不到這個聲音檔：' + (err or out)[-200:])
+
+    def img_size(self, path):
+        fp = self._ffmpeg('ffprobe')
+        if not fp: return (1024, 1024)
+        rc, out, err = run([fp, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'json', str(path)], timeout=30)
+        try: S = json.loads(out)['streams'][0]; return (int(S['width']), int(S['height']))
+        except Exception: return (1024, 1024)
+
+    @staticmethod
+    def ia2v_dims(w, h, side=1024):
+        """V0.4.47 LTX 對嘴：照照片比例，長邊 side（第一段用一半解析度算，再放大 2 倍），64 的倍數."""
+        k = side / max(1, w, h); return max(256, int(w * k) // 64 * 64), max(256, int(h * k) // 64 * 64)
+
+    def _ia2v_fix(self, prompt, wf, aname, dur, wh, jid):
+        """V0.4.47 🗣 照聲音對嘴（LTX-2.3 ia2v）：聲音檔放進 LoadAudio、長度＝聲音長度（最多 cfg ia2v_max 秒）、寬高照照片比例、不用 AI 改寫提示詞."""
+        T = {str(n.get('id')): str(n.get('title') or '') for n in (wf.get('nodes') or []) if isinstance(wf, dict)}
+        mx = float(self.cfg.get('ia2v_max') or 12); d = round(min(max(1.0, dur), mx), 2)
+        g = self.perf.gpu or {}; side = int(self.cfg.get('ia2v_side') or (1024 if (g.get('mem_t') or 12288) / 1024 <= 12.5 else 1280))
+        W, H = self.ia2v_dims(*wh, side=side); n = 0
+        for k, v in prompt.items():
+            ins = v.get('inputs') or {}; c = v.get('class_type'); t = T.get(str(k), '').lower()
+            if c == 'LoadAudio': ins['audio'] = aname; n += 1
+            elif c == 'PrimitiveFloat' and 'duration' in t: ins['value'] = d
+            elif c == 'PrimitiveInt' and t == 'width': ins['value'] = W
+            elif c == 'PrimitiveInt' and t == 'height': ins['value'] = H
+            elif c == 'PrimitiveBoolean' and 'enhance' in t: ins['value'] = False
+        if not n: raise comfy.ComfyError('這個流程沒有「讀聲音」節點（LoadAudio）')
+        self.log.w(f'生圖：#{jid} 照聲音對嘴：聲音 {dur:.1f} 秒' + (f'（只用前 {d:.0f} 秒）' if dur > d else '') + f'，影片 {W}×{H}')
+
+    def tts_voices(self):
+        """V0.4.47 Windows 內建語音（System.Speech）有哪些：[{name, lang}]."""
+        if not IS_WIN: return []
+        ps = "Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name + '|' + $_.VoiceInfo.Culture.Name }"
+        try:
+            o = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, timeout=40, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+            return [{'name': a, 'lang': b} for a, _, b in (x.strip().partition('|') for x in o.stdout.decode('utf-8', 'replace').splitlines()) if a and b]
+        except Exception: return []
+
+    TTS_LANG = {'zh': ('zh-TW', 'zh-CN', 'zh-HK'), 'en': ('en-US', 'en-GB'), 'ja': ('ja-JP',), 'ko': ('ko-KR',)}
+
+    def tts(self, text, lang='zh', voice='', rate=0):
+        """V0.4.47 電腦內建語音念稿 → 存成 WAV（inputs）→ (檔名, 秒數). 發音照字念，比 AI 自己講準，但聲音比較像機器."""
+        if not IS_WIN: raise comfy.ComfyError('電腦內建語音只有 Windows 有')
+        text = str(text or '').strip()[:1200]
+        if not text: raise comfy.ComfyError('沒有稿子')
+        V = self.tts_voices()
+        if voice and not any(v['name'] == voice for v in V): voice = ''
+        if not voice:
+            pre = self.TTS_LANG.get(lang) or (lang,)
+            voice = next((v['name'] for p in pre for v in V if v['lang'].lower() == p.lower()), '') or next((v['name'] for v in V if v['lang'].lower().startswith(pre[0][:2].lower())), '')
+        if not voice: raise comfy.ComfyError(f'這台電腦沒有{ {"zh": "中文", "en": "英文", "ja": "日文", "ko": "韓文"}.get(lang, lang)}語音（Windows 設定 → 時間與語言 → 語音 → 新增語音）；或改用「上傳聲音檔」')
+        nm = f'{time.strftime("%Y%m%d_%H%M%S")}_{uuid.uuid4().hex[:6]}_tts.wav'; dst = self.data / 'inputs' / nm
+        tf = self.data / 'inputs' / (nm + '.txt'); tf.write_text(text, encoding='utf-8')
+        q = lambda x: "'" + str(x).replace("'", "''") + "'"
+        ps = (f"Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SelectVoice({q(voice)}); $s.Rate={max(-10, min(10, int(rate or 0)))}; "
+              f"$s.SetOutputToWaveFile({q(dst)}); $s.Speak([IO.File]::ReadAllText({q(tf)}, [Text.Encoding]::UTF8)); $s.Dispose()")
+        try: o = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, timeout=120, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+        finally:
+            try: tf.unlink()
+            except Exception: pass
+        if not dst.is_file() or dst.stat().st_size < 1000: raise comfy.ComfyError('念稿失敗：' + o.stderr.decode('utf-8', 'replace')[-200:])
+        d = self.audio_dur(dst); self.log.w(f'生圖：電腦語音（{voice}）念好稿 {nm}（{d:.1f} 秒）'); return nm, d, voice
+
     def _capy_fix(self, prompt, vid, jid):
         """V0.4.41 影片換裝（Capybara）：範本是 960×960、121 格（給大顯示卡）。3060 12GB 會在 CLIPVisionEncode 爆顯存（一次吃整支影片）。
         → 長邊照顯示卡縮（12GB：640）、保持影片比例（不裁成正方形）、格數照影片長度（12GB 最多 65 格＝16 格／秒 4 秒）、輸出每秒格數＝影片的."""
@@ -3163,6 +3247,7 @@ class Engine:
                 if self.is_video_name(x) and vid_local is None: vid_local = src
             try: P = json.loads(J.get('params') or '{}')
             except Exception: P = {}
+            aud = P.pop('_audio', None) if isinstance(P, dict) else None          # V0.4.47 🗣 照聲音對嘴：聲音檔（inputs 裡的檔名）
             cr = ((wf.get('extra') or {}).get('cr') or {}) if isinstance(wf, dict) else {}; ptxt = J['prompt']
             ptpl = {self.SIMPLE_NAME: self.SIMPLE_TPL, self.FL_NAME: self.FL_TPL, self.FAST_NAME: self.SIMPLE_TPL, self.FAST_FL_NAME: self.FL_TPL}.get(J['wf']) or cr.get('prompt_tpl')   # V0.2.40 照官方 H3 提示詞格式（程式裡的最新版，不用重做流程）
             if ptpl and ptxt.strip() and not re.search(r'Scene\s*:|Shot\s*\d|<Picture|<Video|subject_definitions|integrated_multimodal_description', ptxt):
@@ -3170,6 +3255,7 @@ class Engine:
                 mus = '#music' in ptxt; ptxt = ptxt.replace('#music', '').strip()                 # V0.2.53 🎵 配樂開關
                 ptxt = ptpl.replace('{action}', ptxt.strip().rstrip('。.')).replace('{end}', f'{max(1.0, dur - 0.05):.2f}')
                 if mus: ptxt = ptxt.replace('non_diegetic_music: N/A', 'non_diegetic_music: Soft, warm and gentle background music that fits the mood, at a low volume.')       # 只打動作（例如「揮手」）→ 包成完整的 H3 提示詞
+            if J['wf'] == self.IA_NAME and not ptxt.strip(): ptxt = self.IA_PROMPT   # V0.4.47 對嘴沒打字：用中性的「對鏡頭講話」（不要範本的仙人掌）
             blank = None if (ptxt.strip() or cr.get('blank_ok') or (self.TPL_CR.get(J['wf']) or {}).get('blank_ok')) else self.blank_prompt(J['wf'])   # V0.4.34 沒打字：不用範本預設的字
             if blank is not None: self.log.w(f'生圖：#{jid} 沒打提示詞 → ' + (f'用中性描述「{blank[:40]}…」' if blank else '留白') + '（不用範本自己的預設字）')
             prompt, info = comfy.prepare(wf, img, ptxt, J['neg'], J['seed'], self._obj_info(C), params=P, blank=blank); self._info_save()
@@ -3219,6 +3305,12 @@ class Engine:
                         ex = str((v.get('inputs') or {}).get('expression') or ''); ins = v['inputs']
                         if re.search(r'\bb\b', ex) and 'values.b' not in ins: ins['values.b'] = 81
                         if re.search(r'\bc\b', ex) and 'values.c' not in ins: ins['values.c'] = 5
+            if aud or any(v.get('class_type') == 'LoadAudio' for v in prompt.values()):   # V0.4.47 🗣 照聲音對嘴：聲音檔上傳、長度和寬高照聲音／照片
+                ap = self.data / 'inputs' / str(aud or '')
+                if not aud or not re.fullmatch(r'[\w.\-]+', str(aud)) or not ap.is_file(): raise comfy.ComfyError('還沒放聲音檔（Stable 分頁「🗣 照稿對嘴」）')
+                pic = next((x for x in L if not self.is_video_name(x)), None)
+                J['msg'] = '上傳聲音到 ComfyUI…'; an = C.upload('cr_' + str(aud), ap.read_bytes())
+                self._ia2v_fix(prompt, wf, an, self.audio_dur(ap), self.img_size(self.data / 'inputs' / pic) if pic else (1024, 1024), jid)
             if any(v.get('class_type') == 'HunyuanVideo15ImageToVideo' for v in prompt.values()) and vid_local is not None:   # V0.4.41 影片換裝：照顯示卡大小調格數、尺寸
                 try: self._capy_fix(prompt, vid_local, jid)
                 except Exception as ex: self.log.w(f'生圖：#{jid} 影片換裝調整失敗（照範本跑）：{ex}')

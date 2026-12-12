@@ -490,6 +490,7 @@ def t_gen():
     else: os.environ['LOCALAPPDATA'] = la0
     print('    ✔ ComfyUI 弄丟工作 → 重新送出；卡住 → 提醒、自動中斷清記憶體重排')
     i2 = E.gen_save_input(F.png(9, 9), 't2')
+    assert E.gen_save_input(b'RIFF\x00\x00\x00\x00WAVEfmt ' + b'\x00' * 2000).endswith('.wav') and E.gen_save_input(b'ID3\x04' + b'\x00' * 2000).endswith('.mp3') and E.gen_save_input(b'\x00\x00\x00\x20ftypM4A ' + b'\x00' * 2000).endswith('.m4a')   # V0.4.47 聲音檔
     try: E.gen_add('兩張圖合併', 'x', img); raise AssertionError('只給一張也收了')
     except comfy.ComfyError: pass
     (m,) = E.gen_add('兩張圖合併', '讓圖2的人坐在圖1', imgs=[img, i2])
@@ -789,6 +790,14 @@ def t_lineup():
         assert any(v['inputs'].get('value') == 4 for v in api.values() if v['class_type'] == 'PrimitiveFloat') and ('xslots' in cr) == (nm == core.Engine.FAST_FL_NAME), nm
     assert 'subject_definitions' not in core.Engine.stage_prompt(None, 'hi', 'ja', '', i2va=True) and 'Japanese' in core.Engine.stage_prompt(None, 'hi', 'ja', '', i2va=True)
     print('    ✔ ⚡ FastH3 兩個流程轉得對')
+    wf = json.loads(json.dumps(comfy.load_workflow((KIT / 'tools' / 'testdata' / 'video_ltx2_3_ia2v.json').read_text(encoding='utf-8'))))   # V0.4.47 🗣 照聲音對嘴
+    api, _ = comfy.prepare(wf, 'x.jpg', 'TALK', get_info=I.get); A = comfy.analyze(api); assert len(A['image']) == 1 and api[A['pos'][0]]['inputs'][A['pos'][1]] == 'TALK', A
+    import types; Fk = types.SimpleNamespace(cfg={}, perf=types.SimpleNamespace(gpu={'mem_t': 12288}), log=types.SimpleNamespace(w=lambda *a: None), ia2v_dims=core.Engine.ia2v_dims)
+    core.Engine._ia2v_fix(Fk, api, wf, 'cr_a.wav', 20.0, (1080, 1920), 1)
+    V = {(v['class_type'], str(v.get('_meta', {}).get('title', ''))): v['inputs'] for v in api.values()}
+    T = {str(n['id']): str(n.get('title') or '') for n in wf['nodes']}; G = lambda c, t: next(v['inputs'] for k, v in api.items() if v['class_type'] == c and T.get(k, '').lower() == t)
+    assert next(v for v in api.values() if v['class_type'] == 'LoadAudio')['inputs']['audio'] == 'cr_a.wav' and G('PrimitiveFloat', 'duration')['value'] == 12 and (G('PrimitiveInt', 'width')['value'], G('PrimitiveInt', 'height')['value']) == (576, 1024), api
+    print('    ✔ 🗣 照聲音對嘴：聲音、長度（最多 12 秒）、直的 576×1024')
     import types, tempfile as _tf                                            # 👤 人物庫接到新模型的參考圖入口
     pd = pathlib.Path(_tf.mkdtemp()); (pd / 'a01').mkdir(); (pd / 'a01' / 'p.jpg').write_bytes(b'x')
     St = types.SimpleNamespace(people_in=lambda t: [{'code': 'a01', 'photos': ['p.jpg']}], cfg={'people_refs': 3}, log=types.SimpleNamespace(w=lambda *a: None), _pdir=lambda: pd)

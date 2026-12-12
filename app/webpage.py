@@ -692,13 +692,50 @@ function stSplit(t,lang){t=String(t||'').replace(/\s+/g,' ').trim();if(!t)return
   for(const s0 of sent){const s=s0.trim();if(!s)continue;if(len(s)>lim){if(cur)out.push(cur),cur='';const w=lang==='en'?s.split(/\s+/):Array.from(s);let b=[];for(const x of w){b.push(x);if(b.length>=lim){out.push(lang==='en'?b.join(' '):b.join(''));b=[]}}if(b.length)out.push(lang==='en'?b.join(' '):b.join(''));continue}
     const sp=lang==='en'?' ':'';if(len(cur+sp+s)<=lim)cur=(cur?cur+sp:'')+s;else{if(cur)out.push(cur);cur=s}}if(cur)out.push(cur);return out.slice(0,12)}
 let STF={p:null,q:null};
+// V0.4.47 🗣 照稿對嘴：照片＋聲音（電腦念稿或上傳）→ LTX-2.3 對嘴影片
+const IA='🗣 照聲音對嘴（LTX-2.3）';let IAS={p:null,img:'',aud:'',dur:0,V:null};
+async function iaOpen(){let ov=$('#iaOv');if(!ov){ov=document.createElement('div');ov.id='iaOv';ov.style.cssText='position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center';document.body.appendChild(ov);ov.onclick=e=>{if(e.target===ov)ov.style.display='none'}}ov.style.display='flex';
+  const src=LS.get('iasrc','tts'),lg=LS.get('ialang','zh');
+  ov.innerHTML=`<div style="background:var(--card,#151821);border-radius:18px 18px 0 0;padding:14px;width:min(640px,100%);max-height:92vh;overflow:auto"><div class="row" style="align-items:center"><b style="font-size:17px;flex:1">🗣 照稿對嘴</b><button class="pill" id="iaX">✕</button></div>
+  <div class="mu" style="font-size:12.5px;margin:6px 0">①放照片（例如「產品介紹影片」做好的那張「你拿著產品」）②準備聲音 ③按開始 → 照片裡的人照這段聲音講話。聲音多長，影片就多長（最多 12 秒）。</div>
+  <label class="drop" style="display:block;text-align:center;cursor:pointer;padding:8px"><input type="file" accept="image/*" id="iaF" hidden><div id="iaVp">${IAS.p?`<img src="${URL.createObjectURL(IAS.p)}" style="max-width:100%;max-height:20vh;border-radius:8px">`:'🧑 要講話的人的照片<br><span class="mu" style="font-size:12px">臉清楚、正面最好</span>'}</div></label>
+  <div class="psbar"><span class="mu">聲音</span><button class="pill ${src==='tts'?'acc':''}" data-ias="tts">🗣 電腦念稿</button><button class="pill ${src==='up'?'acc':''}" data-ias="up">📁 上傳聲音檔</button></div>
+  <div id="iaA"></div><div id="iaPlay" style="margin-top:6px">${IAS.aud?`<audio controls src="${IMGU('inputs/'+IAS.aud)}" style="width:100%"></audio><div class="mu" style="font-size:12px">${IAS.dur.toFixed(1)} 秒</div>`:''}</div>
+  <details style="margin-top:8px"><summary class="mu" style="font-size:13px;cursor:pointer">動作／場景（可以不填）</summary><textarea id="iaP" style="width:100%;box-sizing:border-box;min-height:60px" placeholder="不填＝對鏡頭講話、拿好產品、背景不變。英文效果好，例如：he smiles and points at the product while talking">${esc(LS.get('iaprompt',''))}</textarea></details>
+  <button class="btn" id="iaGo" style="width:100%;margin-top:8px">▶ 開始對嘴</button><div id="iaS" class="mu" style="font-size:12.5px;margin-top:6px"></div>
+  <div class="mu" style="font-size:12px;margin-top:6px">💡 電腦念稿用的是 Windows 內建語音：字念得準，但聲音比較像機器。要更自然：請同事念一次錄下來上傳，或用翻譯 App 念出來錄起來。第一次用要下載 LTX-2.3 模型（約 40GB）。</div></div>`;
+  const play=()=>{$('#iaPlay').innerHTML=IAS.aud?`<audio controls src="${IMGU('inputs/'+IAS.aud)}" style="width:100%"></audio><div class="mu" style="font-size:12px">${IAS.dur?IAS.dur.toFixed(1)+' 秒':''}</div>`:''};
+  const area=async()=>{const s=LS.get('iasrc','tts'),A=$('#iaA');
+    if(s==='up'){A.innerHTML=`<label class="drop" style="display:block;text-align:center;cursor:pointer;padding:10px"><input type="file" accept="audio/*,.mp3,.wav,.m4a" id="iaAf" hidden>📁 選聲音檔（MP3、WAV、M4A）</label>`;
+      $('#iaAf').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('#iaS').textContent='上傳聲音中…';try{const r=await api('/api/gen_upload',await f.arrayBuffer(),true);if(!r.ok)throw new Error(r.message);IAS.aud=r.img;IAS.dur=0;play();$('#iaS').textContent='✔ 聲音放好了'}catch(e){$('#iaS').textContent='✖ '+e.message}};return}
+    const L=LS.get('ialang','zh');A.innerHTML=`<div class="psbar"><span class="mu">語言</span>${Object.entries(ST_LANG).map(([k,v])=>`<button class="pill ${k===L?'acc':''}" data-ial="${k}">${v}</button>`).join('')}</div>
+      <textarea id="iaT" style="width:100%;box-sizing:border-box;min-height:80px" placeholder="貼上要講的稿（這個語言）">${esc(LS.get('iatext_'+L,LS.get('sttext_'+L,'')))}</textarea>
+      <div class="row" style="gap:6px;align-items:center;margin-top:6px"><select id="iaV" style="flex:1;min-width:0;max-width:60vw"><option value="">自動選這個語言的語音</option></select><span class="mu" style="font-size:12px">速度</span><input type="range" id="iaR" min="-5" max="5" value="${LS.get('iarate',0)}" style="width:90px"></div>
+      <button class="btn" id="iaTts" style="width:100%;margin-top:6px">🗣 念出來（試聽）</button>`;
+    $$('[data-ial]',ov).forEach(b=>b.onclick=()=>{LS.set('ialang',b.dataset.ial);area()});$('#iaT').oninput=e=>LS.set('iatext_'+L,e.target.value);$('#iaR').onchange=e=>LS.set('iarate',+e.target.value);
+    if(!IAS.V){try{IAS.V=(await api('/api/tts')).voices||[]}catch(e){IAS.V=[]}}
+    const pre={zh:'zh',en:'en',ja:'ja',ko:'ko'}[L],V=IAS.V.filter(v=>v.lang.toLowerCase().startsWith(pre));
+    if($('#iaV'))$('#iaV').innerHTML=(V.length?'<option value="">自動選這個語言的語音</option>':`<option value="">這台電腦沒有${ST_LANG[L]}語音（Windows 設定→時間與語言→語音→新增）</option>`)+V.map(v=>`<option ${LS.get('iavoice_'+L,'')===v.name?'selected':''}>${esc(v.name)}</option>`).join('');
+    $('#iaV').onchange=e=>LS.set('iavoice_'+L,e.target.value);
+    $('#iaTts').onclick=async()=>{const t=$('#iaT').value.trim();if(!t)return toast('先貼稿');const b=$('#iaTts');b.disabled=true;b.textContent='念稿中…';
+      try{const r=await api('/api/tts',{text:t,lang:L,voice:$('#iaV').value,rate:+$('#iaR').value});if(!r.ok)throw new Error(r.message);IAS.aud=r.audio;IAS.dur=r.dur;play();$('#iaS').textContent=`✔ 用「${r.voice}」念好了（${r.dur.toFixed(1)} 秒）`}catch(e){$('#iaS').textContent='✖ '+e.message}finally{b.disabled=false;b.textContent='🗣 念出來（試聽）'}}};
+  $('#iaX').onclick=()=>ov.style.display='none';
+  $('#iaF').onchange=e=>{const f=e.target.files[0];if(!f)return;IAS.p=f;IAS.img='';$('#iaVp').innerHTML=`<img src="${URL.createObjectURL(f)}" style="max-width:100%;max-height:20vh;border-radius:8px">`};
+  $$('[data-ias]',ov).forEach(b=>b.onclick=()=>{LS.set('iasrc',b.dataset.ias);$$('[data-ias]',ov).forEach(x=>x.classList.toggle('acc',x===b));area()});
+  $('#iaP').oninput=e=>LS.set('iaprompt',e.target.value);area();
+  $('#iaGo').onclick=async()=>{if(!IAS.p&&!IAS.img)return toast('先放照片');if(!IAS.aud)return toast('先準備聲音（念稿或上傳）');const b=$('#iaGo'),st=$('#iaS');b.disabled=true;
+    try{if(!(await tplPrep('video_ltx2_3_ia2v',[IA],st,false,'✔ 對嘴流程準備好了','LTX-2.3 對嘴')))return;
+      if(!IAS.img){st.textContent='上傳照片中…';const r=await api('/api/gen_upload',await (await shrink(IAS.p)).arrayBuffer(),true);if(!r.ok)throw new Error(r.message||'上傳失敗');IAS.img=r.img}
+      const r=await api('/api/gen_run',{wf:IA,prompt:$('#iaP').value.trim(),neg:'',imgs:[IAS.img],n:1,params:Object.assign({},LS.get('gpar:'+IA,{}),{_audio:IAS.aud})});
+      if(!r.ok)throw new Error(r.message||'排不進去');ov.style.display='none';toast('✔ 排好了：照片照聲音對嘴（在歷史看進度）',6000)}catch(e){st.textContent='✖ '+e.message;toast('✖ '+e.message,6000)}finally{b.disabled=false}}}
 const FH=['⚡ FastH3 照片動起來（8 步快）','⚡ FastH3 首尾幀（8 步快）'];
-async function fhPrep(st,quiet){const say=t=>{if(st)st.textContent=t};   // V0.4.46 ⚡ FastH3：從官方範本做流程、缺的模型排下載；回傳 true＝可以跑了
-  try{for(const n of FH)if(!GWFS.some(w=>w.name===n)){say('從 ComfyUI 官方範本做流程中…（ComfyUI 要開著）');const r=await api(U('/api/gen_tpl',{tpl:'video_fastvideo_fasth3_i2v',name:n}),{});if(!r.ok)throw new Error(r.message||'做不了流程（ComfyUI 可能要更新）')}
+const fhPrep=(st,quiet)=>tplPrep('video_fastvideo_fasth3_i2v',FH,st,quiet,'✔ FastH3 準備好了：生圖頁選「⚡ FastH3 照片動起來」，或產品介紹影片選「⚡ 快速」','FastH3');
+async function tplPrep(tpl,FH,st,quiet,okmsg,lab){const say=t=>{if(st)st.textContent=t};   // V0.4.46 從官方範本做流程、缺的模型排下載；回傳 true＝可以跑了
+  try{for(const n of FH)if(!GWFS.some(w=>w.name===n)){say('從 ComfyUI 官方範本做流程中…（ComfyUI 要開著）');const r=await api(U('/api/gen_tpl',{tpl,name:n}),{});if(!r.ok)throw new Error(r.message||'做不了流程（ComfyUI 可能要更新）')}
     try{const j=await api('/api/gen?full=1');if(j.ok&&j.wfs)GWFS=j.wfs}catch(e){}
     const m=await api(U('/api/models',{wf:FH[0]}));const miss=(m.items||[]).filter(x=>!x.ok&&x.known);
-    if(!miss.length){say('✔ FastH3 準備好了：生圖頁選「⚡ FastH3 照片動起來」，或產品介紹影片選「⚡ 快速」');return true}
-    const gb=miss.reduce((a,x)=>a+(x.size||0),0)/1e9;if(!quiet&&!confirm(`FastH3 還缺 ${miss.length} 個模型（約 ${gb.toFixed(1)} GB）：\n${miss.map(x=>x.file).join('\n')}\n\n現在開始下載？`)){say('還缺模型：'+miss.map(x=>x.file).join('、'));return false}
+    if(!miss.length){say(okmsg);return true}
+    const gb=miss.reduce((a,x)=>a+(x.size||0),0)/1e9;if(!quiet&&!confirm(`${lab} 還缺 ${miss.length} 個模型（約 ${gb.toFixed(1)} GB）：\n${miss.map(x=>x.file).join('\n')}\n\n現在開始下載？`)){say('還缺模型：'+miss.map(x=>x.file).join('、'));return false}
     const d=await api('/api/models',{a:'dl',files:miss.map(x=>x.file)});say((d.message||'開始下載')+'：到「⬇ 下載」看進度，下載好再按一次');return false}catch(e){say('✖ '+e.message);toast('✖ '+e.message,6000);return false}}
 const stLangs=()=>{const L=LS.get('stlangs',['zh']);return Array.isArray(L)&&L.length?L.filter(k=>ST_LANG[k]):['zh']};
 function stPlan(){const L=stLangs(),T=k=>String(LS.get('sttext_'+k,'')).trim(),src=L.find(k=>T(k))||Object.keys(ST_LANG).find(k=>T(k)),tr=LS.get('sttr',true);   // 每種語言：有自己的稿就照稿；沒有就（勾了的話）用第一份稿叫 AI 翻
@@ -2271,6 +2308,9 @@ function sdBuild(){const P=sdP();if(P)SDK=P.key;
 <section class="gcard"><b style="color:var(--strong);font-size:16px">⚡ FastH3 快速影片（測試中）</b>
 <p class="mu" style="font-size:13px;margin:6px 0">ComfyUI 官方新範本：MiniMax H3 蒸餾成 8 步＋稀疏注意力，一樣有聲音、會講話，<b>應該比現在的 H3 快很多</b>。要多下載一個 20.6GB 的模型（文字編碼器、VAE 跟現在的 H3 共用）。做好後生圖頁會多兩個流程：「⚡ FastH3 照片動起來」「⚡ FastH3 首尾幀」，產品介紹影片也可以選它。</p>
 <button class="btn" id="sdFh" style="width:100%">⚡ 準備 FastH3（做流程＋下載模型）</button><div id="sdFhS" class="mu" style="font-size:12.5px;margin-top:6px"></div></section>
+<section class="gcard"><b style="color:var(--strong);font-size:16px">🗣 照稿對嘴（發音最準，測試中）</b>
+<p class="mu" style="font-size:13px;margin:6px 0">AI 自己講如果發音不準，用這個：<b>先把稿念成聲音</b>（電腦內建語音念，或上傳一段聲音檔：同事念的、翻譯 App 念的都可以），再讓照片裡的人<b>照這段聲音對嘴</b>（LTX-2.3 官方範本）。字一定念對，嘴型照聲音；日文、韓文也一樣。</p>
+<button class="btn" id="sdIa" style="width:100%">🗣 開始</button></section>
 <details class="gcard" id="sdOld" ${LS.get('sdold',false)?'open':''}><summary style="cursor:pointer"><b>🧪 以前測過的（sd.cpp：Z-Image、FastWan、Wan 5B、H3）</b> <span class="mu" style="font-size:12px">效果不好，先收起來；模型都還在</span></summary><div style="display:grid;gap:12px;margin-top:10px">
 <section class="gcard"><b style="color:var(--strong)">⚡ Stable（stable-diffusion.cpp）</b>
 <p class="mu" style="font-size:13px;margin:6px 0 0">用 C++ 直接叫顯示卡（CUDA）跑，不經過 Python，比較省記憶體。<b>跟「🎨 Comfy」完全分開</b>：這裡出錯不會影響 Comfy 生圖；模型跟 ComfyUI 共用，同一個檔不會下載兩次。這裡跑的時候 Comfy 生圖會先等。</p>
@@ -2289,7 +2329,7 @@ function sdBuild(){const P=sdP();if(P)SDK=P.key;
 <div class="row" style="gap:8px"><button class="btn" id="sdGo" style="flex:2">▶ 開始</button><button class="btn" id="sdStop" style="flex:1;background:var(--btn);color:var(--text)">■ 停</button></div>
 <div id="sdJob" style="margin-top:8px"></div></section>
 <section class="gcard"><div class="ghd"><b>結果（用了幾秒）</b><span class="grow"></span><span class="mu" style="font-size:12px">秒數＝從開始載入模型到做完</span></div><div id="sdRes" style="display:grid;gap:10px;margin-top:8px"></div></section></div></details></div>`;
-  $('#sdStg').onclick=()=>stOpen();$('#sdFh').onclick=()=>fhPrep($('#sdFhS'));$('#sdVp').onclick=()=>vpOpen();$('#sdMf').onclick=()=>mfOpen();$('#sdOld').ontoggle=e=>LS.set('sdold',e.target.open);   // V0.4.43 🎤 放在 Stable（測試用）；舊的 sd.cpp 測試收起來
+  $('#sdStg').onclick=()=>stOpen();$('#sdFh').onclick=()=>fhPrep($('#sdFhS'));$('#sdIa').onclick=()=>iaOpen();$('#sdVp').onclick=()=>vpOpen();$('#sdMf').onclick=()=>mfOpen();$('#sdOld').ontoggle=e=>LS.set('sdold',e.target.open);   // V0.4.43 🎤 放在 Stable（測試用）；舊的 sd.cpp 測試收起來
   $('#sdPk').onclick=e=>{const b=e.target.closest('[data-k]');if(!b)return;SDK=b.dataset.k;LS.set('sdk',SDK);$$('#sdPk .pill').forEach(x=>x.classList.toggle('acc',x===b));sdForm();sdMod()};
   $('#sdT').oninput=e=>LS.set('sdp',e.target.value);$('#sdSeed').oninput=e=>LS.set('sdseed',e.target.value.replace(/[^0-9]/g,''));
   $('#sdF').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('#sdImgV').innerHTML='上傳中…';try{const b=await shrink(f);const r=await api('/api/gen_upload',await b.arrayBuffer(),true);if(r&&r.ok){LS.set('sdimg',r.img)}else toast((r&&r.message)||'上傳失敗')}catch(x){toast('上傳失敗')}sdImg()};
