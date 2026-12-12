@@ -1884,7 +1884,9 @@ async function gClick(e){{const fx=e.target.closest('[data-gexp]');if(fx&&!e.tar
   const b=e.target.closest('[data-g]');if(!b)return;const a=b.dataset.g,id=+b.dataset.id;
   if(a==='vcmp'){const J=GJ.concat(HJ).find(x=>x.id===id);if(J)vcOpen(IMGU('inputs/'+vcSrc(J)),IMGU(J.outs[0]),J.id);return}   // V0.4.50
   if(a==='jlog'){const r=await fetch(U('/api/joblog',{id}),{headers:{'x-app-token':TOK}});if(!r.ok||/json/.test(r.headers.get('content-type')||'')){let m='沒有紀錄';try{m=(await r.json()).message||m}catch(_){}return toast(m,4000)}   // V0.4.33
-    const b=await r.blob(),f=new File([b],`job_${id}.txt`,{type:'text/plain'});try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:`#${id} 紀錄`});return}}catch(_){}
+    const b=await r.blob(),f=new File([b],`job_${id}.txt`,{type:'text/plain'});let cp=false;try{await navigator.clipboard.writeText(await b.text());cp=true}catch(_){}   // V0.4.54 先把文字複製起來：在聊天框直接貼上就有內容（分享框的「複製」只複製檔案，貼不出字）
+    if(cp&&!confirm(`✔ #${id} 紀錄的文字已經複製好了，到聊天框直接貼上就可以。\n\n還要另外存成檔案／分享嗎？`))return;
+    try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:`#${id} 紀錄`});return}}catch(_){}
     const u=URL.createObjectURL(b),A=document.createElement('a');A.href=u;A.download=`job_${id}.txt`;document.body.appendChild(A);A.click();A.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);return}
   if(a==='fill'){const J=GJ.concat(HJ).find(x=>x.id===id);if(J)gFill(J);return}
   if(a==='gohist'){CUR='hist';LS.set('tab','hist');tabs();show();scrollTo(0,0);return}   // V0.3.65 ✨剛做好 → 看全部
