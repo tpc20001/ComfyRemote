@@ -688,7 +688,7 @@ const VE_WF='👗 影片換裝（打字改衣服、顏色、配件）',VE_EX=[['
 // V0.4.42 🎤 產品介紹影片：主講人照片＋產品照片 → ①合成「主講人在台上拿著產品」②台詞切成一段一段，每段 H3 對嘴講話（有聲音）③自動接成一支
 const ST_PLACE={stage:['🎤 發表會舞台','on a large keynote stage with a big screen behind and spotlights, in front of an audience'],studio:['📺 攝影棚','in a bright modern TV studio with soft lights'],booth:['🏢 展場攤位','at a busy trade-show booth with product displays'],office:['💼 辦公室','in a modern office meeting room'],street:['🌆 戶外街頭','on a lively city street, vlog style']};
 const ST_LANG={en:'英文',zh:'中文',ja:'日文'};
-function stSplit(t,lang){t=String(t||'').replace(/\s+/g,' ').trim();if(!t)return[];const lim=lang==='en'?13:22,sent=t.match(/[^.!?。！？]+[.!?。！？]?/g)||[t],out=[];let cur='';const len=x=>lang==='en'?x.trim().split(/\s+/).filter(Boolean).length:x.replace(/\s/g,'').length;
+function stSplit(t,lang){t=String(t||'').replace(/\s+/g,' ').trim();if(!t)return[];const lim=lang==='en'?11:18,sent=t.match(/[^.!?。！？]+[.!?。！？]?/g)||[t],out=[];let cur='';const len=x=>lang==='en'?x.trim().split(/\s+/).filter(Boolean).length:x.replace(/\s/g,'').length;
   for(const s0 of sent){const s=s0.trim();if(!s)continue;if(len(s)>lim){if(cur)out.push(cur),cur='';const w=lang==='en'?s.split(/\s+/):Array.from(s);let b=[];for(const x of w){b.push(x);if(b.length>=lim){out.push(lang==='en'?b.join(' '):b.join(''));b=[]}}if(b.length)out.push(lang==='en'?b.join(' '):b.join(''));continue}
     const sp=lang==='en'?' ':'';if(len(cur+sp+s)<=lim)cur=(cur?cur+sp:'')+s;else{if(cur)out.push(cur);cur=s}}if(cur)out.push(cur);return out.slice(0,12)}
 let STF={p:null,q:null};
@@ -703,7 +703,7 @@ function stOpen(){let ov=$('#stOv');if(!ov){ov=document.createElement('div');ov.
   <textarea id="stT" style="width:100%;box-sizing:border-box;min-height:120px;margin-top:8px" placeholder="台詞（照講話的語言寫）。例如：Hi everyone! Today I'm excited to show you our brand new product. It's lighter, faster, and built to last. Let me show you why you'll love it.">${esc(LS.get('sttext',''))}</textarea>
   <div id="stInfo" class="mu" style="font-size:12.5px;margin:6px 0"></div>
   <button class="btn" id="stGo" style="width:100%">▶ 開始做（先合成圖，再一段一段做影片）</button>
-  <div class="mu" style="font-size:12px;margin-top:6px">💡 一段約 5 秒（英文約 13 個字、中文約 22 個字），最多 12 段。3060 上一段影片大概要十幾分鐘，30 秒（6 段）會跑一陣子，可以先寫兩句試。合成那張圖不滿意可以在歷史「再跑一次」換一張再接。</div></div>`;
+  <div class="mu" style="font-size:12px;margin-top:6px">💡 一段約 4～5 秒（英文約 11 個字、中文約 18 個字），最多 12 段。3060 上一段影片大概要十幾分鐘，30 秒（6 段）會跑一陣子，可以先寫兩句試。合成那張圖不滿意可以在歷史「再跑一次」換一張再接。</div></div>`;
   const info=()=>{const L=stSplit($('#stT').value,LS.get('stlang','en'));$('#stInfo').innerHTML=L.length?`會切成 <b>${L.length}</b> 段（約 ${L.length*5} 秒）：`+L.map((x,i)=>`<div>${i+1}. ${esc(x)}</div>`).join(''):''};
   const pick=(k,id,v)=>$(id).onchange=async e=>{const f=e.target.files[0];if(!f)return;STF[k]=f;$(v).innerHTML=`<img src="${URL.createObjectURL(f)}" style="max-width:100%;max-height:18vh;border-radius:8px">`};
   pick('p','#stFp','#stVp');pick('q','#stFq','#stVq');
@@ -1464,7 +1464,7 @@ async function rGen(again){if(again)return gJobs();
   <div id="gpkx"></div>
   <div class="gtabs" id="gtabs"><button data-gt="pk">🏷 積木</button><button data-gt="pl">📚 範本</button><button data-gt="tool">🧰 工具箱</button><button data-gt="fav">⭐ 常用</button></div>
   <div class="gtp" data-gp="tool"><div class="gtool" id="gtool"></div></div><div class="gtp" data-gp="pk"><div id="gpk"></div></div><div class="gtp" data-gp="pl"><div id="gpl"></div></div><div class="gtp" data-gp="fav"><div class="gpls" id="gpls"></div></div>
-  <div class="gtcat" id="gvact"></div><div class="gref" id="gref"></div><div id="gpose" style="margin:6px 0"><button class="pill" id="gposeb">🦴 擺姿勢（照骨架改動作）</button> <button class="pill" id="goutb">👗 衣服庫（換衣服）</button> <button class="pill" id="gdanb">🕺 影片換角色</button> <button class="pill" id="gvedb">👗 影片換裝</button> <button class="pill" id="gstgb">🎤 產品介紹影片</button></div><input type="file" id="grf" accept="image/*" style="display:none"><div class="gppl" id="gppl"></div><div class="gtpl" id="gtpl"></div>
+  <div class="gtcat" id="gvact"></div><div class="gref" id="gref"></div><div id="gpose" style="margin:6px 0"><button class="pill" id="gposeb">🦴 擺姿勢（照骨架改動作）</button> <button class="pill" id="goutb">👗 衣服庫（換衣服）</button> <button class="pill" id="gdanb">🕺 影片換角色</button> <button class="pill" id="gvedb">👗 影片換裝</button></div><input type="file" id="grf" accept="image/*" style="display:none"><div class="gppl" id="gppl"></div><div class="gtpl" id="gtpl"></div>
   <div class="mu" id="gh3" style="display:none"><a href="javascript:void(0)" id="gh3b">📝 插入 H3 提示詞格式</a>　分鏡＋對白＋聲音寫在一起；英文描述效果最好，對白可以用中文</div>
   <details id="gnd"><summary class="mu">＋ 負面提示詞</summary><textarea id="gn" rows="2"></textarea></details></section>
   <div class="ggobar"><button class="ggo" id="ggo">▶ 開始</button></div>
@@ -2207,6 +2207,10 @@ async function rSd(again){let r;try{r=await api('/api/sd')}catch(e){if(!again)$(
   if(CUR!=='sd')return;SDI=r;if(!again||!$('#sdRoot')){sdBuild();return}sdSt();sdMod();sdRes()}
 function sdBuild(){const P=sdP();if(P)SDK=P.key;
   $('#v').innerHTML=`<div id="sdRoot" style="display:grid;gap:12px">
+<section class="gcard" style="border-color:var(--accent)"><b style="color:var(--strong);font-size:16px">🎤 產品介紹影片（測試中）</b>
+<p class="mu" style="font-size:13px;margin:6px 0">兩張照片（主講人＋產品）→ 約 10 秒、會講話有聲音的影片。用你電腦上的 ComfyUI 跑：先合成「主講人在台上拿著產品」，再把台詞切成 5 秒一段、每段對嘴講話，最後接成一支。台詞寫兩句左右＝約 10 秒。</p>
+<button class="btn" id="sdStg" style="width:100%">🎤 開始做產品介紹影片</button></section>
+<details class="gcard" id="sdOld" ${LS.get('sdold',false)?'open':''}><summary style="cursor:pointer"><b>🧪 以前測過的（sd.cpp：Z-Image、FastWan、Wan 5B、H3）</b> <span class="mu" style="font-size:12px">效果不好，先收起來；模型都還在</span></summary><div style="display:grid;gap:12px;margin-top:10px">
 <section class="gcard"><b style="color:var(--strong)">⚡ Stable（stable-diffusion.cpp）</b>
 <p class="mu" style="font-size:13px;margin:6px 0 0">用 C++ 直接叫顯示卡（CUDA）跑，不經過 Python，比較省記憶體。<b>跟「🎨 Comfy」完全分開</b>：這裡出錯不會影響 Comfy 生圖；模型跟 ComfyUI 共用，同一個檔不會下載兩次。這裡跑的時候 Comfy 生圖會先等。</p>
 <div id="sdSt" style="margin-top:8px"></div></section>
@@ -2223,7 +2227,8 @@ function sdBuild(){const P=sdP();if(P)SDK=P.key;
 <div class="row" style="gap:6px;margin-top:6px;align-items:center"><span class="mu">種子</span><input id="sdSeed" class="gsel" inputmode="numeric" placeholder="空白＝隨機（要跟 Comfy 比就填同一個數字）" value="${esc(LS.get('sdseed',''))}"></div>
 <div class="row" style="gap:8px"><button class="btn" id="sdGo" style="flex:2">▶ 開始</button><button class="btn" id="sdStop" style="flex:1;background:var(--btn);color:var(--text)">■ 停</button></div>
 <div id="sdJob" style="margin-top:8px"></div></section>
-<section class="gcard"><div class="ghd"><b>結果（用了幾秒）</b><span class="grow"></span><span class="mu" style="font-size:12px">秒數＝從開始載入模型到做完</span></div><div id="sdRes" style="display:grid;gap:10px;margin-top:8px"></div></section></div>`;
+<section class="gcard"><div class="ghd"><b>結果（用了幾秒）</b><span class="grow"></span><span class="mu" style="font-size:12px">秒數＝從開始載入模型到做完</span></div><div id="sdRes" style="display:grid;gap:10px;margin-top:8px"></div></section></div></details></div>`;
+  $('#sdStg').onclick=()=>stOpen();$('#sdOld').ontoggle=e=>LS.set('sdold',e.target.open);   // V0.4.43 🎤 放在 Stable（測試用）；舊的 sd.cpp 測試收起來
   $('#sdPk').onclick=e=>{const b=e.target.closest('[data-k]');if(!b)return;SDK=b.dataset.k;LS.set('sdk',SDK);$$('#sdPk .pill').forEach(x=>x.classList.toggle('acc',x===b));sdForm();sdMod()};
   $('#sdT').oninput=e=>LS.set('sdp',e.target.value);$('#sdSeed').oninput=e=>LS.set('sdseed',e.target.value.replace(/[^0-9]/g,''));
   $('#sdF').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('#sdImgV').innerHTML='上傳中…';try{const b=await shrink(f);const r=await api('/api/gen_upload',await b.arrayBuffer(),true);if(r&&r.ok){LS.set('sdimg',r.img)}else toast((r&&r.message)||'上傳失敗')}catch(x){toast('上傳失敗')}sdImg()};
