@@ -1059,7 +1059,9 @@ async function gModels(){const box=$('#gmod');if(!box)return;const wf=$('#gw').v
   if(run)GMT=setTimeout(()=>{if(CUR==='gen')gModels()},3000)}
 function gOne(name){GIMGS=name?[name]:[];GFILES=[];LS.set('gimgs',GIMGS)}
 // ---- 好幾格照片（例如「兩張圖合併」：圖一＝場景、圖二＝人物）。第一格就是原本的照片格，其他格加在旁邊；每格都可以多選（每種組合各跑一次）
-function gSlots(w){const box=$('#gpicks');if(!box)return;{const f=$('#gf');if(f)f.accept=(w.kinds||[])[0]==='video'?'video/*':'image/*'}const n=w.n_img||0,T=w.slots||[];$$('.drop.sx',box).forEach(x=>x.remove());box.classList.toggle('multi',n>1);
+function gSlots(w){const box=$('#gpicks');if(!box)return;{const f=$('#gf');if(f)f.accept=(w.kinds||[])[0]==='video'?'video/*':'image/*'}
+  if((w.kinds||[])[0]==='video'&&(w.n_img||0)<=1){const iv=f=>ISV(f.name||'')||/^video\//.test(f.type||''),n0=GIMGS.length+GFILES.length;GIMGS=GIMGS.filter(ISV);GFILES=GFILES.filter(iv);   // V0.4.37 選了影片流程：上一個流程留下的照片先收起來，格子直接變「🎬 點這裡選影片」
+    if(GIMGS.length+GFILES.length!==n0){LS.set('gimgs',GIMGS);setTimeout(gPrev,0);toast('這個流程要放影片：上次的照片先收起來了（最近用過裡還找得到）',4000)}}const n=w.n_img||0,T=w.slots||[];$$('.drop.sx',box).forEach(x=>x.remove());box.classList.toggle('multi',n>1);
   const hv=(w.kinds||[]).includes('video');
   $('#gp').placeholder=hv?'描述主角長相＋背景（不要寫動作，動作照影片）。例如：Character appearance description: 一隻白色小型貴賓狗，捲毛、黑眼睛。Background description: 明亮的現代廚房':(w.cr||{}).placeholder||(n>1?'例如：讓圖1的人穿上圖2的衣服':'想怎麼改？例如：把衣服換成紅色連身裙');
   for(let i=1;i<n;i++){const d=document.createElement('div');d.className='drop sx';d.dataset.i=i;box.appendChild(d);const vk=(w.kinds||[])[i]==='video';
