@@ -3008,7 +3008,7 @@ class Engine:
         if not dst.is_file() or dst.stat().st_size < 1000: raise comfy.ComfyError('念稿失敗：' + o.stderr.decode('utf-8', 'replace')[-200:])
         d = self.audio_dur(dst); self.log.w(f'生圖：電腦語音（{voice}）念好稿 {nm}（{d:.1f} 秒）'); return nm, d, voice
 
-    def _capy_fix(self, prompt, vid, jid):
+    def _capy_fix(self, prompt, vid, jid, info=None):
         """V0.4.41 影片換裝（Capybara）：範本是 960×960、121 格（給大顯示卡）。3060 12GB 會在 CLIPVisionEncode 爆顯存（一次吃整支影片）。
         → 長邊照顯示卡縮（12GB：640）、保持影片比例（不裁成正方形）、格數照影片長度（12GB 最多 65 格＝16 格／秒 4 秒）、輸出每秒格數＝影片的."""
         vi = self.video_info(vid); g = self.perf.gpu or {}; vram = (g.get('mem_t') or 12288) / 1024
@@ -3028,6 +3028,43 @@ class Engine:
             elif c == 'ImageFromBatch' and not comfy.is_link(ins.get('length')): ins['length'] = n
             elif c == 'CreateVideo' and not comfy.is_link(ins.get('fps')): ins['fps'] = round(vi['fps'], 3)
         self.log.w(f'生圖：#{jid} 影片換裝：顯示卡 {vram:.0f}GB → {W}×{H}、{n} 格（{n / max(1, vi["fps"]):.1f} 秒）、每秒 {vi["fps"]:.0f} 格；原影片 {w0}×{h0}、{vi["frames"]} 格')
+        pos = comfy.analyze(prompt).get('pos'); pv = prompt.get(str(pos[0]), {}).get('inputs', {}) if pos else {}
+        utxt = pv.get(pos[1]) if pos and isinstance(pv.get(pos[1]), str) else ''
+        if self.cfg.get('vedit_keep', True):
+            try: self._keep_parts(prompt, jid, utxt, info)
+            except Exception as ex: self.log.w(f'生圖：#{jid} 影片換裝：貼回原本的臉和手失敗（照原本的跑）：{ex}')
+        if utxt.strip() and 'fabric texture' not in utxt:                    # V0.4.50 布料質感：加一句寫實布料的描述（提示詞是中文也可以）
+            pv[pos[1]] = utxt.rstrip('。. ') + '. Photorealistic, realistic fabric texture with natural folds, wrinkles and lighting matching the scene.'
+
+    VEDIT_FACE_RE = re.compile(r'眼鏡|墨鏡|妝|口紅|帽|耳環|口罩|鬍|髮|頭|臉|表情|\b(glasses|sunglasses|makeup|lipstick|hats?|caps?|earrings?|mask|beard|hair|head|face|smile)\b', re.I)
+    VEDIT_HAND_RE = re.compile(r'手套|戒指|指甲|手錶|手鍊|手環|手上|手裡|手拿|拿著|\b(gloves?|rings?|nails?|watch|bracelets?|hands?|holding)\b', re.I)
+
+    def _keep_parts(self, prompt, jid, txt='', info=None):
+        """V0.4.50 影片換裝：衣服換好之後，把原影片的臉和手貼回去（SAM3 找臉、手 → 邊緣柔化 → 原影片那幾塊蓋回去）。
+        影片模型會整張重畫，臉和手指常常變得不像；背景本來就不會變。提示詞有要改臉／手（眼鏡、帽子、戒指、手套…）就不貼那個部位."""
+        cv = next((k for k, v in prompt.items() if v.get('class_type') == 'CreateVideo' and comfy.is_link((v.get('inputs') or {}).get('images'))), None)
+        rs = next((k for k, v in prompt.items() if v.get('class_type') == 'ResizeImageMaskNode' and comfy.is_link((v.get('inputs') or {}).get('input'))
+                   and prompt.get(str(v['inputs']['input'][0]), {}).get('class_type') == 'ImageFromBatch'), None)
+        if not cv or not rs: return
+        sam = 'sam3.1_multiplex_fp16.safetensors'
+        if info:
+            try:
+                ch = ((info('CheckpointLoaderSimple') or {}).get('input') or {}).get('required', {}).get('ckpt_name', [[]])[0]
+                if isinstance(ch, list) and ch and sam not in ch: self.log.w(f'生圖：#{jid} 影片換裝：沒有 SAM3 模型（{sam}），這次不貼回原本的臉和手'); return
+            except Exception: pass
+        parts = [w for w, rx in (('face', self.VEDIT_FACE_RE), ('hand', self.VEDIT_HAND_RE)) if not rx.search(txt)]
+        if not parts: self.log.w(f'生圖：#{jid} 影片換裝：提示詞有改到臉和手，不貼回原本的'); return
+        gen = prompt[cv]['inputs']['images']; P = lambda k, c, **i: prompt.__setitem__(k, {'class_type': c, 'inputs': i, '_meta': {'title': '保留原本的臉和手'}})
+        P('kp_sam', 'CheckpointLoaderSimple', ckpt_name=sam)
+        P('kp_txt', 'CLIPTextEncode', clip=['kp_sam', 1], text=', '.join(parts))
+        P('kp_det', 'SAM3_Detect', model=['kp_sam', 0], image=[rs, 0], conditioning=['kp_txt', 0], threshold=0.35, refine_iterations=2, individual_masks=False)
+        P('kp_grow', 'GrowMask', mask=['kp_det', 0], expand=int(self.cfg.get('vedit_keep_grow') or 6), tapered_corners=True)
+        P('kp_mi', 'MaskToImage', mask=['kp_grow', 0]); P('kp_blur', 'ImageBlur', image=['kp_mi', 0], blur_radius=6, sigma=2.5)
+        P('kp_m', 'ImageToMask', image=['kp_blur', 0], channel='red')
+        P('kp_mix', 'ImageCompositeMasked', destination=gen, source=[rs, 0], x=0, y=0, resize_source=True, mask=['kp_m', 0])
+        prompt[cv]['inputs']['images'] = ['kp_mix', 0]
+        self.log.w(f'生圖：#{jid} 影片換裝：換好後把原影片的' + '、'.join({'face': '臉', 'hand': '手'}[w] for w in parts) + '貼回去（SAM3 找位置，邊緣柔化）')
+
 
     def stage_prompt(self, line, lang='en', place='', tr=False, i2va=False):
         """V0.4.42 🎤 產品介紹：一段台詞 → H3 臉穩定版的完整提示詞（對嘴講話、手上拿著產品、聲音是現場收音）."""
@@ -3351,7 +3388,7 @@ class Engine:
                 J['msg'] = '上傳聲音到 ComfyUI…'; an = C.upload('cr_' + str(aud), ap.read_bytes())
                 self._ia2v_fix(prompt, wf, an, self.audio_dur(ap), self.img_size(self.data / 'inputs' / pic) if pic else (1024, 1024), jid)
             if any(v.get('class_type') == 'HunyuanVideo15ImageToVideo' for v in prompt.values()) and vid_local is not None:   # V0.4.41 影片換裝：照顯示卡大小調格數、尺寸
-                try: self._capy_fix(prompt, vid_local, jid)
+                try: self._capy_fix(prompt, vid_local, jid, self._obj_info(C))
                 except Exception as ex: self.log.w(f'生圖：#{jid} 影片換裝調整失敗（照範本跑）：{ex}')
             if any(v.get('class_type') == 'WanSCAILToVideo' for v in prompt.values()):   # V0.4.30 影片換角色：範本自己的「蘋果園」提示詞、「girl, handkerchief」去背字不能留
                 try: self._scail_fix(prompt, J, jid)

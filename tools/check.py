@@ -802,6 +802,16 @@ def t_lineup():
     T = {str(n['id']): str(n.get('title') or '') for n in wf['nodes']}; G = lambda c, t: next(v['inputs'] for k, v in api.items() if v['class_type'] == c and T.get(k, '').lower() == t)
     assert next(v for v in api.values() if v['class_type'] == 'LoadAudio')['inputs']['audio'] == 'cr_a.wav' and G('PrimitiveFloat', 'duration')['value'] == 12 and (G('PrimitiveInt', 'width')['value'], G('PrimitiveInt', 'height')['value']) == (576, 1024), api
     print('    ✔ 🗣 照聲音對嘴：聲音、長度（最多 12 秒）、直的 576×1024')
+    wf = json.loads(json.dumps(comfy.load_workflow((KIT / 'tools' / 'testdata' / 'video_capybara_v0_1_video_edit.json').read_text(encoding='utf-8'))))   # V0.4.50 影片換裝：原本的臉和手貼回去、布料描述
+    SAMI = lambda c: {'input': {'required': {'ckpt_name': [['sam3.1_multiplex_fp16.safetensors']]}}} if c == 'CheckpointLoaderSimple' else I.get(c)
+    for txt, want in (('換成粉色旗袍', 'face, hand'), ('戴上黑色眼鏡', 'hand'), ('換上紅色手套和墨鏡', None)):
+        api, _ = comfy.prepare(wf, 'x.mp4', txt, get_info=I.get)
+        Fk = types.SimpleNamespace(cfg={}, perf=types.SimpleNamespace(gpu={'mem_t': 12288}), log=types.SimpleNamespace(w=lambda *a: None), video_info=lambda p: {'w': 1080, 'h': 1920, 'fps': 16, 'frames': 64, 'dur': 4},
+                                   VEDIT_FACE_RE=core.Engine.VEDIT_FACE_RE, VEDIT_HAND_RE=core.Engine.VEDIT_HAND_RE); Fk._keep_parts = lambda *a, **k: core.Engine._keep_parts(Fk, *a, **k)
+        core.Engine._capy_fix(Fk, api, 'v', 1, SAMI); A = comfy.analyze(api); cv = next(v for v in api.values() if v['class_type'] == 'CreateVideo')
+        assert 'fabric texture' in api[A['pos'][0]]['inputs'][A['pos'][1]] and (api.get('kp_txt', {}).get('inputs', {}).get('text') == want) and ((cv['inputs']['images'] == ['kp_mix', 0]) == bool(want)), (txt, cv)
+        if want: assert api[api['kp_mix']['inputs']['destination'][0]]['class_type'] == 'VAEDecode' and api[api['kp_mix']['inputs']['source'][0]]['class_type'] == 'ResizeImageMaskNode'
+    print('    ✔ 👗 影片換裝：原本的臉和手貼回去（提示詞改到就不貼）')
     import types, tempfile as _tf                                            # 👤 人物庫接到新模型的參考圖入口
     pd = pathlib.Path(_tf.mkdtemp()); (pd / 'a01').mkdir(); (pd / 'a01' / 'p.jpg').write_bytes(b'x')
     St = types.SimpleNamespace(people_in=lambda t: [{'code': 'a01', 'photos': ['p.jpg']}], cfg={'people_refs': 3}, log=types.SimpleNamespace(w=lambda *a: None), _pdir=lambda: pd)
