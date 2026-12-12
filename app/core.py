@@ -197,7 +197,7 @@ MIGRATE = [('items', 'tag', "TEXT DEFAULT ''"),
            ('gen_jobs', 'imgs', "TEXT DEFAULT '[]'"),
            ('gen_jobs', 'hist_hidden', 'INTEGER DEFAULT 0'), ('gen_jobs', 'deleted', 'REAL DEFAULT 0'), ('gen_jobs', 'trash', "TEXT DEFAULT '{}'"),   # V0.1.11 歷史：隱藏、刪除（回收桶）                          # V0.1.07 一個流程好幾張照片（圖一、圖二…）
            ('gen_jobs', 'in_w', 'INTEGER DEFAULT 0'), ('gen_jobs', 'in_h', 'INTEGER DEFAULT 0'), ('gen_jobs', 'out_w', 'INTEGER DEFAULT 0'), ('gen_jobs', 'out_h', 'INTEGER DEFAULT 0'),
-           ('gen_jobs', 'batch', 'INTEGER DEFAULT 0'), ('gen_jobs', 'prof', "TEXT DEFAULT ''"),
+           ('gen_jobs', 'batch', 'INTEGER DEFAULT 0'), ('gen_jobs', 'prof', "TEXT DEFAULT ''"), ('gen_jobs', 'diag', "TEXT DEFAULT ''"),   # V0.4.48 🩺 紀錄自動診斷
            ('gen_jobs', 'vote', 'INTEGER DEFAULT 0'), ('gen_jobs', 'cmp', 'INTEGER DEFAULT 0'), ('gen_jobs', 'cmp_col', "TEXT DEFAULT ''"), ('gen_jobs', 'mask', "TEXT DEFAULT ''"), ('gen_jobs', 'ref', "TEXT DEFAULT ''"), ('gen_jobs', 'chain', "TEXT DEFAULT ''"), ('gen_jobs', 'cue', "TEXT DEFAULT ''")]   # V0.2.64 局部的提示方式（gray＝消除、red＝放東西）   # V0.2.54 做完接著排下一個（改圖 → 首尾幀影片）   # V0.2.08 📎 參考圖   # V0.1.90 🖌 只改塗到的地方（遮罩圖檔名，在 inputs）   # V0.1.34 🧪 比較：你給的分數（0 沒評、1～5 星）、屬於第幾次比較   # V0.1.27 每一步花幾秒（找慢在哪）                                   # V0.1.14 同一次送出的一批（批量照片、影片挑的好幾格）：歷史紀錄收成一組，可以合併成一張
 
 
@@ -3184,7 +3184,7 @@ class Engine:
             old = sorted(p.parent.glob('job_*.txt'), key=lambda x: x.stat().st_mtime)[:-150]
             for o in old: o.unlink()
         except Exception: pass
-        st = {'stop': False, 'fh': open(p, 'a', encoding='utf-8'), 'lock': threading.Lock(), 't0': time.time()}
+        st = {'stop': False, 'fh': open(p, 'a', encoding='utf-8'), 'lock': threading.Lock(), 't0': time.time(), 'S': []}
         def w(line):
             with st['lock']:
                 try: st['fh'].write(line + '\n'); st['fh'].flush()
@@ -3205,11 +3205,39 @@ class Engine:
                     w(f'[{time.strftime("%H:%M:%S")}] +{e // 60:02d}:{e % 60:02d} | {J.get("pct", "")}% {nd}{stp} | CPU {P.cpu:.0f}% | 記憶體 {gb(P.ram_used)}/{gb(P.ram_total)} GB | '
                       f'認可 {gb(P.commit_used)}/{gb(P.commit_total)} GB{"（借 SSD " + gb(P.commit_used - P.ram_total) + " GB）" if P.commit_used > P.ram_total > 0 else ""} | '
                       f'GPU {g.get("util", "?")}% | 顯存 {(g.get("mem") or 0) / 1024:.1f}/{(g.get("mem_t") or 0) / 1024:.1f} GB | {g.get("temp", "?")}°C')
+                    st['S'].append({'e': e, 'gu': g.get('util'), 'vm': g.get('mem'), 'vt': g.get('mem_t'), 'tp': g.get('temp'), 'cpu': P.cpu,
+                                    'sw': max(0.0, (P.commit_used - P.ram_total) / 1e9) if P.commit_used and P.ram_total else 0.0, 'nd': nd})
                 except Exception: pass
                 for _ in range(5):
                     if st['stop']: break
                     time.sleep(1)
         threading.Thread(target=loop, name='JobLog', daemon=True).start(); return st
+
+    @staticmethod
+    def joblog_diag(S):
+        """V0.4.48 🩺 每 5 秒的紀錄 → 一句話說慢在哪（借 SSD、顯示卡在等、顯存滿、太熱、最久的一步）。跑不到 1 分鐘不說."""
+        S = [x for x in S or [] if isinstance(x, dict)]
+        if len(S) < 12 or (S[-1].get('e') or 0) < 60: return ''
+        n = len(S); out = []; R = S[min(6, n - 1):] or S                    # 前 30 秒多半在載入，不算「顯示卡在等」
+        num = lambda v: v if isinstance(v, (int, float)) else None
+        sw = [x.get('sw') or 0 for x in S]; swm = max(sw); swp = sum(1 for v in sw if v > 0.5) / n
+        gu = [num(x.get('gu')) for x in R]; gu = [v for v in gu if v is not None]
+        idle = sum(1 for v in gu if v < 25) / len(gu) if gu else 0
+        vf = [x for x in S if num(x.get('vm')) and num(x.get('vt'))]; full = sum(1 for x in vf if x['vm'] >= 0.95 * x['vt']) / len(vf) if vf else 0
+        tp = max([num(x.get('tp')) or 0 for x in S]); cpu = [num(x.get('cpu')) or 0 for x in R]
+        if swm >= 1: out.append(f'💾 借 SSD 最多 {swm:.0f} GB（{swp * 100:.0f}% 的時間）：記憶體不夠，模型在硬碟搬來搬去，會慢很多')
+        if idle >= 0.35: out.append(f'⏳ 顯示卡有 {idle * 100:.0f}% 的時間在等' + ('（多半是在借 SSD 搬模型）' if swm >= 1 else '（在載入／搬模型或讀檔）' if sum(cpu) / max(1, len(cpu)) < 85 else '（CPU 滿載：在轉檔／解碼）'))
+        if full >= 0.5 and idle >= 0.2: out.append(f'🧱 顯存幾乎全滿（{full * 100:.0f}% 的時間）：模型放不下會邊搬邊算；解析度／格數調小會快')
+        if tp >= 83: out.append(f'🔥 顯示卡最高 {tp:.0f}°C，可能過熱降速')
+        C = {}
+        for x in S:
+            k = str(x.get('nd') or '').strip()
+            if k: C[k] = C.get(k, 0) + 1
+        if C:
+            k, c = max(C.items(), key=lambda kv: kv[1])
+            if c / n >= 0.3: out.append(f'🐢 最久的一步：{k}（約 {c * 5 // 60} 分 {c * 5 % 60} 秒）')
+        if not [o for o in out if not o.startswith('🐢')]: out.insert(0, '✔ 顯示卡一直在全力算、沒有借 SSD（就是模型本身要算這麼久）')
+        return '；'.join(out)
 
     def _joblog_stop(self, st, J):
         if not st: return
@@ -3219,7 +3247,12 @@ class Engine:
         try:
             r = self.db.one('SELECT state, msg, dur FROM gen_jobs WHERE id=?', (J['id'],))
             e = int(time.time() - st['t0'])
-            with st['lock']: st['fh'].write(f'===== #{J["id"]} 結束 {now_s()}：{(r["state"] if r else "?")} {(r["msg"] if r else "") or ""}（這一輪 {e // 60} 分 {e % 60} 秒）=====\n\n'); st['fh'].close()
+            dg = ''
+            try:
+                dg = self.joblog_diag(st['S'])
+                if dg: self.db.x('UPDATE gen_jobs SET diag=? WHERE id=?', (dg, J['id']))
+            except Exception: pass
+            with st['lock']: st['fh'].write((f'🩺 診斷：{dg}\n' if dg else '') + f'===== #{J["id"]} 結束 {now_s()}：{(r["state"] if r else "?")} {(r["msg"] if r else "") or ""}（這一輪 {e // 60} 分 {e % 60} 秒）=====\n\n'); st['fh'].close()
         except Exception: pass
 
     def _gen_job(self, J):

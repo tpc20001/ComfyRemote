@@ -229,6 +229,9 @@ def t_ig():
         import webpage as _wp   # V0.4.39 「開始」按鈕：V0.4.31 一行註解把 const NS 吃掉，按了沒反應
         _g = _wp.PAGE[_wp.PAGE.index('async function gGo('):]; _g = _g[:_g.index('\nfunction ')]
         assert any(l.strip().startswith('const NS=w.n_img||0') or ';const NS=w.n_img||0' in l.split('//')[0] for l in _g.split('\n')), '開始按鈕的 NS 被註解吃掉了'
+        _S = [{'e': i * 5, 'gu': 5 if i % 2 else 99, 'vm': 11900, 'vt': 12288, 'tp': 70, 'cpu': 30, 'sw': 6 if i > 3 else 0, 'nd': 'KSampler'} for i in range(40)]   # V0.4.48 🩺 紀錄自動診斷
+        _d = E.joblog_diag(_S); assert '借 SSD' in _d and '在等' in _d and 'KSampler' in _d, _d
+        assert E.joblog_diag([dict(x, gu=99, sw=0) for x in _S]).startswith('✔') and E.joblog_diag(_S[:5]) == ''
         sp = E.stage_prompt('Hello "world"', 'en', 'on a stage'); assert 'says in English' in sp and "'world'" in sp and 'subject_definitions' in sp   # V0.4.42 🎤 產品介紹
         import sdcpp   # V0.4.29 ⚡ Stable 分頁：沒安裝／缺模型 → 好好講；裝了（假的 exe）→ 指令組得對；模型清單同一個檔只列一次
         Sd = E.sd(); Sd._dirs = lambda folder: [E.data / 'm' / folder]
