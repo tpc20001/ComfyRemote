@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.49",
+  "date": "2026-12-12",
+  "items": [
+   "💡 診斷加上「怎麼改」：照 2026 新版 ComfyUI（Dynamic VRAM）官方的建議。顯存不夠（OOM）會建議加 --disable-pinned-memory；借 SSD 很多會說明 NVMe 直讀、加記憶體；啟動參數有會讓 12GB 變慢的（例如 --highvram）會提醒拿掉。以前常見的 --lowvram 在新版沒有作用，不會再建議"
+  ]
+ },
+ {
   "version": "0.4.48",
   "date": "2026-12-12",
   "items": [

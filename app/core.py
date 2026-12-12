@@ -3214,10 +3214,14 @@ class Engine:
         threading.Thread(target=loop, name='JobLog', daemon=True).start(); return st
 
     @staticmethod
-    def joblog_diag(S):
+    def joblog_diag(S, msg='', argv=None):
         """V0.4.48 🩺 每 5 秒的紀錄 → 一句話說慢在哪（借 SSD、顯示卡在等、顯存滿、太熱、最久的一步）。跑不到 1 分鐘不說."""
-        S = [x for x in S or [] if isinstance(x, dict)]
-        if len(S) < 12 or (S[-1].get('e') or 0) < 60: return ''
+        S = [x for x in S or [] if isinstance(x, dict)]; A = [str(a) for a in (argv or [])]; m = str(msg or '').lower(); tips = []
+        oom = any(k in m for k in ('out of memory', 'outofmemory', 'oom', 'allocation on device', 'cuda error: out'))   # V0.4.49 💡 照 2026 新版 ComfyUI（Dynamic VRAM）的建議
+        if oom and '--disable-pinned-memory' not in A: tips.append('💡 顯存不夠（OOM）：官方建議先在 ComfyUI 的啟動參數加 --disable-pinned-memory（速度幾乎不變）')
+        bad = [f for f in ('--highvram', '--novram', '--gpu-only', '--disable-dynamic-vram', '--disable-fast-disk') if f in A]
+        if bad: tips.append(f'⚠ ComfyUI 啟動參數有 {" ".join(bad)}：新版 ComfyUI 這樣會關掉 Dynamic VRAM／SSD 直讀，12GB＋32GB 反而變慢，建議拿掉')
+        if len(S) < 12 or (S[-1].get('e') or 0) < 60: return '；'.join(tips)
         n = len(S); out = []; R = S[min(6, n - 1):] or S                    # 前 30 秒多半在載入，不算「顯示卡在等」
         num = lambda v: v if isinstance(v, (int, float)) else None
         sw = [x.get('sw') or 0 for x in S]; swm = max(sw); swp = sum(1 for v in sw if v > 0.5) / n
@@ -3236,8 +3240,9 @@ class Engine:
         if C:
             k, c = max(C.items(), key=lambda kv: kv[1])
             if c / n >= 0.3: out.append(f'🐢 最久的一步：{k}（約 {c * 5 // 60} 分 {c * 5 % 60} 秒）')
-        if not [o for o in out if not o.startswith('🐢')]: out.insert(0, '✔ 顯示卡一直在全力算、沒有借 SSD（就是模型本身要算這麼久）')
-        return '；'.join(out)
+        if not [o for o in out if not o.startswith('🐢')] and not oom: out.insert(0, '✔ 顯示卡一直在全力算、沒有借 SSD（就是模型本身要算這麼久）')
+        if swm >= 4 and '--fast-disk' not in A: tips.append('💡 記憶體不夠在借 SSD：模型檔都放在 NVMe 的話，新版 ComfyUI 會自動直接從 SSD 讀（--fast-disk）；模型在傳統硬碟／外接碟的話，搬到 NVMe 會快很多；記憶體 32GB 加到 64GB 效果最大')
+        return '；'.join(out + tips)
 
     def _joblog_stop(self, st, J):
         if not st: return
@@ -3249,7 +3254,8 @@ class Engine:
             e = int(time.time() - st['t0'])
             dg = ''
             try:
-                dg = self.joblog_diag(st['S'])
+                r2 = self.db.one('SELECT msg FROM gen_jobs WHERE id=?', (J['id'],))
+                dg = self.joblog_diag(st['S'], (r2['msg'] if r2 else '') or '', ((self.comfy_st.get('stats') or {}).get('system') or {}).get('argv') if isinstance(self.comfy_st.get('stats'), dict) else None)
                 if dg: self.db.x('UPDATE gen_jobs SET diag=? WHERE id=?', (dg, J['id']))
             except Exception: pass
             with st['lock']: st['fh'].write((f'🩺 診斷：{dg}\n' if dg else '') + f'===== #{J["id"]} 結束 {now_s()}：{(r["state"] if r else "?")} {(r["msg"] if r else "") or ""}（這一輪 {e // 60} 分 {e % 60} 秒）=====\n\n'); st['fh'].close()
