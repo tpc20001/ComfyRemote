@@ -2917,6 +2917,21 @@ class Engine:
             elif c == 'CreateVideo' and not comfy.is_link(ins.get('fps')): ins['fps'] = round(vi['fps'], 3)
         self.log.w(f'生圖：#{jid} 影片換裝：顯示卡 {vram:.0f}GB → {W}×{H}、{n} 格（{n / max(1, vi["fps"]):.1f} 秒）、每秒 {vi["fps"]:.0f} 格；原影片 {w0}×{h0}、{vi["frames"]} 格')
 
+    def stage_prompt(self, line, lang='en', place=''):
+        """V0.4.42 🎤 產品介紹：一段台詞 → H3 臉穩定版的完整提示詞（對嘴講話、手上拿著產品、聲音是現場收音）."""
+        L = {'en': 'English', 'zh': 'Mandarin Chinese', 'tw': 'Taiwanese-accented Mandarin Chinese', 'ja': 'Japanese'}.get(lang, 'English')
+        q = str(line).strip().replace('"', "'")
+        where = place or 'on a large keynote stage with a big screen behind and spotlights'
+        return ('subject_definitions:\n<Subject 1> is the person in <Picture 1>.\n<Picture 1> is the first frame of [Shot 1].\n\n'
+                f'summary:\n[keyframe completion + reference generation] The video starts exactly from <Picture 1>. <Subject 1> stands {where}, holding the product in one hand, '
+                f'and presents it to the audience, speaking in {L}.\n\n'
+                "retention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - <Subject 1>'s face, facial identity, hairstyle, skin tone and outfit stay exactly the same as in <Picture 1>. "
+                "The product in <Subject 1>'s hand keeps exactly the same shape, color, logo and details as in <Picture 1>.\n<Picture 1> ([Shot 1] first frame): fully_preserved - background and lighting.\n\n"
+                f'detailed_description:\n[Shot 1] Static medium shot. <Subject 1> looks at the audience, holds up the product, makes natural presenter hand gestures with the free hand, '
+                f'and says in {L} with accurate lip-sync and a confident, friendly tone: "{q}". No cuts, no new people, no on-screen text.\n\n'
+                f'overall_soundscape:\nClear close-microphone speech of <Subject 1> in {L}: "{q}", with a light large-hall reverb and faint audience ambience.\n\n'
+                'non_diegetic_music:\nN/A')
+
     def blank_prompt(self, name):
         """V0.4.34 沒打提示詞時要送什麼：照流程名稱給一句中性描述（保持照片原樣），看不出來就留白——不用範本自己的預設字（那些都是範本例子，不是你要的）."""
         n = str(name or '')
@@ -3220,6 +3235,14 @@ class Engine:
                         last = self.gen_reuse(jid, 0)
                         nid = self.gen_add(c['wf'], c.get('prompt') or J['prompt'], img0, '', 1, J.get('src') or '電腦', params=c.get('params') or None, imgs=[img0, last])
                         self.gen_set_batch([jid] + nid); self.log.w(f'生圖：#{jid} 尾幀做好了，接著排首尾幀影片 #{nid[0]}')
+                    if c.get('kind') == 'stage' and outs and not self.is_video_name(outs[0]):   # V0.4.42 🎤 產品介紹：合併好的「主講人拿著產品」→ 一段一段講台詞的影片，接成一支
+                        P0 = [self.stage_prompt(x, c.get('lang') or 'en', c.get('place') or '') for x in (c.get('lines') or []) if str(x).strip()]
+                        if P0:
+                            first = self.gen_reuse(jid, 0)
+                            nid = self.gen_add(c['wf'], P0[0], first, '', 1, J.get('src') or '電腦', params=c.get('params') or None,
+                                               chain={'kind': 'seq', 'wf': c['wf'], 'prompts': P0[1:], 'params': c.get('params'), 'segs': []} if len(P0) > 1 else None)
+                            b0 = int(J.get('batch') or 0) or jid; self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(nid) + 1))})', [b0, jid] + nid)
+                            self.log.w(f'生圖：#{jid} 主講人拿產品的圖好了，接著做 {len(P0)} 段講話影片（#{nid[0]} 起）')
                     if c.get('kind') == 'seq' and outs and self.is_video_name(outs[0]):   # V0.3.13 🎞 長片：這段的最後一格接下一段，全部做完接成一支
                         segs = list(c.get('segs') or []) + [outs[0]]; rest = [x for x in (c.get('prompts') or []) if str(x).strip()]
                         if rest:

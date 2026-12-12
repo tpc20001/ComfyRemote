@@ -535,7 +535,7 @@ const PS_PRE={'🧍 站好':[],'🙋 揮手':[[5,[20,-138,0]],[6,[36,-160,0]],[7
  '🕺 跳舞':[[3,[-38,-150,0]],[4,[-54,-168,0]],[6,[40,-126,4]],[7,[54,-110,8]],[12,[22,-50,4]],[13,[30,-8,0]]],
  '🥋 出拳':[[3,[-22,-130,24]],[4,[-20,-136,52]],[6,[26,-116,14]],[7,[10,-140,20]],[9,[-16,-48,14]],[10,[-18,-6,20]],[12,[16,-48,-10]],[13,[18,-6,-18]]]};
 if(LS.get('scat','')==='cloud')LS.set('scat','diag');
-let PS={lock:LS.get('pslock',''),src:['m','ope','lib'].includes(LS.get('psrc','m'))?LS.get('psrc','m'):'m',P:null,yaw:0,pitch:0,sel:-1,vz:1,vx:0,vy:0,gnd:LS.get('psgnd','1')!=='0',ptr:new Map()};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen();if(e.target&&e.target.id==='goutb')ofOpen();if(e.target&&e.target.id==='gdanb')dnOpen();if(e.target&&e.target.id==='gvedb')veOpen()});
+let PS={lock:LS.get('pslock',''),src:['m','ope','lib'].includes(LS.get('psrc','m'))?LS.get('psrc','m'):'m',P:null,yaw:0,pitch:0,sel:-1,vz:1,vx:0,vy:0,gnd:LS.get('psgnd','1')!=='0',ptr:new Map()};document.addEventListener('click',e=>{if(e.target&&e.target.id==='gposeb')psOpen();if(e.target&&e.target.id==='goutb')ofOpen();if(e.target&&e.target.id==='gdanb')dnOpen();if(e.target&&e.target.id==='gvedb')veOpen();if(e.target&&e.target.id==='gstgb')stOpen()});
 function psGround(){if(!PS.gnd||!PS.P)return;const m=Math.max(...PS.P.slice(0,14).map(p=>p[1]));if(Math.abs(m)>.01)PS.P=PS.P.map(p=>[p[0],p[1]-m,p[2]])}   // V0.4.02 腳踩地板：最低的關節貼地（坐著不會飛在空中）
 function psReset(k){PS.X=null;PS.body='m';PS.P=PS_STAND.map(p=>p.slice());for(const [i,v] of (PS_PRE[k]||[]))PS.P[i]=v.slice();PS.sel=-1;psGround()}
 function psProj(p,W,H,v){v=v||{vz:1,vx:0,vy:0};const cy=Math.cos(PS.yaw),sy=Math.sin(PS.yaw),cp=Math.cos(PS.pitch),sp=Math.sin(PS.pitch);
@@ -685,6 +685,41 @@ function dnOpen(){let ov=$('#dnOv');if(!ov){ov=document.createElement('div');ov.
     ov.style.display='none';toast(pt?'🐶 選好了：第一格放狗狗照片、第二格放跳舞影片，提示詞已經填好（可以改），按「開始」':'🕺 選好了：上面放照片和影片，按「開始」（第一次會比較久）',6000);scrollTo({top:0,behavior:'smooth'})})}
 // ---- V0.4.28 👗 影片換裝（獨立功能，不跟其他合併，方便知道錯在哪）：影片＋一句話 → 只改衣服顏色、款式、配件
 const VE_WF='👗 影片換裝（打字改衣服、顏色、配件）',VE_EX=[['粉紅色（款式不變）','Change her top to pink, keep the same style and fabric, keep everything else exactly the same'],['加眼鏡','Add black round glasses to the person, keep everything else exactly the same'],['換鞋子','Change the shoes to red high heels, keep everything else exactly the same'],['整套換','Change her outfit to a white summer dress with thin straps, keep face, hair, motion and background the same']];
+// V0.4.42 🎤 產品介紹影片：主講人照片＋產品照片 → ①合成「主講人在台上拿著產品」②台詞切成一段一段，每段 H3 對嘴講話（有聲音）③自動接成一支
+const ST_PLACE={stage:['🎤 發表會舞台','on a large keynote stage with a big screen behind and spotlights, in front of an audience'],studio:['📺 攝影棚','in a bright modern TV studio with soft lights'],booth:['🏢 展場攤位','at a busy trade-show booth with product displays'],office:['💼 辦公室','in a modern office meeting room'],street:['🌆 戶外街頭','on a lively city street, vlog style']};
+const ST_LANG={en:'英文',zh:'中文',ja:'日文'};
+function stSplit(t,lang){t=String(t||'').replace(/\s+/g,' ').trim();if(!t)return[];const lim=lang==='en'?13:22,sent=t.match(/[^.!?。！？]+[.!?。！？]?/g)||[t],out=[];let cur='';const len=x=>lang==='en'?x.trim().split(/\s+/).filter(Boolean).length:x.replace(/\s/g,'').length;
+  for(const s0 of sent){const s=s0.trim();if(!s)continue;if(len(s)>lim){if(cur)out.push(cur),cur='';const w=lang==='en'?s.split(/\s+/):Array.from(s);let b=[];for(const x of w){b.push(x);if(b.length>=lim){out.push(lang==='en'?b.join(' '):b.join(''));b=[]}}if(b.length)out.push(lang==='en'?b.join(' '):b.join(''));continue}
+    const sp=lang==='en'?' ':'';if(len(cur+sp+s)<=lim)cur=(cur?cur+sp:'')+s;else{if(cur)out.push(cur);cur=s}}if(cur)out.push(cur);return out.slice(0,12)}
+let STF={p:null,q:null};
+function stOpen(){let ov=$('#stOv');if(!ov){ov=document.createElement('div');ov.id='stOv';ov.style.cssText='position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center';document.body.appendChild(ov);ov.onclick=e=>{if(e.target===ov)ov.style.display='none'}}ov.style.display='flex';
+  const lang=LS.get('stlang','en'),pl=LS.get('stplace','stage');
+  ov.innerHTML=`<div style="background:var(--card,#151821);border-radius:18px 18px 0 0;padding:14px;width:min(640px,100%);max-height:92vh;overflow:auto"><div class="row" style="align-items:center"><b style="font-size:17px;flex:1">🎤 產品介紹影片</b><button class="pill" id="stX">✕</button></div>
+  <div class="mu" style="font-size:12.5px;margin:6px 0">主講人照片＋產品照片 → 先合成「主講人在台上拿著產品」，再把台詞切成一段一段（每段約 5 秒），每段都對嘴講話、有聲音，最後自動接成一支。<b>請用你自己或有同意的人的照片。</b></div>
+  <div class="row" style="gap:8px"><label class="drop" style="flex:1;text-align:center;cursor:pointer;padding:8px"><input type="file" accept="image/*" id="stFp" hidden><div id="stVp">🧑 主講人照片<br><span class="mu" style="font-size:12px">上半身、臉清楚</span></div></label>
+    <label class="drop" style="flex:1;text-align:center;cursor:pointer;padding:8px"><input type="file" accept="image/*" id="stFq" hidden><div id="stVq">📦 產品照片<br><span class="mu" style="font-size:12px">單獨一個、背景乾淨最好</span></div></label></div>
+  <div class="psbar"><span class="mu">場景</span>${Object.entries(ST_PLACE).map(([k,v])=>`<button class="pill ${k===pl?'acc':''}" data-stp="${k}">${v[0]}</button>`).join('')}</div>
+  <div class="psbar"><span class="mu">講什麼語言</span>${Object.entries(ST_LANG).map(([k,v])=>`<button class="pill ${k===lang?'acc':''}" data-stl="${k}">${v}</button>`).join('')}</div>
+  <textarea id="stT" style="width:100%;box-sizing:border-box;min-height:120px;margin-top:8px" placeholder="台詞（照講話的語言寫）。例如：Hi everyone! Today I'm excited to show you our brand new product. It's lighter, faster, and built to last. Let me show you why you'll love it.">${esc(LS.get('sttext',''))}</textarea>
+  <div id="stInfo" class="mu" style="font-size:12.5px;margin:6px 0"></div>
+  <button class="btn" id="stGo" style="width:100%">▶ 開始做（先合成圖，再一段一段做影片）</button>
+  <div class="mu" style="font-size:12px;margin-top:6px">💡 一段約 5 秒（英文約 13 個字、中文約 22 個字），最多 12 段。3060 上一段影片大概要十幾分鐘，30 秒（6 段）會跑一陣子，可以先寫兩句試。合成那張圖不滿意可以在歷史「再跑一次」換一張再接。</div></div>`;
+  const info=()=>{const L=stSplit($('#stT').value,LS.get('stlang','en'));$('#stInfo').innerHTML=L.length?`會切成 <b>${L.length}</b> 段（約 ${L.length*5} 秒）：`+L.map((x,i)=>`<div>${i+1}. ${esc(x)}</div>`).join(''):''};
+  const pick=(k,id,v)=>$(id).onchange=async e=>{const f=e.target.files[0];if(!f)return;STF[k]=f;$(v).innerHTML=`<img src="${URL.createObjectURL(f)}" style="max-width:100%;max-height:18vh;border-radius:8px">`};
+  pick('p','#stFp','#stVp');pick('q','#stFq','#stVq');
+  ['p','q'].forEach(k=>{if(STF[k])$(k==='p'?'#stVp':'#stVq').innerHTML=`<img src="${URL.createObjectURL(STF[k])}" style="max-width:100%;max-height:18vh;border-radius:8px">`});
+  $('#stX').onclick=()=>ov.style.display='none';
+  ov.querySelectorAll('[data-stp]').forEach(b=>b.onclick=()=>{LS.set('stplace',b.dataset.stp);ov.querySelectorAll('[data-stp]').forEach(x=>x.classList.toggle('acc',x===b))});
+  ov.querySelectorAll('[data-stl]').forEach(b=>b.onclick=()=>{LS.set('stlang',b.dataset.stl);ov.querySelectorAll('[data-stl]').forEach(x=>x.classList.toggle('acc',x===b));info()});
+  $('#stT').oninput=e=>{LS.set('sttext',e.target.value);info()};info();
+  $('#stGo').onclick=async()=>{const lang=LS.get('stlang','en'),L=stSplit($('#stT').value,lang);if(!STF.p||!STF.q)return toast('先選主講人照片和產品照片');if(!L.length)return toast('先寫台詞');
+    const MW=['兩張圖合併（INT8 快）','兩張圖合併（Qwen 快）'].find(n=>GWFS.some(x=>x.name===n))||(GWFS.find(x=>/兩張圖合併/.test(x.name))||{}).name;
+    const VW=['H3 照片動起來（臉穩定）','H3 照片動起來'].find(n=>GWFS.some(x=>x.name===n));if(!MW||!VW)return toast('找不到「兩張圖合併」或「H3 照片動起來」流程（先到設定匯入官方範本）',6000);
+    const b=$('#stGo');b.disabled=true;try{const up=async f=>{const bl=await shrink(f);const r=await api('/api/gen_upload',await bl.arrayBuffer(),true);if(!r.ok)throw new Error(r.message||'上傳失敗');return r.img};
+      b.textContent='上傳照片中…';const a=await up(STF.p),c=await up(STF.q);const pl=ST_PLACE[LS.get('stplace','stage')]||ST_PLACE.stage;
+      const pr=`The person from image 1 stands ${pl[1]}, holding the product from image 2 in one hand at chest height and presenting it to the camera with a confident smile. Keep the person's face, hairstyle, skin tone and outfit exactly the same as image 1. Keep the product exactly the same shape, color, logo and details as image 2, at a realistic size in the hand. Photorealistic, natural lighting, medium shot from the waist up.`;
+      const r=await api('/api/gen_run',{wf:MW,prompt:pr,neg:'',imgs:[a],slots:[[a],[c]],n:1,params:LS.get('gpar:'+MW,{}),chain:{kind:'stage',wf:VW,lines:L,lang,place:pl[1],params:LS.get('gpar:'+VW,{})}});
+      if(!r.ok)throw new Error(r.message||'排不進去');ov.style.display='none';toast(`✔ 排好了：先合成主講人拿產品的圖，再接著做 ${L.length} 段講話影片，全部好了會接成一支（在歷史看進度）`,7000);gJobs&&gJobs()}catch(e){toast('✖ '+e.message,6000)}finally{b.disabled=false;b.textContent='▶ 開始做（先合成圖，再一段一段做影片）'}}}
 function veOpen(){let ov=$('#veOv');if(!ov){ov=document.createElement('div');ov.id='veOv';ov.style.cssText='position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center';document.body.appendChild(ov);ov.onclick=e=>{if(e.target===ov)ov.style.display='none'}}ov.style.display='flex';
   const have=(GWFS||[]).some(x=>x.name===VE_WF);
   ov.innerHTML=`<div style="background:var(--card,#151821);border-radius:16px 16px 0 0;padding:16px;width:min(560px,100%);max-height:85vh;overflow:auto"><b style="font-size:17px">👗 影片換裝</b>
@@ -1429,7 +1464,7 @@ async function rGen(again){if(again)return gJobs();
   <div id="gpkx"></div>
   <div class="gtabs" id="gtabs"><button data-gt="pk">🏷 積木</button><button data-gt="pl">📚 範本</button><button data-gt="tool">🧰 工具箱</button><button data-gt="fav">⭐ 常用</button></div>
   <div class="gtp" data-gp="tool"><div class="gtool" id="gtool"></div></div><div class="gtp" data-gp="pk"><div id="gpk"></div></div><div class="gtp" data-gp="pl"><div id="gpl"></div></div><div class="gtp" data-gp="fav"><div class="gpls" id="gpls"></div></div>
-  <div class="gtcat" id="gvact"></div><div class="gref" id="gref"></div><div id="gpose" style="margin:6px 0"><button class="pill" id="gposeb">🦴 擺姿勢（照骨架改動作）</button> <button class="pill" id="goutb">👗 衣服庫（換衣服）</button> <button class="pill" id="gdanb">🕺 影片換角色</button> <button class="pill" id="gvedb">👗 影片換裝</button></div><input type="file" id="grf" accept="image/*" style="display:none"><div class="gppl" id="gppl"></div><div class="gtpl" id="gtpl"></div>
+  <div class="gtcat" id="gvact"></div><div class="gref" id="gref"></div><div id="gpose" style="margin:6px 0"><button class="pill" id="gposeb">🦴 擺姿勢（照骨架改動作）</button> <button class="pill" id="goutb">👗 衣服庫（換衣服）</button> <button class="pill" id="gdanb">🕺 影片換角色</button> <button class="pill" id="gvedb">👗 影片換裝</button> <button class="pill" id="gstgb">🎤 產品介紹影片</button></div><input type="file" id="grf" accept="image/*" style="display:none"><div class="gppl" id="gppl"></div><div class="gtpl" id="gtpl"></div>
   <div class="mu" id="gh3" style="display:none"><a href="javascript:void(0)" id="gh3b">📝 插入 H3 提示詞格式</a>　分鏡＋對白＋聲音寫在一起；英文描述效果最好，對白可以用中文</div>
   <details id="gnd"><summary class="mu">＋ 負面提示詞</summary><textarea id="gn" rows="2"></textarea></details></section>
   <div class="ggobar"><button class="ggo" id="ggo">▶ 開始</button></div>
