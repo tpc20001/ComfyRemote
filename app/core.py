@@ -2917,10 +2917,11 @@ class Engine:
             elif c == 'CreateVideo' and not comfy.is_link(ins.get('fps')): ins['fps'] = round(vi['fps'], 3)
         self.log.w(f'生圖：#{jid} 影片換裝：顯示卡 {vram:.0f}GB → {W}×{H}、{n} 格（{n / max(1, vi["fps"]):.1f} 秒）、每秒 {vi["fps"]:.0f} 格；原影片 {w0}×{h0}、{vi["frames"]} 格')
 
-    def stage_prompt(self, line, lang='en', place=''):
+    def stage_prompt(self, line, lang='en', place='', tr=False):
         """V0.4.42 🎤 產品介紹：一段台詞 → H3 臉穩定版的完整提示詞（對嘴講話、手上拿著產品、聲音是現場收音）."""
-        L = {'en': 'English', 'zh': 'Mandarin Chinese', 'tw': 'Taiwanese-accented Mandarin Chinese', 'ja': 'Japanese'}.get(lang, 'English')
+        L = {'en': 'English', 'zh': 'Mandarin Chinese', 'tw': 'Taiwanese-accented Mandarin Chinese', 'ja': 'Japanese', 'ko': 'Korean'}.get(lang, 'English')
         q = str(line).strip().replace('"', "'")
+        if tr: q = f'(a natural, fluent {L} translation of this line) {q}'   # 沒填這個語言的稿：叫模型自己翻（實驗，不保證準）
         where = place or 'on a large keynote stage with a big screen behind and spotlights'
         return ('subject_definitions:\n<Subject 1> is the person in <Picture 1>.\n<Picture 1> is the first frame of [Shot 1].\n\n'
                 f'summary:\n[keyframe completion + reference generation] The video starts exactly from <Picture 1>. <Subject 1> stands {where}, holding the product in one hand, '
@@ -3252,13 +3253,15 @@ class Engine:
                         b0 = int(J.get('batch') or 0) or jid; self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(nid) + 1))})', [b0, jid] + nid)
                         self.log.w(f'生圖：#{jid} 第一格放好產品了，接著做整支影片 #{nid[0]}')
                     if c.get('kind') == 'stage' and outs and not self.is_video_name(outs[0]):   # V0.4.42 🎤 產品介紹：合併好的「主講人拿著產品」→ 一段一段講台詞的影片，接成一支
-                        P0 = [self.stage_prompt(x, c.get('lang') or 'en', c.get('place') or '') for x in (c.get('lines') or []) if str(x).strip()]
-                        if P0:
-                            first = self.gen_reuse(jid, 0)
+                        first = None
+                        for M in (c.get('multi') or [{'lang': c.get('lang') or 'en', 'lines': c.get('lines') or []}]):   # V0.4.45 多國語言：同一張圖，每種語言各做一支（嘴型照那個語言）
+                          P0 = [self.stage_prompt(x, M.get('lang') or 'en', c.get('place') or '', M.get('tr')) for x in (M.get('lines') or []) if str(x).strip()]
+                          if P0:
+                            first = first or self.gen_reuse(jid, 0)
                             nid = self.gen_add(c['wf'], P0[0], first, '', 1, J.get('src') or '電腦', params=c.get('params') or None,
                                                chain={'kind': 'seq', 'wf': c['wf'], 'prompts': P0[1:], 'params': c.get('params'), 'segs': []} if len(P0) > 1 else None)
                             b0 = int(J.get('batch') or 0) or jid; self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(nid) + 1))})', [b0, jid] + nid)
-                            self.log.w(f'生圖：#{jid} 主講人拿產品的圖好了，接著做 {len(P0)} 段講話影片（#{nid[0]} 起）')
+                            self.log.w(f'生圖：#{jid} 主講人拿產品的圖好了，接著做 {M.get("lang")} {len(P0)} 段講話影片（#{nid[0]} 起）')
                     if c.get('kind') == 'seq' and outs and self.is_video_name(outs[0]):   # V0.3.13 🎞 長片：這段的最後一格接下一段，全部做完接成一支
                         segs = list(c.get('segs') or []) + [outs[0]]; rest = [x for x in (c.get('prompts') or []) if str(x).strip()]
                         if rest:
