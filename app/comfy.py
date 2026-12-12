@@ -731,6 +731,9 @@ def required_models(wf, get_info=None):
         if m:
             f = ins.get(m[0])
             if isinstance(f, str) and f: out.append((cls, m[0], f, m[1]))
+            base = m[0].rstrip('0123456789')   # V0.4.40 DualCLIPLoader 的第二個文字模型（clip_name2，例如 byt5）也要算，之前只看第一個
+            for k, f2 in ins.items():
+                if k != m[0] and k.rstrip('0123456789') == base and isinstance(f2, str) and f2.lower().endswith(MODEL_EXT): out.append((cls, k, f2, m[1]))
             continue
         if 'load' not in str(cls).lower(): continue
         for k, f in ins.items():
