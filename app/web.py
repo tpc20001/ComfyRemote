@@ -56,6 +56,24 @@ def make_icon_png(size, accent=(229, 30, 99)):
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', S, S, 8, 6, 0, 0, 0)) + chunk(b'IDAT', raw) + chunk(b'IEND', b'')
 
 
+def badge_png(png, digit, color):
+    """V0.4.58 共用規則 1：圖示右下角加這台電腦的顏色數字（3060 橘色 3…）。用 Qt 畫（QImage 在背景執行緒也可以）；畫不了就回原圖."""
+    try:
+        from PySide6.QtGui import QImage, QPainter, QColor, QFont, QPen
+        from PySide6.QtCore import Qt, QRectF
+        im = QImage.fromData(png)
+        if im.isNull(): return png
+        im = im.convertToFormat(QImage.Format_ARGB32); S = min(im.width(), im.height()); r = S * 0.25; cx = im.width() - r - S * 0.04; cy = im.height() - r - S * 0.04
+        p = QPainter(im); p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.TextAntialiasing)
+        p.setPen(QPen(QColor('#ffffff'), max(2.0, S * 0.022))); p.setBrush(QColor(color)); p.drawEllipse(QRectF(cx - r, cy - r, 2 * r, 2 * r))
+        f = QFont('Arial'); f.setBold(True); f.setPixelSize(int(r * 1.35)); p.setFont(f); p.setPen(QColor('#ffffff'))
+        p.drawText(QRectF(cx - r, cy - r * 1.04, 2 * r, 2 * r), int(Qt.AlignCenter), str(digit)); p.end()
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        ba = QByteArray(); bf = QBuffer(ba); bf.open(QIODevice.WriteOnly); im.save(bf, 'PNG'); bf.close()
+        out = bytes(ba.data()); return out if out[:4] == b'\x89PNG' else png
+    except Exception: return png
+
+
 # ------------------------------------------------------------------ Tailscale（只動自己的埠）
 def tailscale_exe():
     exe = shutil.which('tailscale') or ''
@@ -267,11 +285,18 @@ class WebServer:
             except Exception:
                 a = self.brand.get('accent', '#e51e63').lstrip('#'); rgb = tuple(int(a[i:i + 2], 16) for i in (0, 2, 4)) if len(a) == 6 else (229, 30, 99)
                 self._icons[size] = make_icon_png(size if isinstance(size, int) else 512, rgb)
-        return Resp(200, self._icons[size], 'image/png', {'Cache-Control': 'public, max-age=86400'})
+        M = self._pcm(); k = (size, M and M['key'])
+        if M and k not in self._icons: self._icons[k] = badge_png(self._icons[size], M['d'], M['c'])   # V0.4.58 共用規則 1：圖示帶這台電腦的顏色數字
+        return Resp(200, self._icons[k] if M else self._icons[size], 'image/png', {'Cache-Control': 'public, max-age=86400'})
+
+    def _pcm(self):
+        try: return self.E().pc_mark()
+        except Exception: return None
 
     def manifest(self):
         B = self.brand
-        m = {'name': B.get('title'), 'short_name': B.get('name'), 'start_url': './', 'scope': './', 'display': 'standalone', 'orientation': 'any',
+        M = self._pcm(); sfx = f"・{M['key']}" if M else ''                   # V0.4.58 共用規則 1：名字帶這台電腦（例如 ComfyRemote・3060）
+        m = {'name': (B.get('title') or '') + sfx, 'short_name': (B.get('name') or '') + (f" {M['d']}" if M else ''), 'start_url': './', 'scope': './', 'display': 'standalone', 'orientation': 'any',
              'background_color': '#0b0f14', 'theme_color': '#0b0f14', 'id': B.get('phone_id') or (B.get('id', 'app').lower() + '-phone'), 'lang': 'zh-TW',
              'icons': [{'src': 'icon-192.png', 'sizes': '192x192', 'type': 'image/png', 'purpose': 'any'}, {'src': 'icon-512.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any'},
                        {'src': 'icon-mask.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'}],
@@ -292,11 +317,14 @@ class WebServer:
     def page(self, req=None):
         """手機頁：組好、壓縮好的結果記起來（版本或熱更新換了頁面才重做）；帶 ETag，沒變就回 304，重新整理不用再下載 70KB."""
         import webpage, gzip, hashlib
-        k = (id(webpage.PAGE), self.version, json.dumps(self.brand, sort_keys=True, default=str))
+        M = self._pcm(); k = (id(webpage.PAGE), self.version, json.dumps(self.brand, sort_keys=True, default=str), M and M['key'])
         c = getattr(self, '_pgc', None)
         if not c or c[0] != k:
             b = self.brand; html = webpage.PAGE
             for a, v in (('__VER__', self.version), ('__NAME__', b.get('name')), ('__TITLE__', b.get('title')), ('__ACCENT__', b.get('accent', '#e51e63')), ('__PREFIX__', b.get('prefix', 'CR'))): html = html.replace(a, str(v))
+            if M:                                                              # V0.4.58 共用規則 1：網頁標題、上面的名字帶這台電腦的顏色數字
+                html = html.replace(f"<title>{b.get('name')}</title>", f"<title>{b.get('name')}・{M['key']}</title>", 1).replace(
+                    f'<div class="logo"><i></i>{b.get("name")}</div>', f'<div class="logo"><i></i>{b.get("name")}<b class="pcm" title="這台是 {M["key"]}" style="background:{M["c"]}">{M["d"]}</b></div>', 1)
             raw = html.encode('utf-8'); c = self._pgc = (k, raw, gzip.compress(raw, 6), '"' + hashlib.sha1(raw).hexdigest()[:16] + '"')
         H = {'ETag': c[3], 'Cache-Control': 'no-cache', 'Vary': 'Accept-Encoding'}
         if req is not None and (req.headers.get('if-none-match') or '') == c[3]: return Resp(304, b'', 'text/html; charset=utf-8', H)
@@ -357,7 +385,7 @@ class WebServer:
         self._ui(lambda: getattr(self.W(), 'bgp', None) and self.W().bgp.refresh())
         return jresp({'ok': True, 'ctl': E.bg_view()})
 
-    SETTABLE = {'lucy_side': int, 'lucy_up': bool, 'dl_rate': str, 'dl_proxy': str, 'dl_args': str, 'ytdlp_ch': str, 'ui_theme': str, 'cpu_guard': bool, 'cpu_max': int, 'bg_ramp_sec': int, 'demo_n': int, 'close_to_tray': bool, 'auto_restart': bool,
+    SETTABLE = {'pc_mark': str, 'lucy_side': int, 'lucy_up': bool, 'dl_rate': str, 'dl_proxy': str, 'dl_args': str, 'ytdlp_ch': str, 'ui_theme': str, 'cpu_guard': bool, 'cpu_max': int, 'bg_ramp_sec': int, 'demo_n': int, 'close_to_tray': bool, 'auto_restart': bool,
                 'comfy_url': str, 'gen_mp': float, 'gen_timeout_min': int, 'keep_awake': bool, 'hf_token': str, 'gen_free_idle': bool, 'gen_auto_retry': bool, 'comfy_restart_h': int, 'comfy_restart_stall': bool, 'comfy_exe': str, 'comfy_direct': bool, 'comfy_autostart': bool, 'buddy_on': bool, 'dl_to_gen': bool, 'comfy_min': bool, 'comfy_cmd': dict}   # 手機可以改的設定（新功能的設定加在這裡）
 
     def api_settings(self, req):

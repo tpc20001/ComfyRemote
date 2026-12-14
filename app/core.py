@@ -1771,6 +1771,19 @@ class Engine:
             self._dfc = (time.time(), v); return v
         except Exception: return None
 
+    PC_MARKS = {'3060': ('3', '#ff8a00'), '1060': ('1', '#22c55e'), '4080': ('4', '#a855f7')}   # V0.4.58 共用規則 1：哪台電腦（3060 橘色 3、1060 綠色 1、4080 紫色 4）
+
+    def pc_mark(self):
+        """V0.4.58 這台是哪台（共用規則 1，照 TikLive）：設定 pc_mark 優先 → 顯示卡名稱 → 電腦名稱；認不出來回 None."""
+        c = getattr(self, '_pcm', None)
+        if c: return c
+        cands = [str(self.cfg.get('pc_mark') or ''), str((self.perf.gpu or {}).get('name') or ''), platform.node() or os.environ.get('COMPUTERNAME', '')]
+        for t in cands:
+            k = next((k for k in self.PC_MARKS if k in t), None)
+            if k:
+                d, col = self.PC_MARKS[k]; self._pcm = {'key': k, 'd': d, 'c': col}; return self._pcm
+        return None
+
     def comfy_disk(self, force=False):
         """V0.4.53 💾 ComfyUI 的模型佔那顆硬碟多少：只看 ComfyUI 模型資料夾裡每個檔的「大小」（不打開、不讀內容），其他資料夾都不碰。
         算一次要掃資料夾 → 背景算、10 分鐘更新一次；回傳上次的結果."""

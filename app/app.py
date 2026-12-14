@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QMenu, QSystemTrayIcon, QFormLayout, QGroupBox,
                                QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QStyledItemDelegate, QStyle, QSlider, QInputDialog)
 
-APP_VERSION = '0.4.57'
+APP_VERSION = '0.4.58'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import core  # noqa: E402
@@ -2186,7 +2186,15 @@ def app_icon():
     """設定裡換的圖示（Data）→ app\\icon.ico（有的話）；沒有就自己畫一個."""
     dd = getattr(ENG, 'data', ROOT / 'Data')
     for p_ in (HERE / 'icon_main.png', dd / 'icon_512.png', HERE / 'icon.ico', ROOT / 'icon.ico', HERE / 'icon_512.png'):   # V0.3.91 電腦版：手機的圖示＋MAIN
-        if p_.exists(): return QIcon(str(p_))
+        if p_.exists():
+            try:                                                               # V0.4.58 共用規則 1：電腦版圖示也帶這台電腦的顏色數字（3060 橘色 3）
+                M = ENG.pc_mark() if ENG is not None and hasattr(ENG, 'pc_mark') else None
+                if M:
+                    from web import badge_png
+                    pm_ = QPixmap(); pm_.loadFromData(badge_png(p_.read_bytes(), M['d'], M['c']))
+                    if not pm_.isNull(): return QIcon(pm_)
+            except Exception: pass
+            return QIcon(str(p_))
     pm = QPixmap(64, 64); pm.fill(Qt.transparent); p = QPainter(pm); p.setRenderHint(QPainter.Antialiasing)
     p.setBrush(QColor(THEME['accent'])); p.setPen(Qt.NoPen); p.drawRoundedRect(4, 4, 56, 56, 14, 14); p.setBrush(QColor('#0b0e13')); p.drawEllipse(QPoint(32, 32), 11, 11); p.end()
     return QIcon(pm)
