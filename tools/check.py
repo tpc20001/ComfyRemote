@@ -846,9 +846,10 @@ def t_lineup():
         time.sleep(0.05)
     _v = Fd._cdisk['v']; assert _v['models'] == 4000 and _v['files'] == 2 and _v['kinds'] == {'diffusion_models': 3000, 'vae': 1000} and _v['total'] > 0, _v
     print('    ✔ 💾 模型佔硬碟：同一個資料夾不重複算')
-    for gname, host, cf, want in (('NVIDIA GeForce RTX 3060', 'x', '', ('3060', '3', '#ff8a00')), ('NVIDIA GeForce GTX 1060 6GB', 'x', '', ('1060', '1', '#22c55e')), ('', 'pc', '4080', ('4080', '4', '#a855f7')), ('Radeon', 'pc', '', None)):   # V0.4.58 共用規則 1：電腦標記
-        Fm = types.SimpleNamespace(cfg={'pc_mark': cf}, perf=types.SimpleNamespace(gpu={'name': gname}), PC_MARKS=core.Engine.PC_MARKS)
+    for gname, host, cf, want in (('NVIDIA GeForce RTX 3060', 'x', '', ('3060', '3', '#ff8a3d')), ('NVIDIA GeForce GTX 1060 6GB', 'x', '', ('1060', '1', '#45d483')), ('', 'pc', '4080', ('4080', '4', '#b48cff')), ('Radeon', 'pc', '', None)):   # V0.4.58 共用規則 1：電腦標記
+        Fm = types.SimpleNamespace(cfg={'pc_mark': cf}, perf=types.SimpleNamespace(gpu={'name': gname}), PC_MARKS=core.Engine.PC_MARKS, PC_HOSTS=core.Engine.PC_HOSTS)
         _m = core.Engine.pc_mark(Fm); assert (_m and (_m['key'], _m['d'], _m['c'])) == want or (want is None and (_m is None or _m['key'] in platform.node())), (gname, _m)
+    _m = core.Engine.pc_mark(types.SimpleNamespace(cfg={'pc_mark': 'THE_TOWER'}, perf=types.SimpleNamespace(gpu=None), PC_MARKS=core.Engine.PC_MARKS, PC_HOSTS=core.Engine.PC_HOSTS)); assert _m['d'] == '3', _m   # V0.4.59 電腦名稱 THE_TOWER＝3060
     print('    ✔ 🏷 電腦標記：3060 橘色 3、1060 綠色 1、4080 紫色 4')
     _jd = pathlib.Path(tempfile.mkdtemp()); _L = core.Log(_jd); del _L.taps   # V0.4.56 熱更新後 LOG 是舊的（沒有 taps）：紀錄還是要有每 5 秒那幾行和結尾
     Ej = core.Engine.__new__(core.Engine); Ej.data = _jd; Ej.version = 't'; Ej.log = _L; Ej.perf = types.SimpleNamespace(gpu={}, cpu=1.0, ram_used=1, ram_total=2, commit_used=1, commit_total=2)

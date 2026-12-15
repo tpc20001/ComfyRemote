@@ -56,21 +56,19 @@ def make_icon_png(size, accent=(229, 30, 99)):
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', S, S, 8, 6, 0, 0, 0)) + chunk(b'IDAT', raw) + chunk(b'IEND', b'')
 
 
-def badge_png(png, digit, color):
-    """V0.4.58 共用規則 1：圖示右下角加這台電腦的顏色數字（3060 橘色 3…）。用 Qt 畫（QImage 在背景執行緒也可以）；畫不了就回原圖."""
+def badge_png(png, digit, color, mask=False):
+    """V0.4.59 共用規則 1：圖示右下角加這台電腦的顏色數字（跟 SortCut／TikLive 同一個樣子：大圓點、深色邊、深色字）；畫不了就回原圖."""
     try:
         from PySide6.QtGui import QImage, QPainter, QColor, QFont, QPen
-        from PySide6.QtCore import Qt, QRectF
-        im = QImage.fromData(png)
-        if im.isNull(): return png
-        im = im.convertToFormat(QImage.Format_ARGB32); S = min(im.width(), im.height()); r = S * 0.25; cx = im.width() - r - S * 0.04; cy = im.height() - r - S * 0.04
-        p = QPainter(im); p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.TextAntialiasing)
-        p.setPen(QPen(QColor('#ffffff'), max(2.0, S * 0.022))); p.setBrush(QColor(color)); p.drawEllipse(QRectF(cx - r, cy - r, 2 * r, 2 * r))
-        f = QFont('Arial'); f.setBold(True); f.setPixelSize(int(r * 1.35)); p.setFont(f); p.setPen(QColor('#ffffff'))
-        p.drawText(QRectF(cx - r, cy - r * 1.04, 2 * r, 2 * r), int(Qt.AlignCenter), str(digit)); p.end()
-        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
-        ba = QByteArray(); bf = QBuffer(ba); bf.open(QIODevice.WriteOnly); im.save(bf, 'PNG'); bf.close()
-        out = bytes(ba.data()); return out if out[:4] == b'\x89PNG' else png
+        from PySide6.QtCore import Qt, QRectF, QBuffer, QByteArray, QIODevice
+        img = QImage.fromData(png)
+        if img.isNull(): return png
+        S = img.width(); d = S * (0.40 if mask else 0.44); x = S - d - S * (0.12 if mask else 0.02)
+        p = QPainter(img); p.setRenderHint(QPainter.Antialiasing); r = QRectF(x, x, d, d)
+        p.setPen(QPen(QColor('#0b0e13'), max(2, S * 0.035))); p.setBrush(QColor(color)); p.drawEllipse(r)
+        f = QFont(); f.setPixelSize(int(d * 0.56)); f.setBold(True); p.setFont(f); p.setPen(QColor('#0b0e13')); p.drawText(r, Qt.AlignCenter, str(digit)); p.end()
+        ba = QByteArray(); buf = QBuffer(ba); buf.open(QIODevice.WriteOnly); img.save(buf, 'PNG'); out = bytes(ba.data())
+        return out or png
     except Exception: return png
 
 
@@ -286,8 +284,8 @@ class WebServer:
                 a = self.brand.get('accent', '#e51e63').lstrip('#'); rgb = tuple(int(a[i:i + 2], 16) for i in (0, 2, 4)) if len(a) == 6 else (229, 30, 99)
                 self._icons[size] = make_icon_png(size if isinstance(size, int) else 512, rgb)
         M = self._pcm(); k = (size, M and M['key'])
-        if M and k not in self._icons: self._icons[k] = badge_png(self._icons[size], M['d'], M['c'])   # V0.4.58 共用規則 1：圖示帶這台電腦的顏色數字
-        return Resp(200, self._icons[k] if M else self._icons[size], 'image/png', {'Cache-Control': 'public, max-age=86400'})
+        if M and k not in self._icons: self._icons[k] = badge_png(self._icons[size], M['d'], M['c'], size == 'mask')   # V0.4.58 共用規則 1：圖示帶這台電腦的顏色數字
+        return Resp(200, self._icons[k] if M else self._icons[size], 'image/png', {'Cache-Control': 'no-cache'})   # V0.4.59 不要讓手機一直用舊圖示（SortCut 也是 no-cache）
 
     def _pcm(self):
         try: return self.E().pc_mark()
@@ -295,8 +293,8 @@ class WebServer:
 
     def manifest(self):
         B = self.brand
-        M = self._pcm(); sfx = f"・{M['key']}" if M else ''                   # V0.4.58 共用規則 1：名字帶這台電腦（例如 ComfyRemote・3060）
-        m = {'name': (B.get('title') or '') + sfx, 'short_name': (B.get('name') or '') + (f" {M['d']}" if M else ''), 'start_url': './', 'scope': './', 'display': 'standalone', 'orientation': 'any',
+        M = self._pcm(); pre = f"{M['d']}｜" if M else ''                    # V0.4.59 共用規則 1：跟 SortCut 一樣「3｜ComfyRemote」（主畫面上的名字最前面就是電腦編號）
+        m = {'name': pre + (B.get('title') or '') + (f" {M['key']}" if M else ''), 'short_name': pre + (B.get('name') or ''), 'start_url': './', 'scope': './', 'display': 'standalone', 'orientation': 'any',
              'background_color': '#0b0f14', 'theme_color': '#0b0f14', 'id': B.get('phone_id') or (B.get('id', 'app').lower() + '-phone'), 'lang': 'zh-TW',
              'icons': [{'src': 'icon-192.png', 'sizes': '192x192', 'type': 'image/png', 'purpose': 'any'}, {'src': 'icon-512.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any'},
                        {'src': 'icon-mask.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'}],
@@ -323,7 +321,7 @@ class WebServer:
             b = self.brand; html = webpage.PAGE
             for a, v in (('__VER__', self.version), ('__NAME__', b.get('name')), ('__TITLE__', b.get('title')), ('__ACCENT__', b.get('accent', '#e51e63')), ('__PREFIX__', b.get('prefix', 'CR'))): html = html.replace(a, str(v))
             if M:                                                              # V0.4.58 共用規則 1：網頁標題、上面的名字帶這台電腦的顏色數字
-                html = html.replace(f"<title>{b.get('name')}</title>", f"<title>{b.get('name')}・{M['key']}</title>", 1).replace(
+                html = html.replace(f"<title>{b.get('name')}</title>", f"<title>{M['d']}｜{b.get('name')} {M['key']}</title>", 1).replace(
                     f'<div class="logo"><i></i>{b.get("name")}</div>', f'<div class="logo"><i></i>{b.get("name")}<b class="pcm" title="這台是 {M["key"]}" style="background:{M["c"]}">{M["d"]}</b></div>', 1)
             raw = html.encode('utf-8'); c = self._pgc = (k, raw, gzip.compress(raw, 6), '"' + hashlib.sha1(raw).hexdigest()[:16] + '"')
         H = {'ETag': c[3], 'Cache-Control': 'no-cache', 'Vary': 'Accept-Encoding'}

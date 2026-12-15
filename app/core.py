@@ -1771,7 +1771,8 @@ class Engine:
             self._dfc = (time.time(), v); return v
         except Exception: return None
 
-    PC_MARKS = {'3060': ('3', '#ff8a00'), '1060': ('1', '#22c55e'), '4080': ('4', '#a855f7')}   # V0.4.58 共用規則 1：哪台電腦（3060 橘色 3、1060 綠色 1、4080 紫色 4）
+    PC_MARKS = {'3060': ('3', '#ff8a3d'), '1060': ('1', '#45d483'), '4080': ('4', '#b48cff')}   # V0.4.59 顏色跟 SortCut／TikLive 一樣
+    PC_HOSTS = {'3060': ('3060', 'THE_TOWER', 'THE-TOWER'), '1060': ('1060', 'DESKTOP-797CHJD'), '4080': ('4080', 'LAPTOP-ACTDRP6N')}   # 電腦名稱（跟 SortCut 一樣）   # V0.4.58 共用規則 1：哪台電腦（3060 橘色 3、1060 綠色 1、4080 紫色 4）
 
     def pc_mark(self):
         """V0.4.58 這台是哪台（共用規則 1，照 TikLive）：設定 pc_mark 優先 → 顯示卡名稱 → 電腦名稱；認不出來回 None."""
@@ -1779,7 +1780,7 @@ class Engine:
         if c: return c
         cands = [str(self.cfg.get('pc_mark') or ''), str((self.perf.gpu or {}).get('name') or ''), platform.node() or os.environ.get('COMPUTERNAME', '')]
         for t in cands:
-            k = next((k for k in self.PC_MARKS if k in t), None)
+            k = next((k for k in self.PC_MARKS if any(h in t.upper() for h in self.PC_HOSTS.get(k, (k,)))), None)
             if k:
                 d, col = self.PC_MARKS[k]; self._pcm = {'key': k, 'd': d, 'c': col}; return self._pcm
         return None
