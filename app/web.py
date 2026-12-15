@@ -287,17 +287,20 @@ class WebServer:
         if M and k not in self._icons: self._icons[k] = badge_png(self._icons[size], M['d'], M['c'], size == 'mask')   # V0.4.58 共用規則 1：圖示帶這台電腦的顏色數字
         return Resp(200, self._icons[k] if M else self._icons[size], 'image/png', {'Cache-Control': 'no-cache'})   # V0.4.59 不要讓手機一直用舊圖示（SortCut 也是 no-cache）
 
+    def _iconv(self):
+        M = self._pcm(); return f"?v={(M['key'] if M else 'x')}-{self.version}-{int(getattr(self, '_icon_mt', 0) or 0)}"
+
     def _pcm(self):
         try: return self.E().pc_mark()
         except Exception: return None
 
     def manifest(self):
         B = self.brand
-        M = self._pcm(); pre = f"{M['d']}｜" if M else ''                    # V0.4.59 共用規則 1：跟 SortCut 一樣「3｜ComfyRemote」（主畫面上的名字最前面就是電腦編號）
+        M = self._pcm(); pre = f"{M['d']}｜" if M else ''; iv = self._iconv()   # V0.4.60 圖示網址帶版本：手機之前存的舊圖示（沒有 3）不會再被拿來用                    # V0.4.59 共用規則 1：跟 SortCut 一樣「3｜ComfyRemote」（主畫面上的名字最前面就是電腦編號）
         m = {'name': pre + (B.get('title') or '') + (f" {M['key']}" if M else ''), 'short_name': pre + (B.get('name') or ''), 'start_url': './', 'scope': './', 'display': 'standalone', 'orientation': 'any',
              'background_color': '#0b0f14', 'theme_color': '#0b0f14', 'id': B.get('phone_id') or (B.get('id', 'app').lower() + '-phone'), 'lang': 'zh-TW',
-             'icons': [{'src': 'icon-192.png', 'sizes': '192x192', 'type': 'image/png', 'purpose': 'any'}, {'src': 'icon-512.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any'},
-                       {'src': 'icon-mask.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'}],
+             'icons': [{'src': 'icon-192.png' + iv, 'sizes': '192x192', 'type': 'image/png', 'purpose': 'any'}, {'src': 'icon-512.png' + iv, 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any'},
+                       {'src': 'icon-mask.png' + iv, 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'}],
              'share_target': {'action': './', 'method': 'GET', 'params': {'title': 'sht', 'text': 'shx', 'url': 'shu'}}}   # V0.3.85 出現在手機「分享」選單（IG 貼文按 ✈ 分享 → 選這個 App）
         return Resp(200, json.dumps(m, ensure_ascii=False).encode('utf-8'), 'application/manifest+json; charset=utf-8')
 
@@ -323,6 +326,7 @@ class WebServer:
             if M:                                                              # V0.4.58 共用規則 1：網頁標題、上面的名字帶這台電腦的顏色數字
                 html = html.replace(f"<title>{b.get('name')}</title>", f"<title>{M['d']}｜{b.get('name')} {M['key']}</title>", 1).replace(
                     f'<div class="logo"><i></i>{b.get("name")}</div>', f'<div class="logo"><i></i>{b.get("name")}<b class="pcm" title="這台是 {M["key"]}" style="background:{M["c"]}">{M["d"]}</b></div>', 1)
+            iv = self._iconv(); html = html.replace('<link rel="icon" href="icon-192.png">', f'<link rel="icon" href="icon-192.png{iv}">', 1).replace('<link rel="apple-touch-icon" href="apple-touch-icon.png">', f'<link rel="apple-touch-icon" href="apple-touch-icon.png{iv}">', 1).replace('<link rel="manifest" href="manifest.webmanifest">', f'<link rel="manifest" href="manifest.webmanifest{iv}">', 1)
             raw = html.encode('utf-8'); c = self._pgc = (k, raw, gzip.compress(raw, 6), '"' + hashlib.sha1(raw).hexdigest()[:16] + '"')
         H = {'ETag': c[3], 'Cache-Control': 'no-cache', 'Vary': 'Accept-Encoding'}
         if req is not None and (req.headers.get('if-none-match') or '') == c[3]: return Resp(304, b'', 'text/html; charset=utf-8', H)
