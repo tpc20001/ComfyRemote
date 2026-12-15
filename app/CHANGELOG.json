@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.62",
+  "date": "2026-12-16",
+  "items": [
+   "AI 唱歌：Comfy Desktop 找不到 Python 修好（從模型資料夾、Desktop 設定往上找 .venv），找不到時可以自己貼路徑|AI singing: find Comfy Desktop Python (.venv) via model dirs/Desktop settings; manual path box"
+  ]
+ },
+ {
   "version": "0.4.61",
   "date": "2026-12-16",
   "items": [

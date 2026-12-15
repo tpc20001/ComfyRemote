@@ -965,6 +965,11 @@ def t_video(E, F, img):
     (E.sing_vdir() / 'a.mp4').write_bytes(b'0' * 10); assert [v['f'] for v in E.sing_videos()] == ['a.mp4'] and E.sing_video_path('../a.mp4').name == 'a.mp4'
     _rd = E.sing_root() / 'runs' / '20261216_x'; _rd.mkdir(parents=True, exist_ok=True); (_rd / 'results.json').write_text(json.dumps({'video': 'a.mp4', 'final': [{'a': 1, 'b': 2}], 'methods': {}}), encoding='utf-8')
     assert E.sing_runs()[0]['n'] == 1 and E.sing_label('20261216_x', 100, 305.2, 1) == {'100.0-305.2': 1} and E.sing_result('20261216_x')['labels'] == {'100.0-305.2': 1}
+    import types; _pb = pathlib.Path(tempfile.mkdtemp()) / 'Comfy Desktop' / 'ComfyUI'; (_pb / '.venv' / 'bin').mkdir(parents=True); (_pb / '.venv' / 'bin' / 'python').write_text('x'); (_pb / 'models' / 'checkpoints').mkdir(parents=True)   # V0.4.62 找 ComfyUI 的 Python
+    Fp = types.SimpleNamespace(cfg={}, comfy_st={'stats': {'system': {'argv': ['C:/Program Files/ComfyUI/resources/ComfyUI/main.py']}}}, _models_dirs=lambda f: [str(_pb / 'models' / f)])
+    assert type(E).sing_python(Fp) == str(_pb / '.venv' / 'bin' / 'python'), type(E).sing_python(Fp)
+    Fp2 = types.SimpleNamespace(cfg={}, comfy_st={'stats': {'system': {'argv': ['main.py', '--base-directory', str(_pb)]}}}, _models_dirs=lambda f: [])
+    assert type(E).sing_python(Fp2) == str(_pb / '.venv' / 'bin' / 'python')
     print('    ✔ 🎤 AI 唱歌：切歌、影片清單、結果、👍👎')
     pr = subprocess.run([fp, '-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', str(out)], capture_output=True, text=True).stdout.split()
     assert 'video' in pr and 'audio' in pr, pr

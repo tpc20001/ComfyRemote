@@ -1800,13 +1800,33 @@ class Engine:
         """借 ComfyUI 那份 Python（裡面有 torch／transformers）來跑；不裝任何東西進去。設定 sing_python 可以自己指定."""
         c = str(self.cfg.get('sing_python') or '').strip()
         if c and Path(c).is_file(): return c
+        if getattr(self, '_sing_py', '') and Path(self._sing_py).is_file(): return self._sing_py
+        B = []                                                                 # V0.4.62 Comfy Desktop：程式在安裝資料夾、Python 在使用者選的資料夾（.venv），要從好幾個地方找
         st = self.comfy_st.get('stats') if isinstance(getattr(self, 'comfy_st', None), dict) else None
-        argv = ((st or {}).get('system') or {}).get('argv') or []
-        main = next((Path(a) for a in argv if str(a).endswith('main.py')), None)
-        if main is None: return ''
-        b = main.resolve().parent
-        for q in (b / '.venv' / 'Scripts' / 'python.exe', b / 'venv' / 'Scripts' / 'python.exe', b.parent / 'python_embeded' / 'python.exe', b / '.venv' / 'bin' / 'python', b / 'venv' / 'bin' / 'python'):
-            if q.is_file(): return str(q)
+        argv = [str(a) for a in (((st or {}).get('system') or {}).get('argv') or [])]
+        for i, a in enumerate(argv):
+            if a in ('--base-directory', '--base_directory', '--user-directory', '--input-directory', '--output-directory') and i + 1 < len(argv): B.append(Path(argv[i + 1]))
+            elif a.endswith('main.py'): B.append(Path(a).parent)
+        try: B += [Path(d) for d in self._models_dirs('checkpoints')] + [Path(d) for d in self._models_dirs('diffusion_models')]
+        except Exception: pass
+        for f, k in (('Comfy Desktop/settings.json', 'modelsDirs'), ('ComfyUI/config.json', 'basePath'), ('Comfy Desktop/config.json', 'basePath')):
+            try:
+                v = json.loads((Path(os.environ.get('APPDATA', '')) / f).read_text(encoding='utf-8')).get(k)
+                B += [Path(x) for x in (v if isinstance(v, list) else [v]) if isinstance(x, str) and x]
+            except Exception: pass
+        seen = set()
+        for b0 in B:
+            b = b0
+            for _ in range(5):
+                k = str(b).lower()
+                if k not in seen:
+                    seen.add(k)
+                    for q in (b / '.venv' / 'Scripts' / 'python.exe', b / 'venv' / 'Scripts' / 'python.exe', b / 'python_embeded' / 'python.exe', b / '.venv' / 'bin' / 'python', b / 'venv' / 'bin' / 'python'):
+                        try:
+                            if q.is_file(): self._sing_py = str(q); return self._sing_py
+                        except Exception: pass
+                if b.parent == b: break
+                b = b.parent
         return ''
 
     def sing_status(self):

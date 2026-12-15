@@ -2365,6 +2365,7 @@ function sgTop(){const st=SG.st||{},ck=st.check||{},M=ck.models||{},L=ck.libs||{
   const lib=k=>{const v=L[k];return `<span style="color:${v&&!/沒有/.test(v)?'var(--green,#45d483)':'var(--bad,#ff4d6d)'}">${k} ${esc(v||'?')}</span>`};
   $('#sgPrep').innerHTML=`<b>① 準備（只要做一次）</b>
     <div class="mu" style="font-size:12.5px;margin:6px 0">${ck.err?'⚠ '+esc(ck.err):st.python?`用 ComfyUI 的 Python 跑（只借它的 torch，不裝東西進去）：Python ${esc(ck.python||'?')}｜${ck.cuda?'🟢 顯示卡 '+esc(ck.gpu||''):'🔴 沒有用到顯示卡'}<br>${['torch','torchaudio','transformers','huggingface_hub','hdemucs'].map(lib).join('　')}`:'檢查中…（ComfyUI 要開著）'}</div>
+    ${ck.err&&/Python/.test(ck.err)?`<div class="row" style="gap:6px;margin:6px 0"><input id="sgPy" placeholder="ComfyUI 的 python.exe，例如 T:\\…\\ComfyUI\\.venv\\Scripts\\python.exe" style="flex:1;min-width:0"><button class="pill" id="sgPyS">💾</button></div>`:''}
     <div class="pfdt">${Object.entries(M).map(([k,v])=>`<div><span>${v.ok?'✔':'⬜'} ${esc(v.what)}</span><b style="font-weight:600">${esc(v.repo)}（${v.gb} GB）</b></div>`).join('')}</div>
     <button class="btn" id="sgDl" style="width:100%;margin-top:8px" ${run?'disabled':''}>${!Object.keys(M).length?'⬇ 一次下載全部模型（約 3.3 GB）':need.length?`⬇ 一次下載全部模型（還缺 ${need.length} 個，共約 ${gb.toFixed(1)} GB）`:'✔ 模型都下載好了（按這裡重新檢查／補下載）'}</button>
     ${run&&st.kind==='download'?`<div class="mu" style="font-size:12.5px;margin-top:6px">${pr.pct!=null?pr.pct+'%　':''}${esc(pr.msg||'下載中…')}</div>`:''}`;
@@ -2380,6 +2381,7 @@ function sgTop(){const st=SG.st||{},ck=st.check||{},M=ck.models||{},L=ck.libs||{
       <button class="btn" id="sgStop" style="width:100%;margin-top:6px;background:#ff4d6d">■ 停止</button>`
     :`<button class="btn" id="sgGo" style="width:100%" ${!SG.vsel||run||st.gen_busy?'disabled':''}>▶ 開始分析${SG.vsel?'：'+esc(SG.vsel):''}</button>`}`;
   $('#sgDl').onclick=async()=>{const r=await api('/api/sing',{a:'download'});if(!r.ok)toast(r.message||'失敗',5000);else{SG.st=r;sgTop()}};
+  const py=$('#sgPyS');if(py)py.onclick=async()=>{const v=$('#sgPy').value.trim().replace(/^"|"$/g,'');if(!v)return;const r=await api('/api/settings',{sing_python:v});await api('/api/sing',{a:'check'});toast(r.ok===false?(r.message||'失敗'):'存好了，重新檢查中…',4000);setTimeout(()=>rSing(true),4000)};
   $('#sgDirS').onclick=async()=>{const r=await api('/api/sing',{a:'dir',path:$('#sgDir').value.trim()});if(!r.ok)return toast(r.message||'失敗',4000);SG.st=r;sgTop();toast('換好了')};
   $$('[name=sgv]').forEach(x=>x.onchange=()=>{SG.vsel=x.value;LS.set('sgv',x.value);sgTop()});
   const g=$('#sgGo');if(g)g.onclick=async()=>{const r=await api('/api/sing',{a:'start',video:SG.vsel});if(!r.ok)return toast(r.message||'失敗',5000);SG.st=r;sgTop()};
