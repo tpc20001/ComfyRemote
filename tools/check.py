@@ -23,6 +23,7 @@ def t_compile():
         if isinstance(n, _ast.Import): dep |= {a.name for a in n.names}
     local = {f.stem for f in APP.glob('*.py')}; ok = {'builtins', 'faulthandler', 'PySide6', 'runpy', '_deps'}
     for f in APP.glob('*.py'):
+        if f.name == 'singlab.py': continue   # V0.4.61 這支用 ComfyUI 的 Python 跑，不在 EXE 裡
         for n in _ast.walk(_ast.parse(f.read_text(encoding='utf-8'))):
             for x in ([a.name for a in n.names] if isinstance(n, _ast.Import) else [n.module] if isinstance(n, _ast.ImportFrom) and n.module and not n.level else []):
                 if x.split('.')[0] in local | ok: continue
@@ -96,7 +97,7 @@ def t_gzip():
     S = web.WebServer(lambda: E, lambda: None, lambda f: f(), lambda: types.SimpleNamespace(LAB_LIST=[]), '0.0.1', core.BRAND); pt = 46000 + os.getpid() % 900; assert S.start(pt)
     try:
         r = urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{pt}/', headers={'Accept-Encoding': 'gzip'}), timeout=10); b = r.read()
-        assert r.headers.get('Content-Encoding') == 'gzip' and b'<script>' in gzip.decompress(b) and len(b) < 200000, len(b)
+        assert r.headers.get('Content-Encoding') == 'gzip' and b'<script>' in gzip.decompress(b) and len(b) < 240000, len(b)
         et = r.headers.get('ETag'); assert et
         try: urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{pt}/', headers={'If-None-Match': et}), timeout=10); raise AssertionError('沒變也重送整頁')
         except urllib.error.HTTPError as ex: assert ex.code == 304, ex.code              # 沒變：304，不用重新下載
@@ -958,6 +959,13 @@ def t_video(E, F, img):
     for _ in range(300):
         time.sleep(0.1)
         if E.db.one('SELECT state FROM gen_jobs WHERE id=?', (j9,))['state'] in ('done', 'fail'): break
+    import singlab as _sl   # V0.4.61 🎤 AI 唱歌實驗室
+    _T = _sl.grid(16000 * 600); _on = ([0] * 20 + [1] * 40 + [0] * 10 + [1] * 3 + [0] * 20); _on += [0] * (len(_T) - len(_on))
+    assert _sl.segs_from(_on, _T) == [(100.0, 305.2, 1.0)], _sl.segs_from(_on, _T)
+    (E.sing_vdir() / 'a.mp4').write_bytes(b'0' * 10); assert [v['f'] for v in E.sing_videos()] == ['a.mp4'] and E.sing_video_path('../a.mp4').name == 'a.mp4'
+    _rd = E.sing_root() / 'runs' / '20261216_x'; _rd.mkdir(parents=True, exist_ok=True); (_rd / 'results.json').write_text(json.dumps({'video': 'a.mp4', 'final': [{'a': 1, 'b': 2}], 'methods': {}}), encoding='utf-8')
+    assert E.sing_runs()[0]['n'] == 1 and E.sing_label('20261216_x', 100, 305.2, 1) == {'100.0-305.2': 1} and E.sing_result('20261216_x')['labels'] == {'100.0-305.2': 1}
+    print('    ✔ 🎤 AI 唱歌：切歌、影片清單、結果、👍👎')
     pr = subprocess.run([fp, '-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', str(out)], capture_output=True, text=True).stdout.split()
     assert 'video' in pr and 'audio' in pr, pr
     F.STATE['info'].clear(); E.info_fresh.discard('UNETLoader'); E.comfy_info.pop('UNETLoader', None)

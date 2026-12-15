@@ -121,7 +121,7 @@ def tailscale_serve_off(local_port):
 
 
 # ------------------------------------------------------------------ HTTP
-MEDIA_K = ('/api/img', '/api/zip', '/api/igfile', '/api/igthumb')   # 只有看圖、下載這兩個能用網址裡的 k 登入（<img>/<video>/下載連結帶不了標頭）
+MEDIA_K = ('/api/img', '/api/zip', '/api/igfile', '/api/igthumb', '/api/sing_file')   # 只有看圖、下載這兩個能用網址裡的 k 登入（<img>/<video>/下載連結帶不了標頭）
 
 class Req:
     def __init__(self, method, path, query, headers, body, peer):
@@ -885,6 +885,38 @@ class WebServer:
         if not jid or not p.is_file(): return jresp({'ok': False, 'message': '這個工作還沒有紀錄（V0.4.33 之後跑的才有）'})
         return Resp(200, p.read_bytes(), 'text/plain; charset=utf-8', {'Content-Disposition': f"attachment; filename=job_{jid}.txt"})
 
+    def api_sing(self, req):   # V0.4.61 🎤 AI 唱歌實驗室
+        E = self.E()
+        try:
+            if req.method != 'POST':
+                a = req.q('a') or 'status'
+                if a == 'runs': return jresp({'ok': True, 'runs': E.sing_runs()})
+                if a == 'result': return jresp(dict(E.sing_result(req.q('run')), ok=True))
+                return jresp(dict(E.sing_status(), ok=True))
+            d = req.json() or {}; a = d.get('a')
+            if a == 'download': E.sing_start('download')
+            elif a == 'start': E.sing_start('run', str(d.get('video') or ''))
+            elif a == 'stop': E.sing_stop()
+            elif a == 'check': E._sing.update(ck_t=0) if hasattr(E, '_sing') else None; E.sing_status()
+            elif a == 'label': return jresp({'ok': True, 'labels': E.sing_label(d.get('run'), d.get('sa'), d.get('sb'), d.get('v') or 0)})
+            elif a == 'dir':
+                pth = str(d.get('path') or '').strip()
+                if pth and not Path(pth).is_dir(): return jresp({'ok': False, 'message': '這個資料夾不存在'})
+                E.cfg.set('sing_dir', pth)
+            else: return jresp({'ok': False, 'message': '不知道要做什麼'})
+            return jresp(dict(E.sing_status(), ok=True))
+        except Exception as ex: return self._gen_err(ex)
+
+    def api_sing_file(self, req):   # 播影片（找唱歌的那支）／分離出來的人聲
+        E = self.E()
+        if req.q('run'):
+            d = E._sing_run_dir(req.q('run')); p = d / 'vocals_16k.wav' if d else None
+            if p is None or not p.is_file(): return Resp(404, b'not found', 'text/plain')
+            return self._send_file(req, p)
+        p = E.sing_video_path(req.q('f'))
+        if p is None: return Resp(404, b'not found', 'text/plain')
+        return self._send_file(req, p)
+
     def api_tts(self, req):   # V0.4.47 🗣 電腦內建語音念稿：GET＝有哪些語音；POST {text, lang, voice, rate} → 存成 WAV
         E = self.E()
         if req.method != 'POST': return jresp({'ok': True, 'voices': E.tts_voices()})
@@ -1013,7 +1045,7 @@ class WebServer:
     def api_igthumb(self, req):
         t = self.E().igdl().thumb(req.q('f'))
         if t is None: return Resp(404, b'not found', 'text/plain')
-        ct = {'.png': 'image/png', '.webp': 'image/webp'}.get(t.suffix.lower(), 'image/jpeg')
+        ct = {'.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.png': 'image/png', '.webp': 'image/webp'}.get(t.suffix.lower(), 'image/jpeg')
         return Resp(200, t.read_bytes(), ct, {'Cache-Control': 'private, max-age=2592000'})
 
     def api_igfile(self, req):
