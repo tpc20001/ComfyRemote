@@ -960,6 +960,10 @@ def t_tpl(E, F):
     assert not any('turbo' in x.lower() for x in loras), ('精細不載 Turbo LoRA', loras)
     assert any('character_swap' in x for x in loras), ('換人 LoRA 還是要在', loras)   # 換人本體的 LoRA 不能拿掉
     print('    ✔ 🧑 影片換人精細：關 Turbo → Full 20 步、不載 Turbo LoRA（換人 LoRA 保留）')
+    # V0.4.75 爆顯存退階：832→768→640→512→停
+    assert E._side_down(832) == 768 and E._side_down(768) == 640 and E._side_down(640) == 512 and E._side_down(512) == 0, '長邊退階要 832→768→640→512→停'
+    assert E._side_down(700) == 640 and E._side_down(500) == 0, '非整階也要退到下一個更小的'
+    print('    ✔ 🧑 影片換人爆顯存：長邊自動退一階（832→768→640→512）再試')
     Gh = dict(_I)   # V0.4.71 真機上「放大／長片」那些節點是存在的，但沒開又沒下載模型 → 送出前要先整段拿掉，不然 ComfyUI 驗證會擋（#921）
     Gh['LatentUpscaleModelLoader'] = {'input': {'required': {'model_name': [['別的.safetensors']]}}, 'input_order': {'required': ['model_name']}}
     Gh['MiniMaxH3ContextWindows'] = {'input': {'required': {'model': ['MODEL'], 'context_length': ['INT', {}], 'context_overlap': ['INT', {}], 'fuse_method': [['pyramid']], 'a': ['BOOLEAN', {}], 'b': ['BOOLEAN', {}], 'c': ['INT', {}], 'd': ['INT', {}]}}, 'input_order': {'required': ['model', 'context_length', 'context_overlap', 'fuse_method', 'a', 'b', 'c', 'd']}}

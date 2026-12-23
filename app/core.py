@@ -1316,6 +1316,13 @@ class Engine:
         T = comfy.tunables(self.gen_wf_load(wf), self._obj_info(C)); self._info_save()
         self.par_cache[wf] = ((p.stat().st_mtime, p.stat().st_size, bool(C), len(self.comfy_info)), T); return T
 
+    H3_STEPS = (768, 640, 512)                   # V0.4.75 影片換人爆顯存時長邊退階（到 512 為止）
+
+    @classmethod
+    def _side_down(cls, cur):
+        """比 cur 小的下一階長邊（768→640→512），沒有更小的回 0."""
+        return next((s for s in cls.H3_STEPS if s < int(cur or 0)), 0)
+
     @staticmethod
     def _hash(x): return hashlib.sha1(json.dumps(x, ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()[:12]
 
@@ -3658,7 +3665,7 @@ class Engine:
             if marked or cr.get('match_aspect'):
                 pic = next((x for x in L if not self.is_video_name(x)), None)
                 h3 = any('MiniMaxH3' in str(v.get('class_type') or '') for v in prompt.values())   # V0.4.72 H3 影片換人：照「畫質」選的長邊算（至少 ~0.5MP），別的流程照舊
-                side = int(self.cfg.get('h3_side') or 768) if h3 else 0
+                side = int((self.__dict__.get('gen_h3down') or {}).get(jid) or self.cfg.get('h3_side') or 768) if h3 else 0   # V0.4.75 爆顯存退過一階就用退過的長邊
                 wh = comfy.match_aspect(prompt, *comfy.img_size_shown((self.data / 'inputs' / pic).read_bytes()[:300000]), only_marked=not cr.get('match_aspect'), side=side) if pic else None
                 if wh: self.log.w(f'生圖：#{jid} 影片比例跟照片一樣 → {wh[0]}×{wh[1]}')
                 for v in prompt.values():                                    # 沒照片可以對：改回一般比例，ComfyUI 才認得
@@ -3849,14 +3856,25 @@ class Engine:
         except Exception as ex:
             msg = str(ex) if isinstance(ex, comfy.ComfyError) else f'{type(ex).__name__}: {ex}'
             R = self.__dict__.setdefault('gen_retry', {})
-            if '👉' in msg and C is not None and R.get(jid, 0) < 1 and self.cfg.get('gen_auto_retry') is not False and not self.stop_all:   # 記憶體不夠：清乾淨再試一次（整晚排隊不要因為偶爾一次就掉一張）
-                R[jid] = R.get(jid, 0) + 1
-                try: C.free(); setattr(self, '_last_wf_h' if J.get('helper') else '_last_wf', None)
-                except Exception: pass
-                self.log.w(f'生圖：#{jid} 記憶體不夠，清掉 ComfyUI 記憶體後自動再試一次'); time.sleep(3)
-                self.db.x("UPDATE gen_jobs SET state='wait', msg='記憶體不夠，清乾淨再試一次', t_start=0 WHERE id=?", (jid,))
-                with self.lock: self.gen_q.appendleft(jid)
-                self.done(t, 'stop', '記憶體不夠，再試一次'); return
+            if '👉' in msg and C is not None and self.cfg.get('gen_auto_retry') is not False and not self.stop_all:   # 記憶體不夠：清乾淨再試一次（整晚排隊不要因為偶爾一次就掉一張）
+                def _oom_free():
+                    try: C.free(); setattr(self, '_last_wf_h' if J.get('helper') else '_last_wf', None)
+                    except Exception: pass
+                if R.get(jid, 0) < 1:
+                    R[jid] = R.get(jid, 0) + 1; _oom_free()
+                    self.log.w(f'生圖：#{jid} 記憶體不夠，清掉 ComfyUI 記憶體後自動再試一次'); time.sleep(3)
+                    self.db.x("UPDATE gen_jobs SET state='wait', msg='記憶體不夠，清乾淨再試一次', t_start=0 WHERE id=?", (jid,))
+                    with self.lock: self.gen_q.appendleft(jid)
+                    self.done(t, 'stop', '記憶體不夠，再試一次'); return
+                if '影片換人' in (J['wf'] or ''):                               # V0.4.75 還是爆：換人就把長邊退一階（768→640→512）再試
+                    HD = self.__dict__.setdefault('gen_h3down', {})
+                    nxt = self._side_down(HD.get(jid) or self.cfg.get('h3_side') or 768)
+                    if nxt:
+                        HD[jid] = nxt; R[jid] = 0; _oom_free()
+                        self.log.w(f'生圖：#{jid} 顯存不夠，長邊退到 {nxt} 再試一次'); time.sleep(3)
+                        self.db.x("UPDATE gen_jobs SET state='wait', msg=?, t_start=0 WHERE id=?", (f'顯存不夠，長邊退到 {nxt} 再試', jid))
+                        with self.lock: self.gen_q.appendleft(jid)
+                        self.done(t, 'stop', f'顯存不夠，長邊退到 {nxt}'); return
             if not isinstance(ex, comfy.ComfyError): self.log.err(f'生圖 #{jid}')
             else: self.log.w(f'生圖：#{jid} 失敗：{msg}')
             try: self.db.x("UPDATE gen_jobs SET state='fail', msg=?, dur=?, t1=? WHERE id=?", (msg[:1000], time.time() - t0, time.time(), jid))
