@@ -1,9 +1,16 @@
 [
  {
+  "version": "0.4.70",
+  "date": "2026-12-24",
+  "items": [
+   "🖥 兩台GPU 頁面：幫手那台的啟動檔可以一鍵複製（不跳瀏覽器、工作夾每次啟動清空）|Two-GPU page: copyable helper launch file"
+  ]
+ },
+ {
   "version": "0.4.69",
   "date": "2026-12-24",
   "items": [
-   "--help"
+   "🖥 兩台GPU 頁面：可以檢查幫手跑不跑得了某個流程（還缺哪些模型）|Two-GPU page: check which models the helper lacks for a flow"
   ]
  },
  {
