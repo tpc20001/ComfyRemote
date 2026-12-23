@@ -590,16 +590,17 @@ class WebServer:
         try:
             import itertools
             P = d.get('params') if isinstance(d.get('params'), dict) else None; ids = []
+            lane = str(d.get('lane') or '')                                   # V0.4.76 指定算哪台：''自動／'local'這台／幫手網址
             slots = [[str(x) for x in (sl or []) if x] for sl in (d.get('slots') or []) if isinstance(sl, list)]
             if slots and all(slots):                                            # 好幾格照片（圖一、圖二…）：每格可以多張 → 每種組合各排一次
                 combos = list(itertools.product(*slots))[:200]
                 MK = d.get('masks') if isinstance(d.get('masks'), dict) else {}            # V0.2.47 合併也可以只改圖一的某一塊（例如只換衣服那塊，臉和背景一個像素都不動）
-                for c in combos: ids += E.gen_add(d.get('wf'), d.get('prompt', ''), c[0], d.get('neg', ''), int(d.get('n') or 1), '手機', params=P, imgs=list(c), mask=str(MK.get(c[0]) or ''), chain=d.get('chain') if isinstance(d.get('chain'), dict) and len(combos) == 1 else None)   # V0.4.42 🎤 產品介紹：合併好接著做影片
+                for c in combos: ids += E.gen_add(d.get('wf'), d.get('prompt', ''), c[0], d.get('neg', ''), int(d.get('n') or 1), '手機', params=P, imgs=list(c), mask=str(MK.get(c[0]) or ''), chain=d.get('chain') if isinstance(d.get('chain'), dict) and len(combos) == 1 else None, lane=lane)   # V0.4.42 🎤 產品介紹：合併好接著做影片
                 imgs = combos
             else:
                 imgs = [str(x) for x in d.get('imgs') or [] if x][:200] or [d.get('img', '')]       # 批量：每張照片各排一次，提示詞一樣
                 MK = d.get('masks') if isinstance(d.get('masks'), dict) else {}            # V0.1.90 🖌 每張照片自己的遮罩
-                for im in imgs: ids += E.gen_add(d.get('wf'), d.get('prompt', ''), im, d.get('neg', ''), int(d.get('n') or 1), '手機', params=P, mask=str(MK.get(im) or ''), cue=str(d.get('cue') or ''), ref=str(d.get('ref') or ''), chain=d.get('chain') if isinstance(d.get('chain'), dict) else None)
+                for im in imgs: ids += E.gen_add(d.get('wf'), d.get('prompt', ''), im, d.get('neg', ''), int(d.get('n') or 1), '手機', params=P, mask=str(MK.get(im) or ''), cue=str(d.get('cue') or ''), ref=str(d.get('ref') or ''), chain=d.get('chain') if isinstance(d.get('chain'), dict) else None, lane=lane)
             try: jn = int(d.get('join') or 0)
             except (TypeError, ValueError): jn = 0
             E.gen_set_batch(ids + ([jn] if jn > 0 else []))                    # V0.1.92 「🔁 兩個都跑」：兩個流程的工作收成同一批（歷史紀錄放在一起）

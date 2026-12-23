@@ -1020,6 +1020,24 @@ def t_tpl(E, F):
         if all(E.db.one('SELECT state FROM gen_jobs WHERE id=?', (i,))[0] in ('done', 'fail') for i in (jh, jg)): break
         time.sleep(0.05)
     assert E.db.one('SELECT state FROM gen_jobs WHERE id=?', (jh,))[0] == 'done' and not any(v.get('class_type') == 'MiniMaxH3ImageToVideo' for p_ in F2.STATE['prompts'] for v in p_.values()), '幫手沒有的流程不能交給它'
+    # V0.4.76 指定算哪台：lane 正規化、指定本機不被借、指定幫手一定走那台
+    assert E.norm_lane('') == '' and E.norm_lane('local') == 'local' and E.norm_lane(hu) == hu and E.norm_lane('http://9.9.9.9:9') == '', '指定算哪台的網址要正規化（不在清單的當自動）'
+    assert E.lane_online(hu) and not E.lane_online('http://9.9.9.9:9'), 'lane_online 照最近現況'
+    nb = len(F.STATE['prompts']); nh = len(F2.STATE['prompts'])
+    loc = E.gen_add(GW, '指定這台', pic, n=2, lane='local')
+    assert all(E.db.one('SELECT lane FROM gen_jobs WHERE id=?', (i,))[0] == 'local' for i in loc), 'lane 要存進去'
+    for _ in range(600):
+        if all(E.db.one('SELECT state FROM gen_jobs WHERE id=?', (i,))[0] in ('done', 'fail') for i in loc): break
+        time.sleep(0.05)
+    assert all(E.db.one('SELECT state FROM gen_jobs WHERE id=?', (i,))[0] == 'done' for i in loc), '指定本機要做完'
+    assert len(F2.STATE['prompts']) == nh, '指定本機 → 幫手一張都不碰'
+    assert len(F.STATE['prompts']) == nb + 2, '指定本機 → 兩張都這台做'
+    nh2 = len(F2.STATE['prompts']); (one,) = E.gen_add(GW, '指定幫手', pic, lane=hu)
+    for _ in range(600):
+        if E.db.one('SELECT state FROM gen_jobs WHERE id=?', (one,))[0] in ('done', 'fail'): break
+        time.sleep(0.05)
+    assert E.db.one('SELECT state FROM gen_jobs WHERE id=?', (one,))[0] == 'done' and len(F2.STATE['prompts']) == nh2 + 1, '指定幫手 → 一定走那台幫手'
+    print('    ✔ 🖥 指定算哪台：指定本機不被借、指定幫手一定走那台')
     srv2.shutdown(); srv2.server_close(); E._hstat.clear(); n2 = len(F2.STATE['prompts'])
     ids = E.gen_add(GW, '幫手關了', pic, n=2)
     for _ in range(600):

@@ -200,7 +200,7 @@ MIGRATE = [('items', 'tag', "TEXT DEFAULT ''"),
            ('gen_jobs', 'hist_hidden', 'INTEGER DEFAULT 0'), ('gen_jobs', 'deleted', 'REAL DEFAULT 0'), ('gen_jobs', 'trash', "TEXT DEFAULT '{}'"),   # V0.1.11 歷史：隱藏、刪除（回收桶）                          # V0.1.07 一個流程好幾張照片（圖一、圖二…）
            ('gen_jobs', 'in_w', 'INTEGER DEFAULT 0'), ('gen_jobs', 'in_h', 'INTEGER DEFAULT 0'), ('gen_jobs', 'out_w', 'INTEGER DEFAULT 0'), ('gen_jobs', 'out_h', 'INTEGER DEFAULT 0'),
            ('gen_jobs', 'batch', 'INTEGER DEFAULT 0'), ('gen_jobs', 'prof', "TEXT DEFAULT ''"), ('gen_jobs', 'diag', "TEXT DEFAULT ''"),   # V0.4.48 🩺 紀錄自動診斷
-           ('gen_jobs', 'vote', 'INTEGER DEFAULT 0'), ('gen_jobs', 'cmp', 'INTEGER DEFAULT 0'), ('gen_jobs', 'cmp_col', "TEXT DEFAULT ''"), ('gen_jobs', 'mask', "TEXT DEFAULT ''"), ('gen_jobs', 'ref', "TEXT DEFAULT ''"), ('gen_jobs', 'chain', "TEXT DEFAULT ''"), ('gen_jobs', 'cue', "TEXT DEFAULT ''")]   # V0.2.64 局部的提示方式（gray＝消除、red＝放東西）   # V0.2.54 做完接著排下一個（改圖 → 首尾幀影片）   # V0.2.08 📎 參考圖   # V0.1.90 🖌 只改塗到的地方（遮罩圖檔名，在 inputs）   # V0.1.34 🧪 比較：你給的分數（0 沒評、1～5 星）、屬於第幾次比較   # V0.1.27 每一步花幾秒（找慢在哪）                                   # V0.1.14 同一次送出的一批（批量照片、影片挑的好幾格）：歷史紀錄收成一組，可以合併成一張
+           ('gen_jobs', 'vote', 'INTEGER DEFAULT 0'), ('gen_jobs', 'cmp', 'INTEGER DEFAULT 0'), ('gen_jobs', 'cmp_col', "TEXT DEFAULT ''"), ('gen_jobs', 'mask', "TEXT DEFAULT ''"), ('gen_jobs', 'ref', "TEXT DEFAULT ''"), ('gen_jobs', 'chain', "TEXT DEFAULT ''"), ('gen_jobs', 'cue', "TEXT DEFAULT ''"), ('gen_jobs', 'lane', "TEXT DEFAULT ''")]   # V0.4.76 指定算哪台：''＝自動、'local'＝這台、幫手網址＝那台幫手   # V0.2.64 局部的提示方式（gray＝消除、red＝放東西）   # V0.2.54 做完接著排下一個（改圖 → 首尾幀影片）   # V0.2.08 📎 參考圖   # V0.1.90 🖌 只改塗到的地方（遮罩圖檔名，在 inputs）   # V0.1.34 🧪 比較：你給的分數（0 沒評、1～5 星）、屬於第幾次比較   # V0.1.27 每一步花幾秒（找慢在哪）                                   # V0.1.14 同一次送出的一批（批量照片、影片挑的好幾格）：歷史紀錄收成一組，可以合併成一張
 
 
 def migrate_db(db):
@@ -1894,10 +1894,17 @@ class Engine:
         h = self.helper_pick()
         if not h: return False
         with self.lock: Q = list(self.gen_q)
-        if not any(not j.get('helper') for j in self.gen_active.values()): Q = Q[1:]   # 這台有空：第一個留給這台自己，幫手拿後面的
-        for jid in Q[:12]:
+        reserve = None
+        if not any(not j.get('helper') for j in self.gen_active.values()):   # V0.4.76 這台有空：留「一個這台自己跑得了的工作」（自動／指定本機）給它，但不要擋到指定給幫手的那種
+            for jid in Q:
+                r0 = self.db.one('SELECT state, lane FROM gen_jobs WHERE id=?', (jid,))
+                if r0 and r0['state'] in ('wait', 'run') and ((r0['lane'] if 'lane' in r0.keys() else '') or '') in ('', 'local'): reserve = jid; break
+        for jid in Q[:13]:
+            if jid == reserve: continue
             r = self.db.one('SELECT * FROM gen_jobs WHERE id=?', (jid,))
             if not r or r['state'] not in ('wait', 'run'): continue
+            lane = (r['lane'] if 'lane' in r.keys() else '') or ''           # V0.4.76 指定這台（local）→ 幫手不碰；指定別台幫手 → 這台幫手也不碰
+            if lane == 'local' or (lane and lane != h['url']): continue
             if not self.helper_can(h, r['wf'])['ok']: continue
             with self.lock:
                 if jid not in self.gen_q: continue
@@ -1906,6 +1913,17 @@ class Engine:
             self.gen_active[jid] = J; self.__dict__.setdefault('_hstat', {}).setdefault(h['url'], {})['busy'] = True
             threading.Thread(target=self._gen_job, args=(J,), name='GenJobH', daemon=True).start(); return True
         return False
+
+    def norm_lane(self, lane):
+        """V0.4.76 把「指定算哪台」正規化：''＝自動、'local'＝這台、幫手網址（要真的在清單裡）＝那台幫手；其他一律當自動."""
+        lane = str(lane or '').strip()
+        if lane in ('', 'local'): return lane
+        urls = {str(h.get('url') or '') for h in (self.cfg.get('helpers') or []) if isinstance(h, dict)}
+        return lane if lane in urls else ''
+
+    def lane_online(self, url):
+        """指定的幫手現在上線嗎（看最近一次問到的現況，不另外連線）."""
+        return bool((self.__dict__.get('_hstat') or {}).get(url, {}).get('online'))
 
     def helper_pick(self):
         """要借哪一台幫手跑（在線、現在不忙的第一台）。沒有就回 None（用本機）."""
@@ -2270,7 +2288,7 @@ class Engine:
         return p
 
     # ---- 工作
-    def gen_add(self, wf, prompt, img='', neg='', n=1, src='電腦', seed=-1, params=None, imgs=None, mask='', ref='', chain=None, cue=''):
+    def gen_add(self, wf, prompt, img='', neg='', n=1, src='電腦', seed=-1, params=None, imgs=None, mask='', ref='', chain=None, cue='', lane=''):
         """img＝一張照片；imgs＝好幾張（照順序給圖一、圖二…）."""
         imgs = [x for x in (imgs or [img]) if x]; img = imgs[0] if imgs else ''
         n = max(1, min(20, int(n or 1))); wf = str(wf or self.cfg.get('gen_wf') or '')
@@ -2302,6 +2320,8 @@ class Engine:
             self.db.x(f'UPDATE gen_jobs SET chain=? WHERE id IN ({",".join("?" * len(ids))})', [json.dumps(chain, ensure_ascii=False)[:200000]] + ids)
         if ref and (self.data / 'inputs' / str(ref)).is_file() and not self.is_video_name(ref):
             self.db.x(f'UPDATE gen_jobs SET ref=? WHERE id IN ({",".join("?" * len(ids))})', [str(ref)] + ids)
+        lane = self.norm_lane(lane)                                          # V0.4.76 指定算哪台：''自動／'local'這台／幫手網址
+        if lane: self.db.x(f'UPDATE gen_jobs SET lane=? WHERE id IN ({",".join("?" * len(ids))})', [lane] + ids)
         with self.lock: self.gen_q.extend(ids)
         self.cfg.set('gen_wf', wf); self.log.w(f'生圖：{src}排了 {n} 張（{wf}；{self.param_brief(eff)}）：{str(prompt)[:80]}'); return ids
 
@@ -2831,8 +2851,10 @@ class Engine:
             Q = [j for j in Q if not cm.get(j)] + [j for j in Q if cm.get(j)]
         ok = []
         for jid in Q:
-            r = self.db.one('SELECT wf, msg FROM gen_jobs WHERE id=?', (jid,))
+            r = self.db.one('SELECT wf, msg, lane FROM gen_jobs WHERE id=?', (jid,))
             if r is None: break
+            lane = (r['lane'] if 'lane' in r.keys() else '') or ''           # V0.4.76 指定了某台幫手、而且那台現在上線 → 這台（本機）先別搶，留給它；那台不在線（斷線／關機）才由這台頂上
+            if lane and lane != 'local' and self.lane_online(lane): continue
             if r['wf'] in skip or self._dl_pending(r['wf']):
                 skip.add(r['wf'])
                 if r['msg'] != '等模型下載完': self.db.x("UPDATE gen_jobs SET msg='等模型下載完' WHERE id=?", (jid,))

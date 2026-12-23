@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.76",
+  "date": "2026-12-24",
+  "items": [
+   "每個工作可以指定用哪台算：自動／這台(3060)／某台幫手(4080)，手機看得到|Per-job GPU lane: auto / this PC / a helper"
+  ]
+ },
+ {
   "version": "0.4.75",
   "date": "2026-12-24",
   "items": [

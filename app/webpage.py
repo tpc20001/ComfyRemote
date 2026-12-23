@@ -1153,6 +1153,15 @@ function gH3q(){const box=$('#gh3q');if(!box)return;const wf=$('#gw').value||'';
   box.innerHTML=`<span class="mu">畫質</span>${[[512,'⚡ 快'],[768,'標準'],[832,'🔍 清楚']].map(([v,n])=>`<button class="gpc" data-h3q="${v}" title="長邊 ${v}；比例跟照片一樣，太小會自動拉到至少 0.5MP">${n}<small> ${v}</small></button>`).join('')}<label class="row" style="gap:5px;font-size:12.5px;margin-left:4px"><input type="checkbox" id="gh3fine"> 🔍 精細（關 Turbo、20 步，慢但細節多）</label><span class="mu" style="font-size:11.5px">比例跟照片一樣、太小自動拉到至少 0.5MP</span>`;
   (async()=>{try{const c=(await api('/api/settings')).cfg||{};const sd=+c.h3_side||768;$$('#gh3q [data-h3q]').forEach(b=>b.classList.toggle('on',+b.dataset.h3q===sd));const f=$('#gh3fine');if(f){f.checked=!!c.h3_fine;f.onchange=async()=>{try{await api('/api/settings',{h3_fine:f.checked})}catch(x){}toast(f.checked?'精細：關 Turbo、20 步（慢但細節多）':'精細：關（Turbo 4 步，快）',1600)}}}catch(e){}})();
   box.onclick=async e=>{const b=e.target.closest('[data-h3q]');if(!b)return;const v=+b.dataset.h3q;try{await api('/api/settings',{h3_side:v})}catch(x){}$$('#gh3q [data-h3q]').forEach(x=>x.classList.toggle('on',x===b));toast('換人畫質：長邊 '+v,1400)}}
+// V0.4.76 用哪台算：自動／這台（3060）／某台幫手（4080）。只有加了幫手才顯示；手機看得到
+let GLANES=null;
+async function gLane(){const box=$('#glanebar');if(!box)return;
+  if(GLANES===null){try{const r=await api('/api/helpers');GLANES=(r&&r.helpers)||[]}catch(e){GLANES=[]}}
+  if(!GLANES.length){box.innerHTML='';return}
+  const cur=LS.get('glane','');
+  box.innerHTML=`<span class="mu">用哪台算</span><select id="glane" class="gsel"><option value="">自動（有空的先跑）</option><option value="local">🖥 這台（3060）</option>${GLANES.map(h=>`<option value="${esc(h.url)}">${esc(h.name||h.url)}</option>`).join('')}</select>`;
+  const s=$('#glane');s.value=cur;if(s.value!==cur){s.value='';LS.set('glane','')}   // 存的幫手已經移除 → 回自動
+  s.onchange=()=>{LS.set('glane',s.value);toast('用哪台算：'+s.selectedOptions[0].textContent,1400)}}
 // V0.2.38 影片長度快選：3／4／6／8 秒（H3 越長越久、越吃記憶體；先用短的試動作）
 function gDur(){const box=$('#gdur');if(!box)return;let it=null;GDEF.forEach(g=>g.items.forEach(x=>{if(!it&&/duration|影片長度/i.test(x.id+' '+x.label)&&!/影片前幾秒/.test(x.label)&&(x.type==='int'||x.type==='float'))it=x}));
   if(!it){box.innerHTML='';return}const O=LS.get(PK(),{}),d=+it.value,cur=it.id in O?+O[it.id]:d;
@@ -1168,7 +1177,7 @@ function gDen(){const box=$('#gden');if(!box)return;let it=null;GDEF.forEach(g=>
   if(!it||/H3|影片/.test(w.name)||(w.n_img||0)>1){box.innerHTML='';return}const O=LS.get(PK(),{}),d=+it.value,cur=it.id in O?+O[it.id]:d;
   box.innerHTML=`<span class="mu">改動幅度</span>${[[0.6,'🪶 輕輕修'],[0.8,'中'],[1,'完全照提示詞']].map(([v,n])=>`<button class="gpc ${Math.abs(v-cur)<0.01?'on':''}" data-gn="${v}">${n}</button>`).join('')}`;
   box.onclick=e=>{const b=e.target.closest('[data-gn]');if(!b)return;const v=+b.dataset.gn,O=LS.get(PK(),{});if(Math.abs(v-d)<0.001)delete O[it.id];else O[it.id]=v;LS.set(PK(),O);gParams();toast(v<1?`改動幅度 ${v}：保留比較多原圖（美顏、調色、小修適合）`:'完全照提示詞改',2200)}}
-function gParMark(){gQual();gH3q();gDur();gTst();gDen();const O=LS.get(PK(),{});$$('#gpar [data-l]').forEach(e=>e.style.color=e.dataset.l in O?'var(--accent)':'');const n=Object.keys(O).length;$('#gpc').textContent=n?`改了 ${n} 項（紫色）`:'都是流程本來的設定'}
+function gParMark(){gQual();gH3q();gLane();gDur();gTst();gDen();const O=LS.get(PK(),{});$$('#gpar [data-l]').forEach(e=>e.style.color=e.dataset.l in O?'var(--accent)':'');const n=Object.keys(O).length;$('#gpc').textContent=n?`改了 ${n} 項（紫色）`:'都是流程本來的設定'}
 async function shrink(file){const mp=+GMP||0;let bmp;
   try{bmp=await createImageBitmap(file,{imageOrientation:'from-image'})}catch(e){bmp=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=URL.createObjectURL(file)})}
   const w=bmp.width,h=bmp.height,k=mp>0?Math.min(1,Math.sqrt(mp*1e6/(w*h))):1;
@@ -1466,7 +1475,7 @@ async function gGo(){const w=gWf();if(!w.name)return toast('先選流程');const
     const KP=(LS.get('gkeep',false)&&w.need_img&&!/H3|minimax/i.test(w.name)&&!/保持.{0,6}臉/.test(p)?GKEEP:'')+(LS.get('vmusic',false)&&/H3/.test(w.name)&&(w.cr||{}).simple?' #music':'');
     let REF='';if(GREF&&w.need_img&&NS<=1&&!/參考圖/.test(p))toast('📎 提示詞沒寫「參考圖」：這次不帶參考圖',3000);if(GREF&&w.need_img&&NS<=1&&/參考圖/.test(p)){if(GREF instanceof File){toast('參考圖上傳中…',30000);let bl;try{bl=await shrink(GREF)}catch(e){return toast('參考圖讀不到',5000)}const r=await api('/api/gen_upload',await bl.arrayBuffer(),true);if(!r.ok)return toast('參考圖上傳失敗：'+(r.message||''),5000);GREF=r.img;LS.set('gref',GREF);gRef()}REF=GREF;LS.set('gref_hist',[REF].concat(LS.get('gref_hist',[]).filter(x=>x!==REF)).slice(0,8))}
     const MKS={};if(w.need_img&&(NS<=1||/^兩張圖合併/.test(w.name)))for(const n of GIMGS){const b=GMASK.get(n);if(!b)continue;if(!b._srv){const r=await api('/api/gen_upload',await b.arrayBuffer(),true);if(!r.ok)return toast('遮罩上傳失敗：'+(r.message||''),5000);b._srv=r.img}MKS[n]=b._srv}
-    const body={cue:GCUE&&Object.keys(MKS).length&&p.startsWith(GCUE.p)?GCUE.cue:'',ref:REF,masks:MKS,wf:w.name,prompt:p,neg:$('#gn').value,imgs:w.need_img?GIMGS:[],n:+$('#gc').value,params:LS.get(PK(),{})};if(NS>1)body.slots=[GIMGS].concat(Array.from({length:NS-1},(_,k)=>GSI[k+1]||[]));
+    const body={cue:GCUE&&Object.keys(MKS).length&&p.startsWith(GCUE.p)?GCUE.cue:'',ref:REF,masks:MKS,wf:w.name,prompt:p,neg:$('#gn').value,imgs:w.need_img?GIMGS:[],n:+$('#gc').value,params:LS.get(PK(),{}),lane:LS.get('glane','')};if(NS>1)body.slots=[GIMGS].concat(Array.from({length:NS-1},(_,k)=>GSI[k+1]||[]));
     LS.set('gwf_hist',[w.name].concat(LS.get('gwf_hist',[]).filter(n=>n!==w.name)).slice(0,8));
     const SEQ=LS.get('vseq',false)&&/H3/.test(w.name)&&!/首尾幀/.test(w.name)&&p.includes('\n')?p.split('\n').map(x=>x.trim()).filter(Boolean):null;
     if(SEQ&&SEQ.length>1){body.chain={kind:'seq',wf:w.name,prompts:SEQ.slice(1).map(x=>x+KP),params:LS.get(PK(),{})}}
@@ -1550,7 +1559,7 @@ async function rGen(again){if(again)return gJobs();
   $('#v').innerHTML=`<div id="genv"><div class="gstat" id="gst"></div><div id="gwaitb"></div><div id="gerr"></div><div id="gnews"></div><div id="gtour"></div><div class="gmode" id="gmode"></div><div class="grcp" id="grcp"></div>
   <section class="gcard"><div class="ghd"><span class="gnum">1</span><b>流程與設定</b><span class="grow"></span><span class="mu" style="font-size:12px">先選要做什麼，下面才會跟著變</span></div>
   <div class="gbig" id="gbig"></div><div class="gvar" id="gvar"></div><div class="gwrow"><select id="gw" class="gsel"></select><select id="gc">${[1,2,3,4,6,8].map(x=>`<option value="${x}">${x} 張</option>`).join('')}</select></div>
-  <div class="gqual" id="gqual"></div><div class="gqual" id="gh3q"></div><div class="gqual" id="gdur"></div><div class="gqual" id="gtst"></div><div class="gqual" id="gden"></div><div class="gwq" id="gwq"></div><div id="gwi"></div><div id="gmod"></div><details id="gadv" class="gadv"><summary>⚙ 進階設定 <span class="mu">一般不用動</span></summary><div id="gpar"></div></details></section>
+  <div class="gqual" id="gqual"></div><div class="gqual" id="gh3q"></div><div class="gqual" id="glanebar"></div><div class="gqual" id="gdur"></div><div class="gqual" id="gtst"></div><div class="gqual" id="gden"></div><div class="gwq" id="gwq"></div><div id="gwi"></div><div id="gmod"></div><details id="gadv" class="gadv"><summary>⚙ 進階設定 <span class="mu">一般不用動</span></summary><div id="gpar"></div></details></section>
   <section class="gcard" id="gcard1"><div class="ghd"><span class="gnum">2</span><b id="gc1t">照片</b><span class="grow"></span><span class="mu" id="gcnt"></span></div>
   <div id="gpicks" class="gpicks"><div id="gpick" class="drop"></div></div><input type="file" id="gf" accept="image/*" multiple style="display:none"><input type="file" id="gf2" multiple style="display:none">
   <div class="gsrc" id="gfolder"><button class="gchip" id="gf2b">📁 從資料夾選</button><button class="gchip" id="gfvb">🎞 從影片挑格</button><button class="gchip" id="grcb">🕘 最近用過</button></div><div class="crec" id="grec"></div><div id="gmrec"></div><input type="file" id="gfv" accept="video/*" style="display:none"></section>
