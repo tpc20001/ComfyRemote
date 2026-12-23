@@ -375,12 +375,21 @@ class WebServer:
                 if a == 'dispatch': E.cfg.set('gpu_dispatch', 'test' if str(d.get('mode')) == 'test' else 'off'); return jresp({'ok': True, 'dispatch': E.cfg.get('gpu_dispatch')})
             except Exception as ex: return self._gen_err(ex)
             return jresp({'ok': True})
+        if req.q('can'):                                                      # 幫手跑不跑得了這個流程（缺哪些模型／節點）
+            wf = str(req.q('can')); out = []
+            for h in E.helpers_status():
+                if not h.get('online'): out.append({'name': h.get('name'), 'url': h['url'], 'ok': False, 'err': '連不到', 'miss': [], 'nodes': []}); continue
+                r = E.helper_can(h, wf, force=True); out.append({'name': h.get('name'), 'url': h['url'], 'ok': r['ok'], 'err': r['err'], 'miss': r['miss'], 'nodes': r['nodes']})
+            return jresp({'ok': True, 'wf': wf, 'can': out})
         cs = E.comfy_status_bg(); pm = None
         try: pm = E.pc_mark()
         except Exception: pm = None
         me = {'name': '本機', 'pc': (pm or {}).get('key') or '', 'url': cs.get('url'), 'online': bool(cs.get('ok')),
-              'gpu': cs.get('gpu'), 'vram': cs.get('vram'), 'ram': cs.get('ram'), 'ver': cs.get('ver'), 'busy': bool(E.gen_active), 'me': True}
-        return jresp({'ok': True, 'me': me, 'helpers': E.helpers_status(), 'dispatch': E.cfg.get('gpu_dispatch') or 'off'})
+              'gpu': cs.get('gpu'), 'vram': cs.get('vram'), 'ram': cs.get('ram'), 'ver': cs.get('ver'), 'busy': any(not j.get('helper') for j in E.gen_active.values()), 'me': True}
+        hs = E.helpers_status(); hj = {j.get('helper'): i for i, j in E.gen_active.items() if j.get('helper')}
+        for h in hs:
+            if h['url'] in hj: h['busy'] = True; h['job'] = hj[h['url']]
+        return jresp({'ok': True, 'me': me, 'helpers': hs, 'dispatch': E.cfg.get('gpu_dispatch') or 'off', 'wfs': [w['name'] for w in E.gen_workflows() if not w.get('err')]})
 
     def api_cdisk(self, req):   # V0.4.53 💾 ComfyUI 模型佔硬碟多少（只看模型資料夾裡的檔案大小）
         return jresp(dict(self.E().comfy_disk(bool(req.q('force'))), ok=True))

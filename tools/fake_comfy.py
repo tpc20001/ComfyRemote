@@ -2,7 +2,7 @@
 python tools/fake_comfy.py 18188  → 開在 127.0.0.1:18188。流程裡有 class_type 'FailNode' 的會回執行錯誤；step_sec 控制每一步多久。"""
 import sys, json, time, uuid, base64, hashlib, struct, zlib, threading
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, parse_qs, unquote
 
 STATE = {'ws': {}, 'hist': {}, 'uploads': {}, 'prompts': [], 'step_sec': 0.15, 'interrupt': set(), 'running': None, 'lock': threading.Lock(),
          'mp4': b'', 'info': {}, 'templates': {}}   # mp4＝SaveVideo 回傳的影片；info＝/object_info 要回的（測缺模型）
@@ -77,7 +77,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == '/internal/folder_paths': return self._j(STATE.get('folders') or {})
         if u.path == '/system_stats': return self._j({'system': {'comfyui_version': '0.9.9-fake'}, 'devices': [{'name': 'Fake GPU', 'vram_total': 24e9, 'vram_free': 20e9}]})
         if u.path.startswith('/object_info/'):
-            c = u.path.split('/')[-1]; return self._j({c: STATE['info'][c]} if c in STATE['info'] else {})
+            c = unquote(u.path.split('/')[-1]); return self._j({c: STATE['info'][c]} if c in STATE['info'] else {})
         if u.path.startswith('/history/'):
             pid = u.path.split('/')[-1]; h = STATE['hist'].get(pid); return self._j({pid: h} if h else {})
         if u.path == '/queue': return self._j({'queue_running': [[0, STATE['running'], {}, {}, []]] if STATE['running'] else [], 'queue_pending': []})

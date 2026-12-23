@@ -946,6 +946,42 @@ def t_tpl(E, F):
     assert E.helper_del('http://127.0.0.1:9') == [] and E.cfg.get('helpers') == []
     E.cfg.set('gpu_dispatch', 'off')
     print('    ✔ 🖥 兩台 GPU：加／刪幫手、離線不卡、離線不借')
+    # V0.4.68 🖥 真的交給幫手算：第二台假的 ComfyUI 當 4080。排兩個 → 這台一個、幫手一個；成品都抓回這台；幫手沒有的流程不會交過去；幫手關掉 → 這台自己做完
+    import importlib.util
+    sp = importlib.util.spec_from_file_location('fake_comfy_h', KIT / 'tools' / 'fake_comfy.py'); F2 = importlib.util.module_from_spec(sp); sp.loader.exec_module(F2)
+    port2 = 19000 + os.getpid() % 1000; srv2 = F2.serve(port2); F2.STATE['step_sec'] = 0.1
+    GW = 'GROK 改圖'; Wg = E.gen_wf_load(GW); apig, _A, _n = comfy._build(Wg, '', '', '', _I.get, need_image=False); info2 = {}
+    for v in apig.values(): info2[v['class_type']] = json.loads(json.dumps(_I.get(v['class_type']) or {'input': {'required': {}}}))
+    for c_, inp_, fn_, _fd in comfy.required_models(Wg, _I.get):
+        rq = info2[c_]['input'].setdefault('required', {}); cur = rq.get(inp_); rq[inp_] = [(cur[0] if cur and isinstance(cur[0], list) and '_h' in cur[1] else []) + [fn_], {'_h': 1}]
+    F2.STATE['info'] = info2
+    hu = f'http://127.0.0.1:{port2}'; E.helper_add(hu, '4080 幫手'); h0 = E.helpers_status(force=True)[0]; assert h0['online'], h0
+    assert E.helper_can(h0, GW, force=True)['ok'], E.helper_can(h0, GW)
+    cn = E.helper_can(h0, nm, force=True); assert not cn['ok'] and cn['nodes'], cn          # H3 文字生影片：幫手沒有那些節點 → 不交給它
+    E.cfg.set('gpu_dispatch', 'test'); old_step = F.STATE['step_sec']; F.STATE['step_sec'] = 0.5; F2.STATE['step_sec'] = 0.2
+    pic = E.gen_save_input(F.png(64, 64)); n1 = len(F.STATE['prompts'])
+    ids = E.gen_add(GW, '兩台分著跑', pic, n=2); seenh = False
+    for _ in range(400):
+        if any(j.get('helper') for j in list(E.gen_active.values())): seenh = True
+        if all(E.db.one('SELECT state FROM gen_jobs WHERE id=?', (i,))[0] in ('done', 'fail') for i in ids): break
+        time.sleep(0.05)
+    rs = [E.db.one('SELECT state, msg, outs FROM gen_jobs WHERE id=?', (i,)) for i in ids]
+    assert all(r[0] == 'done' for r in rs), [tuple(r) for r in rs]
+    assert len(F2.STATE['prompts']) == 1 and len(F.STATE['prompts']) == n1 + 1 and seenh, (len(F2.STATE['prompts']), len(F.STATE['prompts']) - n1, seenh)
+    assert F2.STATE['uploads'] and all(E.gen_file(json.loads(r[2])[0]) for r in rs), '照片要傳到幫手、成品要抓回這台'
+    (jh,) = E.gen_add(nm, 'A cat.'); (jg,) = E.gen_add(GW, '再一張', pic)            # 幫手跑不了 H3 → 這台做 H3，幫手可以先拿後面那張 GROK
+    for _ in range(400):
+        if all(E.db.one('SELECT state FROM gen_jobs WHERE id=?', (i,))[0] in ('done', 'fail') for i in (jh, jg)): break
+        time.sleep(0.05)
+    assert E.db.one('SELECT state FROM gen_jobs WHERE id=?', (jh,))[0] == 'done' and not any(v.get('class_type') == 'MiniMaxH3ImageToVideo' for p_ in F2.STATE['prompts'] for v in p_.values()), '幫手沒有的流程不能交給它'
+    srv2.shutdown(); srv2.server_close(); E._hstat.clear(); n2 = len(F2.STATE['prompts'])
+    ids = E.gen_add(GW, '幫手關了', pic, n=2)
+    for _ in range(600):
+        if all(E.db.one('SELECT state FROM gen_jobs WHERE id=?', (i,))[0] in ('done', 'fail') for i in ids): break
+        time.sleep(0.05)
+    assert all(E.db.one('SELECT state FROM gen_jobs WHERE id=?', (i,))[0] == 'done' for i in ids) and len(F2.STATE['prompts']) == n2, '幫手關掉：這台自己做完'
+    F.STATE['step_sec'] = old_step; E.helper_del(hu); E.cfg.set('gpu_dispatch', 'off')
+    print('    ✔ 🖥 交給幫手算：兩台各做一個、成品抓回這台、幫手沒有的流程不交、幫手關掉這台自己做')
 
 
 def t_video(E, F, img):

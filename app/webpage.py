@@ -2354,7 +2354,7 @@ function gpuCard(m){const on=m.online,v=m.vram,r=m.ram;
   const vbar=v&&v[1]?`<div class="mu" style="font-size:12px;margin-top:4px">顯存剩 ${fmtB(v[0])}／${fmtB(v[1])}<div style="height:6px;border-radius:4px;background:#2a2f3a;margin-top:3px;overflow:hidden"><div style="height:100%;width:${Math.max(2,Math.round((1-(v[0]||0)/v[1])*100))}%;background:${on?'var(--accent)':'#555'}"></div></div></div>`:'';
   const ram=r&&r[1]?`<div class="mu" style="font-size:12px">記憶體剩 ${fmtB(r[0])}／${fmtB(r[1])}</div>`:'';
   const tag=m.me?'<span class="pcm" style="background:#2a2f3a;padding:1px 6px;border-radius:6px;font-size:11px">本機</span>':'<span class="pcm" style="background:#3a2f4a;padding:1px 6px;border-radius:6px;font-size:11px">幫手</span>';
-  const st=on?(m.busy?'<b style="color:#ffb454">● 正在算圖</b>'+(m.pend?`（還排 ${m.pend}）`:''):'<b style="color:#45d483">● 在線、有空</b>'):'<b style="color:#ff6b6b">● 連不到</b>';
+  const st=on?(m.busy?'<b style="color:#ffb454">● 正在算圖'+(m.job?' #'+m.job:'')+'</b>'+(m.pend?`（還排 ${m.pend}）`:''):'<b style="color:#45d483">● 在線、有空</b>'):'<b style="color:#ff6b6b">● 連不到</b>';
   return `<section class="gcard"><div class="row" style="justify-content:space-between;align-items:center;gap:8px">
     <div><b style="color:var(--strong);font-size:15px">${esc(m.name||'')}</b> ${tag}${m.pc?` <span class="mu" style="font-size:12px">${esc(m.pc)}</span>`:''}</div>
     ${m.me?'':`<button class="pill" data-hdel="${esc(m.url)}" style="font-size:12px">移除</button>`}</div>
@@ -2377,17 +2377,37 @@ async function rGpu(again){
       <p class="mu" style="font-size:12.5px;margin:6px 0">在 4080 開好 ComfyUI（開機指令要加 <code>--listen</code>），填它的網址。同一個 Tailscale 網路就用 4080 的 Tailscale 位址，例如 <code>http://100.x.x.x:8188</code>。</p>
       <div class="row" style="gap:6px;flex-wrap:wrap"><input id="hUrl" placeholder="http://100.x.x.x:8188" autocomplete="off" style="flex:1;min-width:170px">
       <input id="hName" placeholder="名稱（例如 4080 幫手）" autocomplete="off" style="flex:1;min-width:120px"><button class="pill acc" id="hAdd">加入</button></div></section>
-    <section class="gcard"><label class="row" style="gap:8px;font-size:13.5px;align-items:flex-start"><input type="checkbox" id="hDisp" ${disp?'checked':''} style="margin-top:3px">
-      <span><b>比較測試時，兩台分著跑</b><br><span class="mu" style="font-size:12px">先存起來。等 4080 裝好 ComfyUI、在上面看到「在線」之後開通：🧪 比較那種「一次跑好幾種」會把有空的幫手也用上，單一支影片還是一台跑。</span></span></label></section>
-    <section class="gcard"><b style="color:var(--strong);font-size:14px">4080 要怎麼開（背景、不落地）</b>
-      <ul class="mu" style="font-size:12.5px;margin:6px 0;padding-left:18px;line-height:1.7">
-      <li>用官方免安裝版，開機指令加 <code>--listen</code>（讓這台連得到）。</li>
-      <li>想不出現在工作列、縮到背景：用 <code>pythonw</code> 開，或把捷徑設成「最小化」。</li>
-      <li>不想在 4080 留檔：輸出資料夾指到一個暫存夾，算完 CR 會把成品傳回 3060。歷史紀錄本來就都在 3060。</li></ul></section>
+    <section class="gcard"><label class="row" style="gap:8px;font-size:13.5px;align-items:flex-start;flex-wrap:nowrap"><input type="checkbox" id="hDisp" ${disp?'checked':''} style="margin-top:3px">
+      <span style="flex:1;min-width:0"><b>排隊的工作，兩台分著跑</b><br><span class="mu" style="font-size:12px">打開後：排隊有兩個以上，這台在算第一個時，第二個會交給有空的幫手（它要有那個流程的模型）。照片、影片從這台傳過去，成品抓回這台，歷史紀錄都在這台。同一支影片還是一台算。幫手的顯示卡被別的程式用掉一大半時不會去搶。</span></span></label></section>
+    <section class="gcard"><b style="color:var(--strong);font-size:14px">🔎 幫手跑得了哪個流程？</b>
+      <p class="mu" style="font-size:12.5px;margin:6px 0">幫手那台要自己有模型才能幫忙。選一個流程，看它還缺什麼。</p>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><select id="hWf" style="flex:1;min-width:180px">${(d.wfs||[]).map(n=>`<option ${n===LS.get('hwf','🧑 影片換人（換成照片裡的人）')?'selected':''}>${esc(n)}</option>`).join('')}</select><button class="pill" id="hCan">檢查</button></div>
+      <div id="hCanR" style="font-size:12.5px;margin-top:8px"></div></section>
+    <section class="gcard"><b style="color:var(--strong);font-size:14px">幫手那台的啟動檔</b>
+      <p class="mu" style="font-size:12.5px;margin:6px 0">在幫手那台的 ComfyUI 資料夾（有 run_nvidia_gpu.bat 的那層）新增一個 <code>run_helper.bat</code>，內容如下，之後都點它開：</p>
+      <pre id="hBat" style="white-space:pre-wrap;word-break:break-all;font-size:11.5px;background:#0b0e13;border:1px solid #2a2f3a;border-radius:8px;padding:8px;margin:0">@echo off
+cd /d "%~dp0"
+if exist "_work" rmdir /s /q "_work"
+mkdir "_work\\in" "_work\\out"
+.\\python_embeded\\python.exe -s ComfyUI\\main.py --windows-standalone-build --listen --disable-auto-launch --input-directory "%~dp0_work\\in" --output-directory "%~dp0_work\\out" --temp-directory "%~dp0_work"
+pause</pre>
+      <button class="pill" id="hBatC" style="margin-top:6px">📋 複製</button>
+      <ul class="mu" style="font-size:12.5px;margin:8px 0 0;padding-left:18px;line-height:1.7">
+      <li>不會自己跳出瀏覽器；黑色視窗可以縮小，關掉它＝關掉幫手。</li>
+      <li>傳過去的照片、影片和算好的成品只放在 <code>_work</code> 這個工作夾，每次啟動會先清空。成品算完就抓回這台，歷史紀錄只在這台。</li>
+      <li>幫手那台長期留著的只有模型檔，和 ComfyUI 自己的運作紀錄（沒有圖，也沒有提示詞內容）。</li></ul></section>
   </div>`;
   $('#hAdd').onclick=async()=>{const u=$('#hUrl').value.trim();if(!u)return toast('請先填網址');const r=await api('/api/helpers',{a:'add',url:u,name:$('#hName').value.trim()});toast(r.ok===false?(r.message||'失敗'):'加好了',3500);rGpu(true)};
   bindDel();
-  $('#hDisp').onchange=async e=>{const r=await api('/api/helpers',{a:'dispatch',mode:e.target.checked?'test':'off'});toast(r.dispatch==='test'?'測試時會借幫手':'只用本機')};
+  $('#hCan').onclick=async()=>{const wf=$('#hWf').value,R=$('#hCanR');LS.set('hwf',wf);R.innerHTML='<span class="mu">檢查中…（要問幫手幾秒）</span>';let r;try{r=await api(U('/api/helpers',{can:wf}))}catch(e){R.textContent='✖ 問不到';return}
+    if(!r.can||!r.can.length){R.innerHTML='<span class="mu">還沒有加幫手</span>';return}
+    R.innerHTML=r.can.map(c=>{if(c.ok)return `<div><b style="color:#45d483">✔ ${esc(c.name||'幫手')}：都有了，可以幫忙跑這個流程</b></div>`;
+      if(c.err)return `<div><b style="color:#ff6b6b">✖ ${esc(c.name||'幫手')}：${esc(c.err)}</b></div>`;
+      const tot=(c.miss||[]).reduce((a,m)=>a+(+m.size||0),0);
+      return `<div><b style="color:#ffb454">${esc(c.name||'幫手')} 還缺：</b>${(c.nodes||[]).length?`<div class="mu">節點（ComfyUI 太舊或沒裝擴充）：${c.nodes.map(esc).join('、')}</div>`:''}
+        ${(c.miss||[]).length?`<ul class="mu" style="margin:4px 0;padding-left:18px;line-height:1.6">${c.miss.map(m=>`<li>${esc(m.file)} <span style="opacity:.7">→ models/${esc(m.folder||'')}${m.size?'　'+fmtB(m.size):''}</span></li>`).join('')}</ul><div class="mu">共 ${c.miss.length} 個${tot?'、約 '+fmtB(tot):''}。在幫手那台的 ComfyUI 網頁：左邊「範本」→ 開同一個範本 → 右邊「缺少的模型」→ 全部下載。下載完再按一次檢查。</div>`:''}</div>`}).join('')};
+  $('#hBatC').onclick=async()=>{try{await navigator.clipboard.writeText($('#hBat').textContent);toast('複製好了')}catch(e){toast('複製不了，請長按選取')}};
+  $('#hDisp').onchange=async e=>{const r=await api('/api/helpers',{a:'dispatch',mode:e.target.checked?'test':'off'});toast(r.dispatch==='test'?'排隊的工作會分給有空的幫手':'只用本機')};
   clearTimeout(GPU_T);GPU_T=setTimeout(()=>rGpu(true),6000);
 }
 async function rSd(again){let r;try{r=await api('/api/sd')}catch(e){if(!again)$('#v').innerHTML='<div class="gcard">連不到電腦</div>';return}

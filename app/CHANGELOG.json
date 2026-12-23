@@ -1,5 +1,19 @@
 [
  {
+  "version": "0.4.69",
+  "date": "2026-12-24",
+  "items": [
+   "--help"
+  ]
+ },
+ {
+  "version": "0.4.68",
+  "date": "2026-12-24",
+  "items": [
+   "🖥 兩台 GPU 真的分著跑：排隊有兩個以上，第二個交給有空的幫手（4080）算，照片影片傳過去、成品抓回這台；幫手沒有模型的流程不會交過去、幫手斷線這台自己做|Helper lane: queued jobs run on the idle helper ComfyUI, results pulled back; skips flows the helper can't run"
+  ]
+ },
+ {
   "version": "0.4.67",
   "date": "2026-12-24",
   "items": [

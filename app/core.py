@@ -1329,10 +1329,10 @@ class Engine:
         return '・'.join(out)
 
     # ---- ⬇ 模型：流程要哪些模型、ComfyUI 有沒有（問 ComfyUI 的下拉選單，不翻你的資料夾）、缺的一鍵下載
-    def gen_models(self, wf, C=None):
-        if C is None:
+    def gen_models(self, wf, C=None, get=None):
+        if C is None and get is None:
             st = self.comfy_status(); C = comfy.Comfy(st['url']) if st['ok'] else None
-        get = self._obj_info(C); out = []; seen = set()
+        get = get or self._obj_info(C); out = []; seen = set()
         for cls, inp, fn, folder in comfy.required_models(self.gen_wf_load(wf), get):
             if fn in seen: continue                                            # V0.4.29 同一個檔（例如兩段影片各讀一次主模型）只列一次
             seen.add(fn)
@@ -1855,11 +1855,60 @@ class Engine:
             out.append(dict(h, **st))
         return out
 
+    def _obj_info_h(self, C):
+        """幫手那台 ComfyUI 的節點說明（它的版本、模型清單跟這台不一樣，不能共用這台的快取）。每個工作重新問."""
+        cache = {}
+        def get(cls):
+            if cls not in cache:
+                try: cache[cls] = C.object_info(cls)
+                except comfy.ComfyDown: raise
+                except Exception: cache[cls] = None
+            return cache[cls]
+        return get
+
+    def helper_can(self, h, wf, force=False):
+        """幫手跑不跑得了這個流程：節點都有、模型都在。回 {'ok','miss':[檔],'nodes':[沒有的節點],'err'}（結果記 60 秒）."""
+        K = self.__dict__.setdefault('_hcan', {}); key = (h['url'], wf); e = K.get(key)
+        if e and not force and time.time() - e['t'] < (300 if e['ok'] else 60): return e
+        r = {'ok': False, 'miss': [], 'nodes': [], 'err': '', 't': time.time()}
+        try:
+            C = comfy.Comfy(h['url']); get = self._obj_info_h(C); W = self.gen_wf_load(wf)
+            api, _A, _n = comfy._build(W, '', '', '', get, need_image=False); api = comfy.fold_switches(api)
+            r['nodes'] = sorted({str(v.get('class_type')) for v in api.values() if v.get('_missing') or get(v.get('class_type')) is None})
+            for m in self.gen_models(wf, C, get=get):
+                if not m['ok'] or m.get('unknown'): r['miss'].append({'file': m['file'], 'folder': m['folder'], 'size': m.get('size')})
+            r['ok'] = not r['nodes'] and not r['miss']
+        except Exception as ex: r['err'] = str(ex)[:200]
+        K[key] = r; return r
+
+    def _helper_lane(self):
+        """幫手有空 → 從排隊裡挑一個它跑得了的工作交給它。有交出去回 True."""
+        h = self.helper_pick()
+        if not h: return False
+        with self.lock: Q = list(self.gen_q)
+        if not any(not j.get('helper') for j in self.gen_active.values()): Q = Q[1:]   # 這台有空：第一個留給這台自己，幫手拿後面的
+        for jid in Q[:12]:
+            r = self.db.one('SELECT * FROM gen_jobs WHERE id=?', (jid,))
+            if not r or r['state'] not in ('wait', 'run'): continue
+            if not self.helper_can(h, r['wf'])['ok']: continue
+            with self.lock:
+                if jid not in self.gen_q: continue
+                self.gen_q.remove(jid)
+            J = {k: r[k] for k in r.keys()}; J.update(t0=time.time(), msg='準備中…', pct=None, helper=h['url'], helper_name=h.get('name') or '幫手')
+            self.gen_active[jid] = J; self.__dict__.setdefault('_hstat', {}).setdefault(h['url'], {})['busy'] = True
+            threading.Thread(target=self._gen_job, args=(J,), name='GenJobH', daemon=True).start(); return True
+        return False
+
     def helper_pick(self):
         """要借哪一台幫手跑（在線、現在不忙的第一台）。沒有就回 None（用本機）."""
         if (self.cfg.get('gpu_dispatch') or 'off') == 'off': return None
+        bad = self.__dict__.setdefault('_hbad', {})
         for h in self.helpers_status():
-            if h.get('online') and not h.get('busy'): return h
+            if not h.get('online') or h.get('busy') or h.get('pend'): continue
+            if time.time() - bad.get(h['url'], 0) < 300: continue               # 剛斷線過：5 分鐘內先不借
+            v = h.get('vram')
+            if v and v[1] and (v[0] or 0) / v[1] < 0.6: continue                # 它的顯示卡已經被別的程式用掉一大半（例如 SortCut 在跑）：不搶
+            return h
         return None
 
     def comfy_disk(self, force=False):
@@ -2637,7 +2686,7 @@ class Engine:
         for r in rows:
             d = self._row(r); J = self.gen_active.get(d['id'])
             if J:
-                d.update(state='run', stall=bool(J.get('stall')), pct=J.get('pct'), msg=J.get('msg', ''), step=J.get('step'), max=J.get('max'), t_start=J.get('t_start') or 0,
+                d.update(state='run', stall=bool(J.get('stall')), pct=J.get('pct'), msg=('🖥 ' + str(J.get('helper_name') or '幫手') + '｜' if J.get('helper') else '') + J.get('msg', ''), step=J.get('step'), max=J.get('max'), t_start=J.get('t_start') or 0,
                          ndone=J.get('ndone') or 0, ncached=J.get('ncached') or 0, ntot=J.get('ntot') or 0, seg=J.get('seg') or 0, nseg=J.get('nseg') or 0)
             elif d['state'] == 'wait' and d['id'] in Q:
                 d['qpos'] = Q.index(d['id']) + 1
@@ -2806,8 +2855,17 @@ class Engine:
                     try:
                         st = self.comfy_status()
                         if st['ok']: comfy.Comfy(st['url']).free(); self._last_wf = None; self.log.w('生圖：排隊的都做完了，叫 ComfyUI 清掉記憶體')
+                        if getattr(self, '_last_wf_h', None):                # 幫手用過：也叫它把模型清出記憶體
+                            self._last_wf_h = None
+                            for h_ in (self.cfg.get('helpers') or []):
+                                try: comfy.Comfy(h_['url']).free()
+                                except Exception: pass
                     except Exception as ex: self.log.w(f'生圖：做完清記憶體失敗（不影響）：{ex}')
-                if self.gen_q and not self.gen_active and not self.bg_hold('gen') and not getattr(self, 'sd_busy', False):   # V0.4.61 🎤 唱歌分析在用顯示卡也先等   # V0.4.29 ⚡ Stable 在用顯示卡 → Comfy 生圖先等
+                if self.gen_q and not self.bg_hold('gen') and not any(j.get('helper') for j in self.gen_active.values()):   # V0.4.68 🖥 幫手那一道：幫手有空、模型齊 → 排隊裡它跑得了的交給它（這台有空時，第一個還是留給這台）
+                    try:
+                        if self._helper_lane(): continue
+                    except Exception: self.log.err('幫手排程')
+                if self.gen_q and not any(not j.get('helper') for j in self.gen_active.values()) and not self.bg_hold('gen') and not getattr(self, 'sd_busy', False):   # V0.4.61 🎤 唱歌分析在用顯示卡也先等   # V0.4.29 ⚡ Stable 在用顯示卡 → Comfy 生圖先等
                     st = self.comfy_status()
                     if not st['ok']:
                         if not self.gen_wait: self.log.w(f'生圖：連不到 ComfyUI，{len(self.gen_q)} 個工作等它開'); self.gen_wait_t = time.time()
@@ -2867,11 +2925,11 @@ class Engine:
                     self.log.w(f'生圖：#{jid} {why}'); J['auto_rs'] = True
                     try: C.cancel(pid)
                     except Exception: pass
-                    try: C.free(); self._last_wf = None
+                    try: C.free(); setattr(self, '_last_wf_h' if J.get('helper') else '_last_wf', None)
                     except Exception: pass
                     self.gen_restarted = getattr(self, 'gen_restarted', {}); n_ = self.gen_restarted.get(jid, 0)
                     self.gen_crs = getattr(self, 'gen_crs', set())
-                    if J.get('auto_rs') and not J.get('restart') and n_ >= 1 and jid not in self.gen_crs and self.cfg.get('comfy_restart_stall') is not False and self.comfy_can():
+                    if J.get('auto_rs') and not J.get('restart') and n_ >= 1 and jid not in self.gen_crs and self.cfg.get('comfy_restart_stall') is not False and self.comfy_can() and not J.get('helper'):
                         self.gen_crs.add(jid); self.comfy_restart(f'#{jid} 清記憶體後又卡住')   # V0.3.72 第二次卡住：先重開 ComfyUI（多半是它的視窗卡住，例如跳出更新）再試，不算次數
                     else: self.gen_restarted[jid] = n_ + 1
                     J['requeue'] = True; J.pop('restart', None); raise InterruptedError
@@ -3522,12 +3580,19 @@ class Engine:
         except Exception: jl = None; self.log.err('工作紀錄')
         try:
             self.db.x("UPDATE gen_jobs SET state='run', msg='' WHERE id=?", (jid,))
-            st = self.comfy_status()
-            if not st['ok']: st = self.comfy_status(force=True)
-            if not st['ok']: raise comfy.ComfyDown(st['err'] or '連不到 ComfyUI')       # 還沒送出：放回排隊等 ComfyUI，不算失敗
+            hu = J.get('helper')                                             # V0.4.68 🖥 這個工作交給幫手（別台電腦的 ComfyUI）算：照片／影片傳過去、成品抓回這台，紀錄都在這台
+            if hu:
+                try: comfy.Comfy(hu).get_json('/system_stats', timeout=8)
+                except Exception as ex: raise comfy.ComfyDown(f'幫手連不到（{ex}）')
+                st = {'ok': True, 'url': hu}; self.log.w(f'生圖：#{jid} 交給幫手「{J.get("helper_name") or hu}」算')
+            else:
+                st = self.comfy_status()
+                if not st['ok']: st = self.comfy_status(force=True)
+                if not st['ok']: raise comfy.ComfyDown(st['err'] or '連不到 ComfyUI')       # 還沒送出：放回排隊等 ComfyUI，不算失敗
             C = comfy.Comfy(st['url']); wf = self.gen_wf_load(J['wf'])
-            miss = [m for m in self.gen_models(J['wf'], C) if not m['ok']]
-            if miss: raise comfy.ComfyError('還缺模型：' + '、'.join(m['file'] for m in miss) + '（生圖頁按「⬇ 下載缺的模型」）')
+            get_ = self._obj_info_h(C) if hu else self._obj_info(C)
+            miss = [m for m in self.gen_models(J['wf'], C, get=get_) if not m['ok']]
+            if miss: raise comfy.ComfyError(('幫手那台' if hu else '') + '還缺模型：' + '、'.join(m['file'] for m in miss) + ('' if hu else '（生圖頁按「⬇ 下載缺的模型」）'))
             try: L = [x for x in json.loads(J.get('imgs') or '[]') if x] or ([J['img']] if J['img'] else [])
             except Exception: L = [J['img']] if J['img'] else []
             img = []; vid_local = None
@@ -3556,7 +3621,7 @@ class Engine:
             if J['wf'] == self.IA_NAME and not ptxt.strip(): ptxt = self.IA_PROMPT   # V0.4.47 對嘴沒打字：用中性的「對鏡頭講話」（不要範本的仙人掌）
             blank = None if (ptxt.strip() or cr.get('blank_ok') or (self.TPL_CR.get(J['wf']) or {}).get('blank_ok')) else self.blank_prompt(J['wf'])   # V0.4.34 沒打字：不用範本預設的字
             if blank is not None: self.log.w(f'生圖：#{jid} 沒打提示詞 → ' + (f'用中性描述「{blank[:40]}…」' if blank else '留白') + '（不用範本自己的預設字）')
-            prompt, info = comfy.prepare(wf, img, ptxt, J['neg'], J['seed'], self._obj_info(C), params=P, blank=blank); self._info_save()
+            prompt, info = comfy.prepare(wf, img, ptxt, J['neg'], J['seed'], get_, params=P, blank=blank); self._info_save()
             xs = [x for x in (cr.get('xslots') or []) if isinstance(x, dict)]
             if xs:                                                           # V0.2.35 額外的照片格子：接到指定節點的指定入口（例如 H3 的 last_frame）
                 base = len(comfy.analyze(prompt)['image'])
@@ -3589,10 +3654,11 @@ class Engine:
                 if wh: self.log.w(f'生圖：#{jid} 影片比例跟照片一樣 → {wh[0]}×{wh[1]}')
                 for v in prompt.values():                                    # 沒照片可以對：改回一般比例，ComfyUI 才認得
                     if v.get('class_type') == 'ResolutionSelector' and (v.get('inputs') or {}).get('aspect_ratio') == comfy.MATCH_ASPECT: v['inputs']['aspect_ratio'] = '16:9 (Widescreen)'
-            if self.cfg.get('gen_free_switch') is not False and getattr(self, '_last_wf', None) not in (None, J['wf']):
-                try: C.free(); self.log.w(f'生圖：換流程（{self._last_wf} → {J["wf"]}），先叫 ComfyUI 把上一個流程的模型清出記憶體')   # 大模型（H3 好幾十 GB）不會兩套一起塞在記憶體
+            lwk = '_last_wf_h' if hu else '_last_wf'
+            if self.cfg.get('gen_free_switch') is not False and getattr(self, lwk, None) not in (None, J['wf']):
+                try: C.free(); self.log.w(f'生圖：換流程（{getattr(self, lwk, None)} → {J["wf"]}），先叫 ComfyUI 把上一個流程的模型清出記憶體')   # 大模型（H3 好幾十 GB）不會兩套一起塞在記憶體
                 except Exception as ex: self.log.w(f'生圖：清記憶體失敗（不影響）：{ex}')
-            self._last_wf = J['wf']
+            setattr(self, lwk, J['wf'])
             loaders = [k for k, v in prompt.items() if 'loader' in str(v.get('class_type', '')).lower()]
             self.db.x('UPDATE gen_jobs SET seed=? WHERE id=?', (int(info['seed']), jid))
             self.log.w(f'生圖：#{jid} 送出（種子 {info["seed"]}）' + ('　' + '；'.join(info['notes']) if info['notes'] else ''))
@@ -3622,7 +3688,7 @@ class Engine:
                     self.db.x('UPDATE gen_jobs SET chain=? WHERE id=?', (J['chain'], jid))
                     self.log.w(f'生圖：#{jid} 👗 Lucy 長片：影片 {LI["F"] / 24:.1f} 秒，分 {nseg} 段做（每段接著上一段的最後 {self.LUCY_K} 格，衣服才會一樣），最後接成一支' + ('（太長了，只做前面這幾段）' if nseg >= int(self.cfg.get('lucy_max_segs') or 4) else ''))
             if any(v.get('class_type') == 'HunyuanVideo15ImageToVideo' for v in prompt.values()) and vid_local is not None:   # V0.4.41 影片換裝：照顯示卡大小調格數、尺寸
-                try: self._capy_fix(prompt, vid_local, jid, self._obj_info(C))
+                try: self._capy_fix(prompt, vid_local, jid, get_)
                 except Exception as ex: self.log.w(f'生圖：#{jid} 影片換裝調整失敗（照範本跑）：{ex}')
             if any(v.get('class_type') == 'WanSCAILToVideo' for v in prompt.values()):   # V0.4.30 影片換角色：範本自己的「蘋果園」提示詞、「girl, handkerchief」去背字不能留
                 try: self._scail_fix(prompt, J, jid)
@@ -3664,7 +3730,8 @@ class Engine:
                       (f'{len(outs)} {"支影片" if any(self.is_video_name(o) for o in outs) else "張"}', json.dumps(outs), dur, time.time(), run_s, ts, cold, ow, oh, jid))
             try: self.db.x('UPDATE gen_jobs SET prof=? WHERE id=?', (json.dumps({k: round(v, 2) for k, v in (J.get('_prof') or {}).items() if k}), jid))
             except Exception: pass
-            self.gen_hot = J.get('mkey') or self.gen_hot; self.est_cache.clear()
+            if not J.get('helper'): self.gen_hot = J.get('mkey') or self.gen_hot
+            self.est_cache.clear()
             if J.get('chain'):                                               # V0.2.54 🪄 一鍵首尾幀：改好的圖當尾幀，原圖當首幀，接著排影片
                 try:
                     c = json.loads(J['chain']); img0 = J.get('img') or ''
@@ -3750,7 +3817,8 @@ class Engine:
             elif self.stop_all: self.done(t, 'stop', '關程式，下次接著做')
             else: self.db.x("UPDATE gen_jobs SET state='stop', msg='已取消', t1=? WHERE id=?", (time.time(), jid)); self.done(t, 'stop', '已取消')
         except comfy.ComfyDown as ex:                                       # ComfyUI 關掉了：放回排隊最前面，等它回來
-            self.comfy_st.update(t=0, ok_t=0, bad=max(1, self.comfy_st.get('bad', 0))); self.gen_hot = None
+            if J.get('helper'): self.__dict__.setdefault('_hstat', {}).pop(J['helper'], None); self.__dict__.setdefault('_hbad', {})[J['helper']] = time.time()   # 幫手斷線：5 分鐘內先不借它，工作放回排隊（這台自己做也行）
+            else: self.comfy_st.update(t=0, ok_t=0, bad=max(1, self.comfy_st.get('bad', 0))); self.gen_hot = None
             n = self.gen_crash.get(jid, 0) + (1 if J.get('submitted') else 0); self.gen_crash[jid] = n
             if n >= 2:                                                         # 同一個工作跑到一半 ComfyUI 不見 2 次：多半是這個工作把它弄當了（顯存／記憶體不夠），跳過它
                 msg = 'ComfyUI 跑這個工作時關掉／當掉了 2 次（多半是顯存或記憶體不夠：把寬高、每段幾格調小再試），先跳過，後面的繼續'
@@ -3770,7 +3838,7 @@ class Engine:
             R = self.__dict__.setdefault('gen_retry', {})
             if '👉' in msg and C is not None and R.get(jid, 0) < 1 and self.cfg.get('gen_auto_retry') is not False and not self.stop_all:   # 記憶體不夠：清乾淨再試一次（整晚排隊不要因為偶爾一次就掉一張）
                 R[jid] = R.get(jid, 0) + 1
-                try: C.free(); self._last_wf = None
+                try: C.free(); setattr(self, '_last_wf_h' if J.get('helper') else '_last_wf', None)
                 except Exception: pass
                 self.log.w(f'生圖：#{jid} 記憶體不夠，清掉 ComfyUI 記憶體後自動再試一次'); time.sleep(3)
                 self.db.x("UPDATE gen_jobs SET state='wait', msg='記憶體不夠，清乾淨再試一次', t_start=0 WHERE id=?", (jid,))
@@ -3782,7 +3850,7 @@ class Engine:
             except Exception: pass
             self.done(t, 'fail', msg[:200])
             if '👉' in msg and C is not None:                                 # 記憶體不夠失敗：清一次，後面排隊的才有機會
-                try: C.free(); self._last_wf = None
+                try: C.free(); setattr(self, '_last_wf_h' if J.get('helper') else '_last_wf', None)
                 except Exception: pass
         finally:
             self.gen_active.pop(jid, None)
