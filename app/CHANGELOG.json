@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.72",
+  "date": "2026-12-24",
+  "items": [
+   "影片換人畫質跟原圖比例、長邊預設 768、至少 0.5MP（不再縮到畫崩）|H3 character-swap keeps photo aspect, long edge 768, min ~0.5MP"
+  ]
+ },
+ {
   "version": "0.4.71",
   "date": "2026-12-24",
   "items": [

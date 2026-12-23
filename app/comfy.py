@@ -800,8 +800,9 @@ def img_size_shown(data):
 MATCH_ASPECT = '📷 跟原圖一樣'
 
 
-def match_aspect(api, w, h, only_marked=False):
-    """「影片比例跟照片一樣」：接在「Resolution Selector」寬／高的線拿掉，改成照照片比例算的寬高（總像素照它的百萬像素、對齊 multiple）。回傳 (寬, 高) 或 None."""
+def match_aspect(api, w, h, only_marked=False, side=0):
+    """「影片比例跟照片一樣」：接在「Resolution Selector」寬／高的線拿掉，改成照照片比例算的寬高（對齊 multiple）。回傳 (寬, 高) 或 None.
+    side>0（V0.4.72 畫質選項）：照「長邊=side」算、比例照照片，並且至少 ~0.5MP（太小畫會崩，手指像竹籤、眼睛撕裂）；side=0 照 ResolutionSelector 的百萬像素算（舊行為）."""
     if not (w and h): return None
     got = None
     for k, v in list(api.items()):
@@ -810,7 +811,16 @@ def match_aspect(api, w, h, only_marked=False):
         if only_marked and ins.get('aspect_ratio') != MATCH_ASPECT: continue
         mp = float(ins.get('megapixels') or 0.4) if not is_link(ins.get('megapixels')) else 0.4
         mul = int(ins.get('multiple') or 32) if not is_link(ins.get('multiple')) else 32
-        ar = w / h; W = max(mul, round((mp * 1e6 * ar) ** 0.5 / mul) * mul); H = max(mul, round((mp * 1e6 / ar) ** 0.5 / mul) * mul)
+        ar = w / h
+        if side and side > 0:                                                # V0.4.72 照長邊算（畫質選項）
+            lo = max(mul, round(side / mul) * mul)
+            if ar >= 1: W, H = lo, max(mul, round(side / ar / mul) * mul)
+            else: W, H = max(mul, round(side * ar / mul) * mul), lo
+            if W * H < 0.5e6:                                                # 太小就等比例拉到至少 ~0.5MP（不要縮到 0.22MP 畫崩）
+                sc = (0.5e6 / (W * H)) ** 0.5
+                W = max(mul, round(W * sc / mul) * mul); H = max(mul, round(H * sc / mul) * mul)
+        else:
+            W = max(mul, round((mp * 1e6 * ar) ** 0.5 / mul) * mul); H = max(mul, round((mp * 1e6 / ar) ** 0.5 / mul) * mul)
         for v2 in api.values():
             for nm, x in list((v2.get('inputs') or {}).items()):
                 if is_link(x) and str(x[0]) == str(k): v2['inputs'][nm] = W if int(x[1]) == 0 else H

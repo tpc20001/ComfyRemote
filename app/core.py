@@ -1114,6 +1114,7 @@ class Engine:
             for n in nodes:
                 if n.get('type') == 'LoadVideo': n['title'] = '🎬 原影片（動作、背景、鏡頭都照它）'
                 if n.get('type') == 'LoadImage' and 'Picture 1' in str(n.get('title') or ''): n['title'] = '🧑 要換成誰（一張臉清楚的正面照）'
+                if n.get('type') == 'ResolutionSelector' and isinstance(n.get('widgets_values'), list) and n['widgets_values']: n['widgets_values'][0] = comfy.MATCH_ASPECT   # V0.4.72 畫質跟照片比例一樣（送出前照 h3_side 長邊算，至少 ~0.5MP，不要縮到畫崩）
                 if n.get('type') == 'PrimitiveStringMultiline' and isinstance(n.get('widgets_values'), list) and n['widgets_values']:
                     n['widgets_values'][0] = cls.SWAP_TPL   # 把範本那一長串「copper pilot」預設字換成中性的
             wf.setdefault('extra', {}).setdefault('cr', {}).update({'blank_ok': True, 'prompt_tpl': cls.SWAP_TPL,
@@ -3650,7 +3651,9 @@ class Engine:
             marked = any(v.get('class_type') == 'ResolutionSelector' and (v.get('inputs') or {}).get('aspect_ratio') == comfy.MATCH_ASPECT for v in prompt.values())
             if marked or cr.get('match_aspect'):
                 pic = next((x for x in L if not self.is_video_name(x)), None)
-                wh = comfy.match_aspect(prompt, *comfy.img_size_shown((self.data / 'inputs' / pic).read_bytes()[:300000]), only_marked=not cr.get('match_aspect')) if pic else None
+                h3 = any('MiniMaxH3' in str(v.get('class_type') or '') for v in prompt.values())   # V0.4.72 H3 影片換人：照「畫質」選的長邊算（至少 ~0.5MP），別的流程照舊
+                side = int(self.cfg.get('h3_side') or 768) if h3 else 0
+                wh = comfy.match_aspect(prompt, *comfy.img_size_shown((self.data / 'inputs' / pic).read_bytes()[:300000]), only_marked=not cr.get('match_aspect'), side=side) if pic else None
                 if wh: self.log.w(f'生圖：#{jid} 影片比例跟照片一樣 → {wh[0]}×{wh[1]}')
                 for v in prompt.values():                                    # 沒照片可以對：改回一般比例，ComfyUI 才認得
                     if v.get('class_type') == 'ResolutionSelector' and (v.get('inputs') or {}).get('aspect_ratio') == comfy.MATCH_ASPECT: v['inputs']['aspect_ratio'] = '16:9 (Widescreen)'

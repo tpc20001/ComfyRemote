@@ -932,6 +932,21 @@ def t_tpl(E, F):
     stn = api[str(sch['steps'][0])]['inputs']['value']; assert stn == 4, ('Turbo 應該是 4 步', stn)
     assert next(v for v in api.values() if v['class_type'] == 'PrimitiveStringMultiline')['inputs']['value'].startswith('Replace the person')
     print('    ✔ 🧑 影片換人（H3 換角色）：兩張輸入、Turbo 4 步、放大段自動拿掉')
+    # V0.4.72 畫質：ResolutionSelector 預設「跟原圖一樣」；送出前照長邊 side 算、比例照照片、至少 ~0.5MP（別縮到 416×544 畫崩）
+    rs = next(v for v in api.values() if v['class_type'] == 'ResolutionSelector')['inputs']
+    assert rs.get('aspect_ratio') == comfy.MATCH_ASPECT, ('換人預設要跟原圖一樣', rs)
+    for (pw, ph) in ((768, 1024), (1920, 1080), (1080, 1920), (1024, 1024)):
+        a2 = comfy.load_workflow(json.dumps(E._h3_defaults(json.loads((KIT / 'tools' / 'testdata' / 'video_minimax_h3_character_swap.json').read_text(encoding='utf-8')), 'video_minimax_h3_character_swap', '🧑 影片換人（換成照片裡的人）')))
+        ap2, _ = comfy.prepare(a2, ['face.png', 'clip.mp4'], '', get_info=get)
+        wh = comfy.match_aspect(ap2, pw, ph, only_marked=True, side=768)
+        assert wh and wh[0] * wh[1] >= 0.5e6, ('至少 ~0.5MP', pw, ph, wh)
+        assert wh[0] % 32 == 0 and wh[1] % 32 == 0, ('要對齊 32', wh)
+        assert (wh[0] >= wh[1]) == (pw >= ph), ('長短邊方向要跟照片一樣', pw, ph, wh)
+    a3 = comfy.load_workflow(json.dumps(E._h3_defaults(json.loads((KIT / 'tools' / 'testdata' / 'video_minimax_h3_character_swap.json').read_text(encoding='utf-8')), 'video_minimax_h3_character_swap', '🧑 影片換人（換成照片裡的人）')))
+    ap3, _ = comfy.prepare(a3, ['face.png', 'clip.mp4'], '', get_info=get)
+    wh0 = comfy.match_aspect(ap3, 540, 960, only_marked=True, side=0)   # side=0 照舊（百萬像素）
+    assert wh0 and wh0[0] % 32 == 0, ('side=0 要照舊行為', wh0)
+    print('    ✔ 🧑 影片換人畫質：跟原圖比例、長邊照 h3_side、至少 ~0.5MP（不畫崩）')
     Gh = dict(_I)   # V0.4.71 真機上「放大／長片」那些節點是存在的，但沒開又沒下載模型 → 送出前要先整段拿掉，不然 ComfyUI 驗證會擋（#921）
     Gh['LatentUpscaleModelLoader'] = {'input': {'required': {'model_name': [['別的.safetensors']]}}, 'input_order': {'required': ['model_name']}}
     Gh['MiniMaxH3ContextWindows'] = {'input': {'required': {'model': ['MODEL'], 'context_length': ['INT', {}], 'context_overlap': ['INT', {}], 'fuse_method': [['pyramid']], 'a': ['BOOLEAN', {}], 'b': ['BOOLEAN', {}], 'c': ['INT', {}], 'd': ['INT', {}]}}, 'input_order': {'required': ['model', 'context_length', 'context_overlap', 'fuse_method', 'a', 'b', 'c', 'd']}}
