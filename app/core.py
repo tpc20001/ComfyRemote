@@ -2079,9 +2079,10 @@ class Engine:
                     if it['id'].endswith(suf): out[it['id']] = v
         return out
 
-    def cmp_start(self, imgs, prompt, wfs, n=1, same_seed=True, params=None, neg='', cols=None):
-        """照片 × 欄（流程或「流程＋不同設定」）排成一批。照欄排（同一個模型的照片連著跑，模型只載入一次）。回傳 (比較編號, 工作 ids, 跳過的)."""
-        imgs = [str(x) for x in imgs or [] if x][:60]
+    def cmp_start(self, imgs, prompt, wfs, n=1, same_seed=True, params=None, neg='', cols=None, vid=''):
+        """照片 × 欄（流程或「流程＋不同設定」）排成一批。照欄排（同一個模型的照片連著跑，模型只載入一次）。回傳 (比較編號, 工作 ids, 跳過的).
+        V0.4.78 🧪 換人比較：給了 vid（一支影片）時，需要兩個輸入的流程（換人／換角色）就用「照片＋影片」一起排，一次比好幾種換人流程."""
+        imgs = [str(x) for x in imgs or [] if x][:60]; vid = str(vid or '')
         VAR = {k: (b, sp) for k, b, sp, _n in self.CMP_VARIANTS}
         if not cols: cols = [{'key': w, 'wf': w} for w in wfs or []]
         cols = [c for c in cols if isinstance(c, dict) and c.get('key')][:40]
@@ -2101,9 +2102,13 @@ class Engine:
         for c in cols:
             pp = dict(P.get(c['wf']) if isinstance(P.get(c['wf']), dict) else {}); pp.update(self._var_params(c['wf'], c.get('spec')))
             if isinstance(c.get('params'), dict): pp.update(c['params'])          # 你自己存的變化欄：那時候的參數
-            mine = []; t2i = not (next((w for w in self.gen_workflows() if w['name'] == c['wf']), {}) or {}).get('need_img')
+            W2 = next((w for w in self.gen_workflows() if w['name'] == c['wf']), {}) or {}
+            need = int(W2.get('n_img') or (1 if W2.get('need_img') else 0)); t2i = not W2.get('need_img')
+            mine = []
             for im in ([''] if t2i else imgs):                                  # 文字生圖：不用照片，生一次（結果表放在「✏ 文字生圖」那一列）
-                try: mine += self.gen_add(c['wf'], prompt, im, neg, n, src=f'🧪 比較 {rid} · {c["key"]}', seed=seed, params=pp or None)
+                try:
+                    if need >= 2 and vid: mine += self.gen_add(c['wf'], prompt, imgs=[im, vid], neg=neg, n=n, src=f'🧪 比較 {rid} · {c["key"]}', seed=seed, params=pp or None)   # 換人：照片＋影片
+                    else: mine += self.gen_add(c['wf'], prompt, im, neg, n, src=f'🧪 比較 {rid} · {c["key"]}', seed=seed, params=pp or None)
                 except comfy.ComfyError as ex: skip.append(f'{c["key"]}：{ex}'); break
             if mine:
                 self.db.x(f'UPDATE gen_jobs SET cmp=?, cmp_col=? WHERE id IN ({",".join("?" * len(mine))})', [rid, c['key']] + mine); ids += mine; done.append(c)
@@ -2147,6 +2152,29 @@ class Engine:
         im = [i for i in R['imgs'] if i in cells] or list(R['imgs'])
         if '' in cells: im = im + ['']                                       # 文字生圖那一列
         return dict(R, imgs=im, cells=cells, summary=summ)
+
+    SWAP_METHODS = ('🧑 影片換人（換成照片裡的人）', '🕺 影片換角色（換掉影片裡的人）', '🕺 照片照著影片跳（Wan Animate 2）')   # V0.4.78 換人比較區可以一次排的幾種換人流程
+
+    def swap_methods(self):
+        """V0.4.78 現在做得了的「換人」流程（照片＋影片→換人），給比較區一次排好幾種用."""
+        have = {w['name'] for w in self.gen_workflows() if not w.get('err')}
+        return [m for m in self.SWAP_METHODS if m in have]
+
+    def cmp_champion(self, rid):
+        """V0.4.78 這次比較裡分數最高的那一欄（平均星數；同分看票數多的；再同看先出現的）。還沒人評分回 None.回傳欄的 key."""
+        R = self.cmp_run(rid); order = {s['wf']: i for i, s in enumerate(R['summary'])}
+        cand = [s for s in R['summary'] if s.get('score') is not None]
+        if not cand: return None
+        best = max(cand, key=lambda s: (s['score'], s['nv'], -order[s['wf']]))
+        return best['wf']
+
+    def cmp_make_default(self, rid):
+        """V0.4.78 把這次比較的冠軍（你評分最高那欄）設成「換人」的預設流程（cfg swap_default）。回傳那個流程名稱."""
+        key = self.cmp_champion(rid)
+        if not key: raise comfy.ComfyError('還沒有人評分，先給幾張打個星星再選冠軍')
+        R = next((x for x in self.cfg.get('cmp_runs') or [] if int(x['id']) == int(rid)), {}) or {}
+        wf = (R.get('colwf') or {}).get(key, key); self.cfg.set('swap_default', wf)
+        self.log.w(f'🧪 比較 {rid}：冠軍「{wf}」設成換人的預設流程'); return wf
 
     def cmp_retry(self, rid):
         """這次比較裡失敗／取消的重跑一次（例如補好 Hugging Face 金鑰、下載好模型之後）。結果表會換成新的那張."""

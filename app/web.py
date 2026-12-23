@@ -615,8 +615,10 @@ class WebServer:
             if req.method == 'POST':
                 d = req.json(); a = d.get('a')
                 if a == 'start':
-                    rid, ids, skip = E.cmp_start(d.get('imgs'), d.get('prompt', ''), d.get('wfs'), int(d.get('n') or 1), d.get('same_seed', True) is not False, d.get('params'), d.get('neg', ''), d.get('cols'))
+                    rid, ids, skip = E.cmp_start(d.get('imgs'), d.get('prompt', ''), d.get('wfs'), int(d.get('n') or 1), d.get('same_seed', True) is not False, d.get('params'), d.get('neg', ''), d.get('cols'), vid=str(d.get('vid') or ''))
                     self._gen_refresh(); return jresp({'ok': True, 'id': rid, 'ids': ids, 'skip': skip, 'message': f'🧪 比較 {rid}：排好 {len(ids)} 張' + (f'（跳過 {len(skip)} 個）' if skip else '')})
+                if a == 'setdef':   # V0.4.78 冠軍設成換人預設
+                    wf = E.cmp_make_default(int(d.get('id') or 0)); self._gen_refresh(); return jresp({'ok': True, 'wf': wf, 'message': f'冠軍「{wf}」設成換人的預設流程了'})
                 if a == 'dl': n = E.cmp_dl([str(x) for x in d.get('wfs') or []]); return jresp({'ok': True, 'n': n, 'message': f'開始下載 {n} 個模型（一個一個下載，進度在每一列和「🖥 背景」）' if n else '勾的流程模型都有了'})
                 if a == 'vote': return jresp({'ok': True, 'v': E.cmp_vote(d.get('id'), d.get('v'))})
                 if a == 'stop': n = E.cmp_stop(int(d.get('id') or 0)); self._gen_refresh(); return jresp({'ok': True, 'message': f'停掉了 {n} 個（做好的都留著）'})
@@ -637,6 +639,7 @@ class WebServer:
                     if len(L) >= 30: break
                 return jresp({'ok': True, 'imgs': L})
             if a == 'run': return jresp(dict(E.cmp_run(int(req.q('id', '0') or 0)), ok=True))
+            if a == 'swaps': return jresp({'ok': True, 'swaps': E.swap_methods(), 'default': E.cfg.get('swap_default') or ''})   # V0.4.78 換人比較：有哪些換人流程、現在的預設
             return jresp({'ok': True, 'rows': E.cmp_rows(), 'disk': E.disk_free()})
         except Exception as ex: return self._gen_err(ex)
 

@@ -1059,6 +1059,20 @@ def t_tpl(E, F):
     assert all(E.db.one('SELECT state FROM gen_jobs WHERE id=?', (i,))[0] == 'done' for i in ids) and len(F2.STATE['prompts']) == n2, '幫手關掉：這台自己做完'
     F.STATE['step_sec'] = old_step; E.helper_del(hu); E.cfg.set('gpu_dispatch', 'off')
     print('    ✔ 🖥 交給幫手算：兩台各做一個、成品抓回這台、幫手沒有的流程不交、幫手關掉這台自己做')
+    # V0.4.78 🧪 換人比較區：一次排好幾種換人流程（照片＋影片兩個輸入、排隊一個一個跑）＋冠軍選最高分設成預設
+    assert '🧑 影片換人（換成照片裡的人）' in E.swap_methods(), ('換人流程清單要有 H3 換人', E.swap_methods())
+    (E.data / 'inputs' / 'cmpclip.mp4').write_bytes(b'\x00' * 16)   # 假影片檔（只測排隊的輸入，不真的跑）
+    rid2, ids2, _sk = E.cmp_start([pic], '', ['🧑 影片換人（換成照片裡的人）'], vid='cmpclip.mp4'); E.cmp_stop(rid2)
+    assert ids2 and all(json.loads(E.db.one('SELECT imgs FROM gen_jobs WHERE id=?', (i,))[0]) == [pic, 'cmpclip.mp4'] for i in ids2), '換人比較要「照片＋影片」兩個輸入一起排'
+    E.cmp_del(rid2)
+    rid3 = 990001; E.cfg.set('cmp_runs', [{'id': rid3, 't': time.time(), 'prompt': '', 'imgs': ['p.png'], 'wfs': ['H3', 'SCAIL', 'Wan'],   # 捏三欄的比較結果，測選冠軍＋設預設
+                   'colwf': {'H3': '🧑 影片換人（換成照片裡的人）', 'SCAIL': '🕺 影片換角色（換掉影片裡的人）', 'Wan': '🕺 照片照著影片跳（Wan Animate 2）'}, 'n': 1, 'seed': 1}] + list(E.cfg.get('cmp_runs') or []))
+    for col, wf2, v in (('H3', '🧑 影片換人（換成照片裡的人）', 4), ('SCAIL', '🕺 影片換角色（換掉影片裡的人）', 5), ('Wan', '🕺 照片照著影片跳（Wan Animate 2）', 2)):
+        E.db.x("INSERT INTO gen_jobs(t,wf,img,state,cmp,cmp_col,vote,outs) VALUES(?,?,?,?,?,?,?,?)", (time.time(), wf2, 'p.png', 'done', rid3, col, v, '[]'))
+    assert E.cmp_champion(rid3) == 'SCAIL', ('分數最高（5 星）那欄＝冠軍', E.cmp_champion(rid3))
+    assert E.cmp_make_default(rid3) == '🕺 影片換角色（換掉影片裡的人）' and E.cfg.get('swap_default') == '🕺 影片換角色（換掉影片裡的人）', '冠軍要設成換人預設'
+    E.db.x("DELETE FROM gen_jobs WHERE cmp=?", (rid3,)); E.cfg.set('cmp_runs', [x for x in (E.cfg.get('cmp_runs') or []) if int(x['id']) != rid3]); E.cfg.set('swap_default', '')
+    print('    ✔ 🧪 換人比較區：照片＋影片一起排、排隊一個一個跑、冠軍（最高分）設成預設')
 
 
 def t_video(E, F, img):
