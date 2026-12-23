@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.77",
+  "date": "2026-12-24",
+  "items": [
+   "進度條照實際時間估：確認用以前的運算秒數估「已跑／估計」、越跑越準，補上測試|Time-based progress bar verified & test-covered"
+  ]
+ },
+ {
   "version": "0.4.76",
   "date": "2026-12-24",
   "items": [

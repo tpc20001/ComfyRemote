@@ -1038,6 +1038,19 @@ def t_tpl(E, F):
         time.sleep(0.05)
     assert E.db.one('SELECT state FROM gen_jobs WHERE id=?', (one,))[0] == 'done' and len(F2.STATE['prompts']) == nh2 + 1, '指定幫手 → 一定走那台幫手'
     print('    ✔ 🖥 指定算哪台：指定本機不被借、指定幫手一定走那台')
+    # V0.4.77 ⏱ 進度條照實際時間估：gen_estimate 用以前的 run_s 中位數（冷/熱分開）、_prog 有估計就用「已跑／估計」
+    WFE = '__eta_test__'; nowt = time.time()
+    for s_ in (10.0, 20.0, 30.0): E.db.x("INSERT INTO gen_jobs(t,wf,ekey,state,run_s,cold,out_w,out_h) VALUES(?,?,?,?,?,?,?,?)", (nowt, WFE, 'EK', 'done', s_, 0, 512, 512))
+    E.gen_hot = 'MK'; (getattr(E, 'est_cache', None) or {}).clear()
+    est = E.gen_estimate(WFE, 'EK', 'MK', {}, 512, 512); assert est and abs(est['sec'] - 20.0) < 0.01 and est['cold'] is False, ('熱啟動中位數 20 秒', est)
+    E.db.x("INSERT INTO gen_jobs(t,wf,ekey,state,run_s,cold,out_w,out_h) VALUES(?,?,?,?,?,?,?,?)", (nowt, WFE, 'EK', 'done', 100.0, 1, 512, 512))
+    E.gen_hot = None; E.est_cache.clear()
+    estc = E.gen_estimate(WFE, 'EK', 'OTHER', {}, 512, 512); assert estc and estc['cold'] is True and abs(estc['sec'] - 100.0) < 0.01, ('冷啟動看冷啟動那筆 100 秒', estc)
+    pr = E._prog({'est': {'sec': 40.0}, 't_start': nowt - 20, 'ntot': 5}, nowt); assert pr['prog_how'] == 'time' and abs(pr['prog'] - 50.0) < 3, ('已跑20／估40≈50%', pr)
+    pr2 = E._prog({'est': None, 't_start': nowt - 5, 'ntot': 4, 'ndone': 2, 'ncached': 0, 'step': 0, 'max': 0}, nowt); assert pr2['prog_how'] == 'node', ('沒估計→照跑到第幾個節點', pr2)
+    pr0 = E._prog({'est': None, 't_start': 0}, nowt); assert pr0['prog_how'] == 'wait' and pr0['prog'] == 0.0, ('還沒開始→0%', pr0)
+    E.db.x("DELETE FROM gen_jobs WHERE wf=?", (WFE,)); E.est_cache.clear()
+    print('    ✔ ⏱ 進度照實際時間估：冷/熱中位數、有估計用「已跑／估計」、沒資料照節點')
     srv2.shutdown(); srv2.server_close(); E._hstat.clear(); n2 = len(F2.STATE['prompts'])
     ids = E.gen_add(GW, '幫手關了', pic, n=2)
     for _ in range(600):
