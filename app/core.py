@@ -3591,6 +3591,12 @@ class Engine:
                 if not st['ok']: st = self.comfy_status(force=True)
                 if not st['ok']: raise comfy.ComfyDown(st['err'] or '連不到 ComfyUI')       # 還沒送出：放回排隊等 ComfyUI，不算失敗
             C = comfy.Comfy(st['url']); wf = self.gen_wf_load(J['wf'])
+            if '影片換人' in (J['wf'] or '') and self.cfg.get('h3_fine'):   # V0.4.74 精細：關掉 Turbo → 用 Full 20 步（慢、細節多）。預設關（Turbo 4 步）
+                off = 0
+                for n in (wf.get('nodes') or []):
+                    if n.get('type') == 'PrimitiveBoolean' and 'turbo' in str(n.get('title') or '').lower() and isinstance(n.get('widgets_values'), list) and n['widgets_values']:
+                        n['widgets_values'][0] = False; off += 1
+                if off: self.log.w(f'生圖：#{jid} 精細模式：關掉 Turbo，改用 Full 步數（比較慢、細節多）')
             get_ = self._obj_info_h(C) if hu else self._obj_info(C)
             miss = [m for m in self.gen_models(J['wf'], C, get=get_) if not m['ok']]
             if miss: raise comfy.ComfyError(('幫手那台' if hu else '') + '還缺模型：' + '、'.join(m['file'] for m in miss) + ('' if hu else '（生圖頁按「⬇ 下載缺的模型」）'))

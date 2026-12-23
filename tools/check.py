@@ -947,6 +947,19 @@ def t_tpl(E, F):
     wh0 = comfy.match_aspect(ap3, 540, 960, only_marked=True, side=0)   # side=0 照舊（百萬像素）
     assert wh0 and wh0[0] % 32 == 0, ('side=0 要照舊行為', wh0)
     print('    ✔ 🧑 影片換人畫質：跟原圖比例、長邊照 h3_side、至少 ~0.5MP（不畫崩）')
+    # V0.4.74 精細：關掉 Turbo 的 PrimitiveBoolean → prepare 應走 Full（20 步）、不載 Turbo LoRA
+    rawF = E._h3_defaults(json.loads((KIT / 'tools' / 'testdata' / 'video_minimax_h3_character_swap.json').read_text(encoding='utf-8')), 'video_minimax_h3_character_swap', '🧑 影片換人（換成照片裡的人）')
+    offn = 0
+    for n in rawF['nodes']:
+        if n.get('type') == 'PrimitiveBoolean' and 'turbo' in str(n.get('title') or '').lower() and isinstance(n.get('widgets_values'), list) and n['widgets_values']: n['widgets_values'][0] = False; offn += 1
+    assert offn >= 1, '要找得到 Turbo 開關才能做精細'
+    apF, _ = comfy.prepare(comfy.load_workflow(json.dumps(rawF)), ['face.png', 'clip.mp4'], '', get_info=get)
+    schF = next(v for v in apF.values() if v['class_type'] == 'BasicScheduler')['inputs']
+    stnF = apF[str(schF['steps'][0])]['inputs']['value']; assert stnF == 20, ('精細要走 Full 20 步', stnF)
+    loras = [str((v.get('inputs') or {}).get('lora_name') or '') for v in apF.values() if v['class_type'] == 'LoraLoaderModelOnly']
+    assert not any('turbo' in x.lower() for x in loras), ('精細不載 Turbo LoRA', loras)
+    assert any('character_swap' in x for x in loras), ('換人 LoRA 還是要在', loras)   # 換人本體的 LoRA 不能拿掉
+    print('    ✔ 🧑 影片換人精細：關 Turbo → Full 20 步、不載 Turbo LoRA（換人 LoRA 保留）')
     Gh = dict(_I)   # V0.4.71 真機上「放大／長片」那些節點是存在的，但沒開又沒下載模型 → 送出前要先整段拿掉，不然 ComfyUI 驗證會擋（#921）
     Gh['LatentUpscaleModelLoader'] = {'input': {'required': {'model_name': [['別的.safetensors']]}}, 'input_order': {'required': ['model_name']}}
     Gh['MiniMaxH3ContextWindows'] = {'input': {'required': {'model': ['MODEL'], 'context_length': ['INT', {}], 'context_overlap': ['INT', {}], 'fuse_method': [['pyramid']], 'a': ['BOOLEAN', {}], 'b': ['BOOLEAN', {}], 'c': ['INT', {}], 'd': ['INT', {}]}}, 'input_order': {'required': ['model', 'context_length', 'context_overlap', 'fuse_method', 'a', 'b', 'c', 'd']}}
