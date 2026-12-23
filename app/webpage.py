@@ -1142,11 +1142,17 @@ function gParVal(x){const t=x.dataset.t;if(t==='bool')return x.checked;if(t==='i
 function gParSave(){const O={};const D={};GDEF.forEach(g=>g.items.forEach(it=>D[it.id]=it));
   $$('#gpar [data-p]').forEach(x=>{const it=D[x.dataset.p];const v=gParVal(x);if(it&&v!==null&&String(v)!==String(it.type==='seed'?'':it.value))O[x.dataset.p]=v});LS.set(PK(),O);gParMark()}
 // V0.1.84 畫質三段：⚡ 快（邊長 ×0.75）／標準（流程本來的）／🔍 精細（×1.33）。改的是流程裡的輸出尺寸參數（GROK 輸出邊長、Qwen 2.1 resolution），跟下面參數同一份
-function gQual(){const box=$('#gqual');if(!box)return;let it=null;GDEF.forEach(g=>g.items.forEach(x=>{if(!it&&/\.(scale_to_length|resolution|megapixels)$/.test(x.id)&&(x.type==='int'||x.type==='float'))it=x}));
+function gQual(){const box=$('#gqual');if(!box)return;if(/影片換人/.test($('#gw').value||'')){box.innerHTML='';return}   // V0.4.73 換人改用 gH3q（長邊），不要再出一條百萬像素的畫質
+  let it=null;GDEF.forEach(g=>g.items.forEach(x=>{if(!it&&/\.(scale_to_length|resolution|megapixels)$/.test(x.id)&&(x.type==='int'||x.type==='float'))it=x}));
   if(!it||!+it.value){box.innerHTML='';return}const O=LS.get(PK(),{}),d=+it.value,cur=it.id in O?+O[it.id]:d,mp=/megapixels$/.test(it.id),r64=v=>mp?Math.round(v*100)/100:Math.max(256,Math.round(v/64)*64);   // 影片（H3）改的是百萬像素：小一點快很多
   const L=mp?[[r64(d*.55),'⚡ 快','約一半時間、畫面小一點'],[d,'標準','流程本來的'],[r64(d*1.4),'🔍 精細','比較慢、比較吃記憶體']]:[[r64(d*.75),'⚡ 快','約 0.6 倍時間'],[d,'標準','流程本來的'],[r64(d*1.33),'🔍 精細','約 1.7 倍時間、細節多']];
   box.innerHTML=`<span class="mu">畫質</span>${L.map(([v,n,t])=>`<button class="gpc ${v===cur?'on':''}" data-gq="${v}" title="${t}">${n}<small> ${v}${mp?'MP':''}</small></button>`).join('')}${L.some(x=>x[0]===cur)?'':`<span class="mu">（自訂 ${cur}）</span>`}`;
   box.onclick=e=>{const b=e.target.closest('[data-gq]');if(!b)return;const v=+b.dataset.gq,O=LS.get(PK(),{});if(v===d)delete O[it.id];else O[it.id]=v;LS.set(PK(),O);gParams();toast(v===d?'畫質：標準':`畫質：輸出 ${v}`,1400)}}
+// V0.4.73 🧑 影片換人畫質：長邊 512／768／832（預設 768），全域設定 h3_side；送出前照它＋照片比例算、至少 ~0.5MP（太小畫會崩）。只在換人流程顯示
+function gH3q(){const box=$('#gh3q');if(!box)return;const wf=$('#gw').value||'';if(!/影片換人/.test(wf)){box.innerHTML='';return}
+  box.innerHTML=`<span class="mu">畫質</span>${[[512,'⚡ 快'],[768,'標準'],[832,'🔍 清楚']].map(([v,n])=>`<button class="gpc" data-h3q="${v}" title="長邊 ${v}；比例跟照片一樣，太小會自動拉到至少 0.5MP">${n}<small> ${v}</small></button>`).join('')}<span class="mu" style="font-size:11.5px">比例跟照片一樣、太小自動拉到至少 0.5MP</span>`;
+  (async()=>{try{const c=(await api('/api/settings')).cfg||{};const sd=+c.h3_side||768;$$('#gh3q [data-h3q]').forEach(b=>b.classList.toggle('on',+b.dataset.h3q===sd))}catch(e){}})();
+  box.onclick=async e=>{const b=e.target.closest('[data-h3q]');if(!b)return;const v=+b.dataset.h3q;try{await api('/api/settings',{h3_side:v})}catch(x){}$$('#gh3q [data-h3q]').forEach(x=>x.classList.toggle('on',x===b));toast('換人畫質：長邊 '+v,1400)}}
 // V0.2.38 影片長度快選：3／4／6／8 秒（H3 越長越久、越吃記憶體；先用短的試動作）
 function gDur(){const box=$('#gdur');if(!box)return;let it=null;GDEF.forEach(g=>g.items.forEach(x=>{if(!it&&/duration|影片長度/i.test(x.id+' '+x.label)&&!/影片前幾秒/.test(x.label)&&(x.type==='int'||x.type==='float'))it=x}));
   if(!it){box.innerHTML='';return}const O=LS.get(PK(),{}),d=+it.value,cur=it.id in O?+O[it.id]:d;
@@ -1162,7 +1168,7 @@ function gDen(){const box=$('#gden');if(!box)return;let it=null;GDEF.forEach(g=>
   if(!it||/H3|影片/.test(w.name)||(w.n_img||0)>1){box.innerHTML='';return}const O=LS.get(PK(),{}),d=+it.value,cur=it.id in O?+O[it.id]:d;
   box.innerHTML=`<span class="mu">改動幅度</span>${[[0.6,'🪶 輕輕修'],[0.8,'中'],[1,'完全照提示詞']].map(([v,n])=>`<button class="gpc ${Math.abs(v-cur)<0.01?'on':''}" data-gn="${v}">${n}</button>`).join('')}`;
   box.onclick=e=>{const b=e.target.closest('[data-gn]');if(!b)return;const v=+b.dataset.gn,O=LS.get(PK(),{});if(Math.abs(v-d)<0.001)delete O[it.id];else O[it.id]=v;LS.set(PK(),O);gParams();toast(v<1?`改動幅度 ${v}：保留比較多原圖（美顏、調色、小修適合）`:'完全照提示詞改',2200)}}
-function gParMark(){gQual();gDur();gTst();gDen();const O=LS.get(PK(),{});$$('#gpar [data-l]').forEach(e=>e.style.color=e.dataset.l in O?'var(--accent)':'');const n=Object.keys(O).length;$('#gpc').textContent=n?`改了 ${n} 項（紫色）`:'都是流程本來的設定'}
+function gParMark(){gQual();gH3q();gDur();gTst();gDen();const O=LS.get(PK(),{});$$('#gpar [data-l]').forEach(e=>e.style.color=e.dataset.l in O?'var(--accent)':'');const n=Object.keys(O).length;$('#gpc').textContent=n?`改了 ${n} 項（紫色）`:'都是流程本來的設定'}
 async function shrink(file){const mp=+GMP||0;let bmp;
   try{bmp=await createImageBitmap(file,{imageOrientation:'from-image'})}catch(e){bmp=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=URL.createObjectURL(file)})}
   const w=bmp.width,h=bmp.height,k=mp>0?Math.min(1,Math.sqrt(mp*1e6/(w*h))):1;
@@ -1544,7 +1550,7 @@ async function rGen(again){if(again)return gJobs();
   $('#v').innerHTML=`<div id="genv"><div class="gstat" id="gst"></div><div id="gwaitb"></div><div id="gerr"></div><div id="gnews"></div><div id="gtour"></div><div class="gmode" id="gmode"></div><div class="grcp" id="grcp"></div>
   <section class="gcard"><div class="ghd"><span class="gnum">1</span><b>流程與設定</b><span class="grow"></span><span class="mu" style="font-size:12px">先選要做什麼，下面才會跟著變</span></div>
   <div class="gbig" id="gbig"></div><div class="gvar" id="gvar"></div><div class="gwrow"><select id="gw" class="gsel"></select><select id="gc">${[1,2,3,4,6,8].map(x=>`<option value="${x}">${x} 張</option>`).join('')}</select></div>
-  <div class="gqual" id="gqual"></div><div class="gqual" id="gdur"></div><div class="gqual" id="gtst"></div><div class="gqual" id="gden"></div><div class="gwq" id="gwq"></div><div id="gwi"></div><div id="gmod"></div><details id="gadv" class="gadv"><summary>⚙ 進階設定 <span class="mu">一般不用動</span></summary><div id="gpar"></div></details></section>
+  <div class="gqual" id="gqual"></div><div class="gqual" id="gh3q"></div><div class="gqual" id="gdur"></div><div class="gqual" id="gtst"></div><div class="gqual" id="gden"></div><div class="gwq" id="gwq"></div><div id="gwi"></div><div id="gmod"></div><details id="gadv" class="gadv"><summary>⚙ 進階設定 <span class="mu">一般不用動</span></summary><div id="gpar"></div></details></section>
   <section class="gcard" id="gcard1"><div class="ghd"><span class="gnum">2</span><b id="gc1t">照片</b><span class="grow"></span><span class="mu" id="gcnt"></span></div>
   <div id="gpicks" class="gpicks"><div id="gpick" class="drop"></div></div><input type="file" id="gf" accept="image/*" multiple style="display:none"><input type="file" id="gf2" multiple style="display:none">
   <div class="gsrc" id="gfolder"><button class="gchip" id="gf2b">📁 從資料夾選</button><button class="gchip" id="gfvb">🎞 從影片挑格</button><button class="gchip" id="grcb">🕘 最近用過</button></div><div class="crec" id="grec"></div><div id="gmrec"></div><input type="file" id="gfv" accept="video/*" style="display:none"></section>
