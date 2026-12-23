@@ -467,7 +467,7 @@ function showLogin(){$('#tabs').innerHTML='';$('#v').innerHTML=`<div id="login">
   $('#go').onclick=go;$('#pin').onkeydown=e=>{if(e.key==='Enter')go()};setTimeout(()=>$('#pin').focus(),100)}
 
 // ---- 分頁：生圖／歷史紀錄／設定（效能、背景、排隊在上面正中間的浮動按鈕）
-const TABS=[['gen','<i class="tic">🎨 </i>Comfy',rGen,''],['sd','<i class="tic">⚡ </i>Stable',rSd,''],['sing','<i class="tic">🎤 </i>AI 唱歌',rSing,''],['cmp','<i class="tic">🧪 </i>比較',rCmp,''],['hist','歷史',rHist,''],['ig','<i class="tic">⬇ </i>下載',rIg,''],['set','設定',rSet,'tset']];
+const TABS=[['gen','<i class="tic">🎨 </i>Comfy',rGen,''],['sd','<i class="tic">⚡ </i>Stable',rSd,''],['cmp','<i class="tic">🧪 </i>比較',rCmp,''],['hist','歷史',rHist,''],['ig','<i class="tic">⬇ </i>下載',rIg,''],['set','設定',rSet,'tset']];
 let CUR=new URLSearchParams(location.search).get('tab')||LS.get('tab','gen'),TIMER=null;if(!TABS.find(x=>x[0]===CUR))CUR='gen';
 function tabs(){$('#tabs').innerHTML=TABS.map(([k,n,_f,c])=>`<button data-t="${k}" class="${k===CUR?'on':''} ${c}">${n}${k==='gen'?'<em id="nrun" hidden></em>':''}</button>`).join('');
   $$('#tabs button').forEach(b=>b.onclick=()=>{CUR=b.dataset.t;LS.set('tab',CUR);tabs();show();scrollTo(0,0)});hh();if(typeof cuBadge==='function'&&CUI)cuBadge()}
@@ -2349,82 +2349,6 @@ async function igckPaint(n){const e=$("#igckS");if(!e)return;let j=null;try{j=aw
 let SDI=null,SDK=LS.get('sdk','fastwan'),SDR='',SDLOG=false;
 const sdP=()=>(SDI&&SDI.presets||[]).find(p=>p.key===SDK)||(SDI&&SDI.presets||[])[0];
 // ================= 🎤 AI 唱歌實驗室（V0.4.61）：一支影片、好幾種方法一起跑，比哪一種真的找得到「主播自己在唱」
-let SG={st:null,runs:null,run:'',R:null,vsel:LS.get('sgv','')};
-const sgT=x=>{x=Math.max(0,Math.round(+x||0));const h=x/3600|0,m=(x%3600)/60|0,s_=x%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s_).padStart(2,'0')};
-const SG_M=[['M1','AST（混音）'],['M2','CLAP（混音）'],['M3','人聲＋伴奏能量'],['M4','音高穩定（人聲）'],['M5','AST（人聲）'],['M6','CLAP（人聲）'],['F','綜合投票']];
-async function rSing(again){let st;try{st=await api('/api/sing')}catch(e){if(!again)$('#v').innerHTML='<div class="gcard">連不到電腦</div>';return}
-  if(CUR!=='sing')return;SG.st=st;if(!again||!$('#sgRoot')){sgBuild();return}sgTop();
-  if(st.running&&st.kind==='run'&&st.prog&&st.prog.stage==='done'||(!st.running&&SG._wasRun)){SG._wasRun=false;sgLoadRuns(true)}if(st.running&&st.kind==='run')SG._wasRun=true}
-function sgBuild(){$('#v').innerHTML=`<div id="sgRoot">
-  <section class="gcard"><b style="font-size:17px;color:var(--strong)">🎤 AI 唱歌實驗室</b><div class="mu" style="font-size:13px;margin-top:4px">一支直播影片，用好幾種 AI 方法各跑一次，比較哪一種真的找得到<b>主播自己在唱歌</b>的時間（不是背景音樂在唱）。跟其他功能完全分開：模型、結果都放在自己的資料夾（Data\\singlab）。分析時 Comfy 生圖會先等。</div></section>
-  <section class="gcard" id="sgPrep"></section><section class="gcard" id="sgPick"></section><section class="gcard" id="sgRun"></section>
-  <section class="gcard"><div class="row" style="align-items:center;gap:8px"><b style="flex:1">④ 結果比較</b><select id="sgRuns" style="max-width:60%"></select></div><div id="sgRes" class="mu" style="margin-top:8px">還沒有分析過</div></section></div>`;
-  sgTop();sgLoadRuns()}
-function sgTop(){const st=SG.st||{},ck=st.check||{},M=ck.models||{},L=ck.libs||{},run=st.running,pr=st.prog||{};
-  const need=Object.entries(M).filter(([k,v])=>!v.ok),gb=Object.values(M).reduce((a,v)=>a+(v.gb||0),0);
-  const lib=k=>{const v=L[k];return `<span style="color:${v&&!/沒有/.test(v)?'var(--green,#45d483)':'var(--bad,#ff4d6d)'}">${k} ${esc(v||'?')}</span>`};
-  $('#sgPrep').innerHTML=`<b>① 準備（只要做一次）</b>
-    <div class="mu" style="font-size:12.5px;margin:6px 0">${ck.err?'⚠ '+esc(ck.err):st.python?`用 ComfyUI 的 Python 跑（只借它的 torch，不裝東西進去）：Python ${esc(ck.python||'?')}｜${ck.cuda?'🟢 顯示卡 '+esc(ck.gpu||''):'🔴 沒有用到顯示卡'}<br>${['torch','torchaudio','transformers','huggingface_hub','hdemucs'].map(lib).join('　')}`:'檢查中…（ComfyUI 要開著）'}</div>
-    ${ck.err&&/Python/.test(ck.err)?`<div class="row" style="gap:6px;margin:6px 0"><input id="sgPy" placeholder="ComfyUI 的 python.exe，例如 T:\\…\\ComfyUI\\.venv\\Scripts\\python.exe" style="flex:1;min-width:0"><button class="pill" id="sgPyS">💾</button></div>`:''}
-    <div class="pfdt">${Object.entries(M).map(([k,v])=>`<div><span>${v.ok?'✔':'⬜'} ${esc(v.what)}</span><b style="font-weight:600">${esc(v.repo)}（${v.gb} GB）</b></div>`).join('')}</div>
-    <button class="btn" id="sgDl" style="width:100%;margin-top:8px" ${run?'disabled':''}>${!Object.keys(M).length?'⬇ 一次下載全部模型（約 3.3 GB）':need.length?`⬇ 一次下載全部模型（還缺 ${need.length} 個，共約 ${gb.toFixed(1)} GB）`:'✔ 模型都下載好了（按這裡重新檢查／補下載）'}</button>
-    ${run&&st.kind==='download'?`<div class="mu" style="font-size:12.5px;margin-top:6px">${pr.pct!=null?pr.pct+'%　':''}${esc(pr.msg||'下載中…')}</div>`:''}`;
-  const V=st.videos||[];if(!SG.vsel||!V.some(x=>x.f===SG.vsel))SG.vsel=V[0]?V[0].f:'';
-  $('#sgPick').innerHTML=`<b>② 選影片</b><div class="mu" style="font-size:12.5px;margin:4px 0">把影片放進這個資料夾（只看這一層，不會碰別的地方）：</div>
-    <div class="row" style="gap:6px"><input id="sgDir" value="${esc(st.vdir||'')}" style="flex:1;min-width:0"><button class="pill" id="sgDirS">💾 換資料夾</button></div>
-    <div style="margin-top:8px">${V.length?V.map(v=>`<label class="row" style="gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid rgba(128,128,128,.15)"><input type="radio" name="sgv" value="${esc(v.f)}" ${v.f===SG.vsel?'checked':''}><span style="flex:1;word-break:break-all">${esc(v.f)}</span><span class="mu" style="font-size:12px">${fmtB(v.size)}</span></label>`).join(''):'<div class="mu">這個資料夾還沒有影片</div>'}</div>`;
-  const stg={audio:'抽聲音',M1:'M1 AST（混音）',M2:'M2 CLAP（混音）',sep:'人聲分離',M3:'M3 能量',M4:'M4 音高',M5:'M5 AST（人聲）',M6:'M6 CLAP（人聲）',sv:'聲紋',lyrics:'Whisper 聽歌詞',song:'查歌名',done:'做完了'};
-  $('#sgRun').innerHTML=`<b>③ 開始</b><div class="mu" style="font-size:12.5px;margin:4px 0">按一次就從頭跑到尾（3 小時的影片大概要 30～60 分鐘；跑的時候 Comfy 生圖先等）。${st.gen_busy?'<b style="color:#f0ad4e">Comfy 正在生圖，做完才能開始。</b>':''}</div>
-    ${run&&st.kind==='run'?`<div style="margin:6px 0"><b>${esc(st.video)}</b>：${esc(stg[pr.stage]||pr.stage||'準備中')} ${pr.pct!=null?pr.pct+'%':''}　<span class="mu">${pr.el?sgT(pr.el):''}</span></div>
-      <div style="height:8px;border-radius:4px;background:rgba(128,128,128,.2);overflow:hidden"><div style="height:100%;width:${Math.max(2,(Object.keys(stg).indexOf(pr.stage)+(pr.pct||0)/100)/(Object.keys(stg).length-1)*100)}%;background:#b48cff"></div></div>
-      <details style="margin-top:6px"><summary class="mu" style="font-size:12.5px;cursor:pointer">過程</summary><pre style="white-space:pre-wrap;font-size:11.5px;max-height:220px;overflow:auto">${esc((pr.log||[]).slice(-30).join('\n'))}</pre></details>
-      <button class="btn" id="sgStop" style="width:100%;margin-top:6px;background:#ff4d6d">■ 停止</button>`
-    :`<button class="btn" id="sgGo" style="width:100%" ${!SG.vsel||run||st.gen_busy?'disabled':''}>▶ 開始分析${SG.vsel?'：'+esc(SG.vsel):''}</button>`}`;
-  $('#sgDl').onclick=async()=>{const r=await api('/api/sing',{a:'download'});if(!r.ok)toast(r.message||'失敗',5000);else{SG.st=r;sgTop()}};
-  const py=$('#sgPyS');if(py)py.onclick=async()=>{const v=$('#sgPy').value.trim().replace(/^"|"$/g,'');if(!v)return;const r=await api('/api/settings',{sing_python:v});await api('/api/sing',{a:'check'});toast(r.ok===false?(r.message||'失敗'):'存好了，重新檢查中…',4000);setTimeout(()=>rSing(true),4000)};
-  $('#sgDirS').onclick=async()=>{const r=await api('/api/sing',{a:'dir',path:$('#sgDir').value.trim()});if(!r.ok)return toast(r.message||'失敗',4000);SG.st=r;sgTop();toast('換好了')};
-  $$('[name=sgv]').forEach(x=>x.onchange=()=>{SG.vsel=x.value;LS.set('sgv',x.value);sgTop()});
-  const g=$('#sgGo');if(g)g.onclick=async()=>{const r=await api('/api/sing',{a:'start',video:SG.vsel});if(!r.ok)return toast(r.message||'失敗',5000);SG.st=r;sgTop()};
-  const sp=$('#sgStop');if(sp)sp.onclick=async()=>{if(!confirm('停止這次分析？（做到一半的結果會留著）'))return;SG.st=await api('/api/sing',{a:'stop'});sgTop();sgLoadRuns(true)}}
-async function sgLoadRuns(pick){const r=await api(U('/api/sing',{a:'runs'}));SG.runs=r.runs||[];const sel=$('#sgRuns');if(!sel)return;
-  if(pick||!SG.run||!SG.runs.some(x=>x.run===SG.run))SG.run=SG.runs[0]?SG.runs[0].run:'';
-  sel.innerHTML=SG.runs.map(x=>`<option value="${esc(x.run)}" ${x.run===SG.run?'selected':''}>${esc(x.started||x.run)}｜${esc(x.video||'')}｜${x.finished?x.n+' 首':'沒做完'}</option>`).join('')||'<option>還沒有</option>';
-  sel.onchange=()=>{SG.run=sel.value;sgShow()};sgShow()}
-async function sgShow(){const box=$('#sgRes');if(!SG.run){box.innerHTML='還沒有分析過';return}
-  let R;try{R=await api(U('/api/sing',{a:'result',run:SG.run}))}catch(e){box.textContent='讀不到';return}if(!R.ok){box.textContent=R.message||'讀不到';return}SG.R=R;
-  const T0=(R.grid||[0,5,0]),N=T0[2]||0,dur=R.dur||N*5,Mx=R.methods||{},Lb=R.labels||{};
-  // 所有方法找到的段落合在一起（重疊的併成一段）→ 給使用者聽、打 👍👎
-  let all=[];Object.entries(Mx).forEach(([k,m])=>(m.segs||[]).forEach(s=>all.push([s[0],s[1]])));all.sort((a,b)=>a[0]-b[0]);const U_=[];all.forEach(s=>{const l=U_[U_.length-1];if(l&&s[0]<=l[1])l[1]=Math.max(l[1],s[1]);else U_.push([s[0],s[1]])});
-  const hit=(k,a,b)=>{const m=Mx[k];if(!m||!m.on)return 0;let n=0,c=0;for(let i=0;i<N;i++){const t=T0[0]+i*T0[1];if(t+5>=a&&t<=b){c++;if(m.on[i]==='1')n++}}return c?n/c:0};
-  const lab=s=>Lb[s[0].toFixed(1)+'-'+s[1].toFixed(1)]||0;const F=R.final||[];
-  const score=SG_M.filter(([k])=>Mx[k]).map(([k,nm])=>{let tp=0,fp=0,fn=0;U_.forEach(s=>{const l=lab(s);if(!l)return;const h=hit(k,s[0],s[1])>=0.5;if(l>0){h?tp++:fn++}else if(h)fp++});
-    return {k,nm,sec:(R.sec||{})[k==='F'?'':k],n:(Mx[k].segs||[]).length,tp,fp,fn,err:(R.err||{})[k]}});
-  const nl=Object.keys(Lb).length;
-  box.innerHTML=`<div class="mu" style="font-size:12.5px">${esc(R.video||'')}｜${sgT(dur)}｜${R.finished?'做完 '+esc(R.finished):'<b style="color:#f0ad4e">沒做完</b>'}｜${esc(R.dev||'')}${Object.keys(R.err||{}).length?'<br><span style="color:var(--bad,#ff4d6d)">出錯：'+Object.entries(R.err).map(([k,v])=>esc(k+'：'+v.slice(0,120))).join('；')+'</span>':''}</div>
-  <video id="sgVid" src="${U('/api/sing_file',{f:R.video})}" controls playsinline preload="metadata" style="width:100%;max-height:40vh;margin-top:8px;border-radius:10px;background:#000"></video>
-  ${R.vocals?`<div class="mu" style="font-size:12px;margin-top:4px">🎙 分離出來的人聲：<audio id="sgVoc" src="${U('/api/sing_file',{run:R.run})}" controls preload="none" style="height:30px;vertical-align:middle;max-width:60%"></audio></div>`:''}
-  <div style="margin-top:10px"><b>時間軸</b> <span class="mu" style="font-size:12px">（紫色＝這個方法說在唱；點一下跳過去播）</span><canvas id="sgTl" style="width:100%;display:block;margin-top:4px;cursor:pointer"></canvas></div>
-  <div style="margin-top:10px"><b>哪一種方法準？</b> <span class="mu" style="font-size:12px">（你在下面聽過、按了 👍👎 的 ${nl} 段來算）</span>
-  <table style="width:100%;font-size:12.5px;margin-top:4px;border-collapse:collapse"><tr class="mu"><th style="text-align:left">方法</th><th>花幾秒</th><th>找到幾段</th><th>對（👍有抓到）</th><th>漏（👍沒抓到）</th><th>錯（👎卻抓了）</th></tr>
-  ${score.map(x=>`<tr style="border-top:1px solid rgba(128,128,128,.15)"><td>${x.k} ${esc(x.nm)}${x.err?' <span style="color:var(--bad)">✖</span>':''}</td><td style="text-align:center">${x.sec!=null?Math.round(x.sec):'—'}</td><td style="text-align:center">${x.n}</td><td style="text-align:center;color:var(--green,#45d483)">${x.tp}</td><td style="text-align:center;color:#f0ad4e">${x.fn}</td><td style="text-align:center;color:var(--bad,#ff4d6d)">${x.fp}</td></tr>`).join('')}</table></div>
-  <div style="margin-top:10px"><b>聽聽看：所有方法找到的段落（${U_.length} 段）</b><div class="mu" style="font-size:12px">按 ▶ 從那裡播，聽完按 👍（主播自己在唱）或 👎（不是），上面的表就會算出哪個方法準。</div>
-  ${U_.map(s=>{const f=F.find(x=>x.a<s[1]&&x.b>s[0]),l=lab(s),ks=SG_M.filter(([k])=>Mx[k]&&hit(k,s[0],s[1])>=0.5).map(([k])=>k);
-    return `<div style="padding:8px 0;border-top:1px solid rgba(128,128,128,.15)"><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><button class="pill" data-sgp="${s[0]}">▶ ${sgT(s[0])}</button><span class="mu" style="font-size:12px">～${sgT(s[1])}（${Math.round((s[1]-s[0])/60*10)/10} 分）</span>
-      <span style="flex:1"></span><button class="pill ${l>0?'acc':''}" data-sgl="1" data-a="${s[0]}" data-b="${s[1]}">👍</button><button class="pill ${l<0?'acc':''}" data-sgl="-1" data-a="${s[0]}" data-b="${s[1]}">👎</button></div>
-      <div style="font-size:12px;margin-top:3px">${ks.map(k=>`<span class="pill" style="padding:1px 6px;font-size:11px;${k==='F'?'background:#b48cff;color:#0b0e13':''}">${k}</span>`).join(' ')}
-      ${f&&f.sim!=null?`<span class="mu">　🗣 聲紋像主播 ${f.sim}</span>`:''}${f&&f.vr!=null?`<span class="mu">　🎙 人聲比伴奏 ${f.vr>0?'+':''}${f.vr} dB</span>`:''}</div>
-      ${f&&(f.song||f.lyrics)?`<div style="font-size:12px;margin-top:3px">${f.song?'🎵 <b>'+esc(f.song)+'</b> '+esc(f.art||''):'🎵 查不到歌名'}${f.lyrics?'<div class="mu" style="font-size:11.5px">'+esc(f.lyrics.slice(0,120))+'</div>':''}</div>`:''}</div>`}).join('')||'<div class="mu">沒有找到</div>'}</div>`;
-  const cv=$('#sgTl'),rows=SG_M.filter(([k])=>Mx[k]),rh=18,lw=118,W=cv.clientWidth||600,H=rows.length*rh+18,dpr=devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;cv.style.height=H+'px';
-  const c=cv.getContext('2d');c.scale(dpr,dpr);c.font='11px sans-serif';const X=t=>lw+(W-lw-4)*t/Math.max(1,dur);
-  rows.forEach(([k,nm],r)=>{const y=r*rh;c.fillStyle='rgba(128,128,128,.12)';c.fillRect(lw,y+3,W-lw-4,rh-6);c.fillStyle=k==='F'?'#b48cff':'#8a6fd1';const on=Mx[k].on||'';
-    for(let i=0;i<on.length;i++)if(on[i]==='1'){const t=T0[0]+i*T0[1];c.fillRect(X(t),y+3,Math.max(1,X(t+T0[1])-X(t)),rh-6)}
-    c.fillStyle=getComputedStyle(document.body).color;c.fillText(k+' '+nm,2,y+rh-6)});
-  U_.forEach(s=>{const l=lab(s);if(!l)return;c.fillStyle=l>0?'#45d483':'#ff4d6d';c.fillRect(X(s[0]),H-12,Math.max(2,X(s[1])-X(s[0])),8)});
-  c.fillStyle='rgba(128,128,128,.8)';for(let t=0;t<=dur;t+=1800)c.fillText(sgT(t),X(t),H-1);
-  cv.onclick=e=>{const r=cv.getBoundingClientRect(),x=e.clientX-r.left;if(x<lw)return;sgPlay((x-lw)/(W-lw-4)*dur)};
-  $$('[data-sgp]',box).forEach(b=>b.onclick=()=>sgPlay(+b.dataset.sgp));
-  $$('[data-sgl]',box).forEach(b=>b.onclick=async()=>{const v=+b.dataset.sgl,a=+b.dataset.a,bb=+b.dataset.b,cur=lab([a,bb]);const r=await api('/api/sing',{a:'label',run:SG.run,sa:a,sb:bb,v:cur===v?0:v});if(r.ok)sgShow()})}
-function sgPlay(t){const v=$('#sgVid');if(!v)return;v.currentTime=Math.max(0,t);v.play().catch(()=>{});v.scrollIntoView({behavior:'smooth',block:'center'})}
 async function rSd(again){let r;try{r=await api('/api/sd')}catch(e){if(!again)$('#v').innerHTML='<div class="gcard">連不到電腦</div>';return}
   if(CUR!=='sd')return;SDI=r;if(!again||!$('#sdRoot')){sdBuild();return}sdSt();sdMod();sdRes()}
 function sdBuild(){const P=sdP();if(P)SDK=P.key;

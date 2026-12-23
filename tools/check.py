@@ -23,7 +23,6 @@ def t_compile():
         if isinstance(n, _ast.Import): dep |= {a.name for a in n.names}
     local = {f.stem for f in APP.glob('*.py')}; ok = {'builtins', 'faulthandler', 'PySide6', 'runpy', '_deps'}
     for f in APP.glob('*.py'):
-        if f.name == 'singlab.py': continue   # V0.4.61 這支用 ComfyUI 的 Python 跑，不在 EXE 裡
         for n in _ast.walk(_ast.parse(f.read_text(encoding='utf-8'))):
             for x in ([a.name for a in n.names] if isinstance(n, _ast.Import) else [n.module] if isinstance(n, _ast.ImportFrom) and n.module and not n.level else []):
                 if x.split('.')[0] in local | ok: continue
@@ -959,18 +958,6 @@ def t_video(E, F, img):
     for _ in range(300):
         time.sleep(0.1)
         if E.db.one('SELECT state FROM gen_jobs WHERE id=?', (j9,))['state'] in ('done', 'fail'): break
-    import singlab as _sl   # V0.4.61 🎤 AI 唱歌實驗室
-    _T = _sl.grid(16000 * 600); _on = ([0] * 20 + [1] * 40 + [0] * 10 + [1] * 3 + [0] * 20); _on += [0] * (len(_T) - len(_on))
-    assert _sl.segs_from(_on, _T) == [(100.0, 305.2, 1.0)], _sl.segs_from(_on, _T)
-    (E.sing_vdir() / 'a.mp4').write_bytes(b'0' * 10); assert [v['f'] for v in E.sing_videos()] == ['a.mp4'] and E.sing_video_path('../a.mp4').name == 'a.mp4'
-    _rd = E.sing_root() / 'runs' / '20261216_x'; _rd.mkdir(parents=True, exist_ok=True); (_rd / 'results.json').write_text(json.dumps({'video': 'a.mp4', 'final': [{'a': 1, 'b': 2}], 'methods': {}}), encoding='utf-8')
-    assert E.sing_runs()[0]['n'] == 1 and E.sing_label('20261216_x', 100, 305.2, 1) == {'100.0-305.2': 1} and E.sing_result('20261216_x')['labels'] == {'100.0-305.2': 1}
-    import types; _pb = pathlib.Path(tempfile.mkdtemp()) / 'Comfy Desktop' / 'ComfyUI'; (_pb / '.venv' / 'bin').mkdir(parents=True); (_pb / '.venv' / 'bin' / 'python').write_text('x'); (_pb / 'models' / 'checkpoints').mkdir(parents=True)   # V0.4.62 找 ComfyUI 的 Python
-    Fp = types.SimpleNamespace(cfg={}, comfy_st={'stats': {'system': {'argv': ['C:/Program Files/ComfyUI/resources/ComfyUI/main.py']}}}, _models_dirs=lambda f: [str(_pb / 'models' / f)])
-    assert type(E).sing_python(Fp) == str(_pb / '.venv' / 'bin' / 'python'), type(E).sing_python(Fp)
-    Fp2 = types.SimpleNamespace(cfg={}, comfy_st={'stats': {'system': {'argv': ['main.py', '--base-directory', str(_pb)]}}}, _models_dirs=lambda f: [])
-    assert type(E).sing_python(Fp2) == str(_pb / '.venv' / 'bin' / 'python')
-    print('    ✔ 🎤 AI 唱歌：切歌、影片清單、結果、👍👎')
     pr = subprocess.run([fp, '-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', str(out)], capture_output=True, text=True).stdout.split()
     assert 'video' in pr and 'audio' in pr, pr
     F.STATE['info'].clear(); E.info_fresh.discard('UNETLoader'); E.comfy_info.pop('UNETLoader', None)

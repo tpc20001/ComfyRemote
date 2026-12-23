@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.63",
+  "date": "2026-12-24",
+  "items": [
+   "拿掉 🎤 AI 唱歌分頁（TikLive 那邊已經做成功，這裡不需要了）|Removed the AI singing tab (TikLive has its own working lab now)"
+  ]
+ },
+ {
   "version": "0.4.62",
   "date": "2026-12-16",
   "items": [
