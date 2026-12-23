@@ -916,6 +916,22 @@ def t_tpl(E, F):
     P = F.STATE['prompts'][n0]; V = {v['class_type']: v['inputs'] for v in P.values()}
     assert V['CLIPTextEncode']['text'] == 'A dog dances in the rain.' and V['MiniMaxH3ImageToVideo']['width'] == 1344, V   # 子圖外面節點上的值（照子圖輸入順序）
     print('    ✔ 官方範本（子圖）→ 流程 → 送出')
+    # V0.4.64 🧑 影片換人（H3 Character Swap）：兩張輸入（照片＋影片）、預設開 Turbo、放大／長片開關那段沒節點時整段拿掉
+    _I = json.load(open(KIT / 'tools' / 'testdata' / 'object_info.json', encoding='utf-8')); get = _I.get
+    raw = json.loads((KIT / 'tools' / 'testdata' / 'video_minimax_h3_character_swap.json').read_text(encoding='utf-8'))
+    raw = E._h3_defaults(raw, 'video_minimax_h3_character_swap', '🧑 影片換人（換成照片裡的人）')
+    assert any('影片換人' in n['widgets_values'][0] or 'Replace the person' in str(n.get('widgets_values')) for n in raw['nodes'] if n.get('type') == 'PrimitiveStringMultiline'), '預設字要換成中性的'
+    sw = comfy.load_workflow(json.dumps(raw))
+    api, _ = comfy.prepare(sw, ['face.png', 'clip.mp4'], '', get_info=get)   # 不打字也能跑（blank_ok）
+    cls = {v['class_type'] for v in api.values()}
+    assert 'MiniMaxH3ReferenceToVideo' in cls and 'LoraLoaderModelOnly' in cls, cls
+    assert 'LatentUpscaleModelLoader' not in cls and 'MiniMaxH3ContextWindows' not in cls, '放大／長片那段沒開 → 要整段拿掉'
+    r2v = next(v for v in api.values() if v['class_type'] == 'MiniMaxH3ReferenceToVideo')['inputs']
+    assert comfy.is_link(r2v.get('ref_videos.ref_video_0')) and comfy.is_link(r2v.get('ref_images.ref_image_0')), r2v
+    sch = next(v for v in api.values() if v['class_type'] == 'BasicScheduler')['inputs']
+    stn = api[str(sch['steps'][0])]['inputs']['value']; assert stn == 4, ('Turbo 應該是 4 步', stn)
+    assert next(v for v in api.values() if v['class_type'] == 'PrimitiveStringMultiline')['inputs']['value'].startswith('Replace the person')
+    print('    ✔ 🧑 影片換人（H3 換角色）：兩張輸入、Turbo 4 步、放大段自動拿掉')
 
 
 def t_video(E, F, img):

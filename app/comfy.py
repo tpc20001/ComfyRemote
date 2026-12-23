@@ -515,6 +515,32 @@ def summary(api):
             'seeds': len(A['seeds']), 'outputs': [f'{k} {cls(k)}' for k in A['outputs']], 'nodes': len(api)}
 
 
+def fold_switches(api):
+    """ComfySwitchNode 的開關是固定的 True／False（PrimitiveBoolean）→ 直接接到選中的那一邊，沒選的那一邊用不到的節點拿掉。
+    ComfyUI 自己本來就只算選中的那邊，但送出時會檢查「所有節點都要存在」：舊版 ComfyUI 沒有的節點在沒選的那邊也會被擋."""
+    api = dict(api)
+    for _ in range(50):
+        hit = None
+        for k, v in api.items():
+            if v.get('class_type') != 'ComfySwitchNode': continue
+            ins = v.get('inputs') or {}; sw = ins.get('switch')
+            if is_link(sw):
+                b = api.get(str(sw[0])) or {}
+                if b.get('class_type') != 'PrimitiveBoolean' or is_link((b.get('inputs') or {}).get('value')): continue
+                sw = (b.get('inputs') or {}).get('value')
+            if not isinstance(sw, bool): continue
+            tgt = ins.get('on_true' if sw else 'on_false')
+            if is_link(tgt): hit = (k, tgt); break
+        if not hit: break
+        k, tgt = hit
+        for v in api.values():
+            for nm, x in list((v.get('inputs') or {}).items()):
+                if is_link(x) and str(x[0]) == str(k): v['inputs'][nm] = [tgt[0], tgt[1]]
+        api.pop(k, None)
+    outs = [k for k in analyze(api)['outputs'] if k in api]
+    return prune(api, outs) if outs else api
+
+
 def _build(wf, image_name='', prompt='', negative='', get_info=None, need_image=True, blank=None):
     """一般格式→API、換讀圖節點、填提示詞、只留輸出用得到的節點。回傳 (api, analyze 結果, 說明)。
     image_name：一張（字串）或好幾張（清單）。好幾個讀圖節點時照節點編號由小到大：第 1 張給第一個（圖一）、第 2 張給第二個（圖二）…"""
@@ -571,6 +597,7 @@ def prepare(wf, image_name='', prompt='', negative='', seed=-1, get_info=None, p
     sd = int(seed) if seed is not None and int(seed) >= 0 else random.randint(1, 2 ** 50)
     for k, s in A['seeds']:
         if s in (api.get(k, {}).get('inputs') or {}) and not is_link(api[k]['inputs'][s]): api[k]['inputs'][s] = sd
+    if any(v.get('_missing') for v in api.values()): api = fold_switches(api)   # V0.4.64 沒有的節點如果在「關著的開關」那一邊（例如沒開的放大）→ 那一邊整段拿掉，不擋
     miss = sorted({v['class_type'] for v in api.values() if v.get('_missing')})
     if miss: raise ComfyError('ComfyUI 沒有這些節點（缺自訂節點？）：' + '、'.join(miss))
     for v in api.values(): v.pop('_meta', None); v.pop('_missing', None)

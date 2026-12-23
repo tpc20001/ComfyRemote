@@ -708,6 +708,7 @@ class Engine:
     # ---- 從 ComfyUI 內建的官方範本做流程（例如 MiniMax H3）：ComfyUI 本身就有範本檔（/templates/名字.json），抓下來、子圖展開、改成適合這台的預設
     TEMPLATES = [('video_minimax_h3_i2v', 'H3 照片動起來'), ('video_minimax_h3_multiframe_reference', 'H3 照片動起來（臉穩定）'), ('video_minimax_h3_multiframe_reference', 'H3 照片動起來（臉穩定＋聲音）'), ('video_minimax_h3_t2v', 'H3 文字生影片'), ('video_minimax_h3_i2v', 'H3 圖生影片'), ('video_minimax_h3_r2v', 'H3 參考生影片'),
                  ('video_minimax_h3_fun_controlnet_union', 'H3 照影片動作重做'),
+                 ('video_minimax_h3_character_swap', '🧑 影片換人（換成照片裡的人）'),   # V0.4.64 MiniMax H3 換角色 LoRA：影片裡的人換成照片的人，動作、背景、鏡頭不變（朋友推薦的 H3，皮膚很真）
                  ('video_wan21_scail2_character_replacement_int8', '🕺 影片換角色（換掉影片裡的人）'),   # V0.4.23 換 INT8 版（RTX 30 沒有 fp8 運算，int8 比較快）   # V0.4.18 SCAIL-2：跳舞影片＋一張照片 → 影片裡的人換成照片的人，背景、動作不變（官方範本，核心節點就能跑）
                  ('video_wan_animate2_distilled', '🕺 照片照著影片跳（Wan Animate 2）'),
                  ('video_capybara_v0_1_video_edit', '👗 影片換裝（打字改衣服、顏色、配件）'),   # V0.4.28 獨立功能：影片＋一句話 → 人、動作、背景不變，只改說的那樣（Capybara，核心節點）   # V0.4.23 換蒸餾 INT8 版（步數少、快）            # V0.4.18 照片裡的人（或狗）照影片的動作跳，背景照提示詞
@@ -965,6 +966,8 @@ class Engine:
 
     SIMPLE_NAME = 'H3 照片動起來'
     # V0.2.40 照 MiniMax 官方提示詞指南（I2VA）：第一行固定的對齊句，空一行，再寫 integrated_multimodal_description／overall_soundscape／non_diegetic_music
+    SWAP_TPL = ('Replace the person in <Video 1> with the person in <Picture 1>. Match their face, hairstyle and skin tone exactly, with natural realistic skin. {action} '
+                'Keep the original background, clothing, body movements, hand gestures, camera motion and timing unchanged.')
     SIMPLE_TPL = ('For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\n'
                   'integrated_multimodal_description: [Shot 1] Live-action, the person shown in <Picture 1> {action}. The video starts exactly from <Picture 1>: keep the same person, '
                   'face, hairstyle, outfit, background, lighting, colors and framing. Natural, smooth and realistic motion. Static camera, one continuous shot, no new people, no on-screen text.\n'
@@ -1082,7 +1085,7 @@ class Engine:
                     if lab == 'duration' and name in (cls.SIMPLE_NAME, cls.FACE_NAME, cls.VOICE_NAME, cls.FL_NAME) and k < len(wv): wv[k] = 4      # 照片動起來：預設 4 秒
                     k += 1
             t = str(n.get('title') or '')
-            if n.get('type') == 'PrimitiveBoolean' and 'lightning' in t.lower() and isinstance(wv, list) and wv: wv[0] = True
+            if n.get('type') == 'PrimitiveBoolean' and ('lightning' in t.lower() or 'turbo mode' in t.lower()) and isinstance(wv, list) and wv: wv[0] = True   # V0.4.64 預設開 Turbo（4 步，快很多）
             if n.get('type') == 'LoadVideo': n['title'] = '🎬 原影片（照它的動作）'
             if n.get('type') == 'ResolutionSelector' and ('i2v' in tpl or name in (cls.FACE_NAME, cls.VOICE_NAME)) and isinstance(wv, list) and wv: wv[0] = comfy.MATCH_ASPECT   # 圖生影片：預設比例跟原圖一樣
             if name in (cls.FACE_NAME, cls.VOICE_NAME) and n.get('type') == 'PrimitiveFloat' and 'duration' in t.lower() and isinstance(wv, list) and wv: wv[0] = 4
@@ -1102,6 +1105,14 @@ class Engine:
         if name == cls.SIMPLE_NAME:                                          # 只打動作：程式自己包成 H3 的提示詞；影片比例自動跟照片一樣
             wf.setdefault('extra', {})['cr'] = {'simple': True, 'prompt_tpl': cls.SIMPLE_TPL,
                                                 'placeholder': '要他做什麼動作？例如：揮手、轉頭對鏡頭微笑、慢慢走過來'}
+        if 'character_swap' in tpl:                                        # V0.4.64 影片換人：影片＝動作來源，照片＝要換成的人
+            for n in nodes:
+                if n.get('type') == 'LoadVideo': n['title'] = '🎬 原影片（動作、背景、鏡頭都照它）'
+                if n.get('type') == 'LoadImage' and 'Picture 1' in str(n.get('title') or ''): n['title'] = '🧑 要換成誰（一張臉清楚的正面照）'
+                if n.get('type') == 'PrimitiveStringMultiline' and isinstance(n.get('widgets_values'), list) and n['widgets_values']:
+                    n['widgets_values'][0] = cls.SWAP_TPL   # 把範本那一長串「copper pilot」預設字換成中性的
+            wf.setdefault('extra', {}).setdefault('cr', {}).update({'blank_ok': True, 'prompt_tpl': cls.SWAP_TPL,
+                'placeholder': '不用打字也行。要補充的話例如：換上她原本的長髮、表情自然一點'})
         if 'fun_controlnet' in tpl:                                          # 參考圖：接到 MiniMaxH3ReferenceToVideo 的 ref_image_0
             r2v = next((n for n in nodes if n.get('type') == 'MiniMaxH3ReferenceToVideo'), None)
             ins = (r2v or {}).get('inputs') or []

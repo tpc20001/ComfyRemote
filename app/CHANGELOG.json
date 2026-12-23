@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.64",
+  "date": "2026-12-24",
+  "items": [
+   "🧑 影片換人：影片裡的人換成照片的人，背景動作鏡頭不變（MiniMax H3 換角色，朋友推薦的那個）；順便讓舊 ComfyUI 沒有的放大節點不會擋送出|Video person-swap via MiniMax H3 Character Swap; skip missing upscale nodes behind off switches"
+  ]
+ },
+ {
   "version": "0.4.63",
   "date": "2026-12-24",
   "items": [
