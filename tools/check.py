@@ -932,6 +932,20 @@ def t_tpl(E, F):
     stn = api[str(sch['steps'][0])]['inputs']['value']; assert stn == 4, ('Turbo 應該是 4 步', stn)
     assert next(v for v in api.values() if v['class_type'] == 'PrimitiveStringMultiline')['inputs']['value'].startswith('Replace the person')
     print('    ✔ 🧑 影片換人（H3 換角色）：兩張輸入、Turbo 4 步、放大段自動拿掉')
+    Gh = dict(_I)   # V0.4.71 真機上「放大／長片」那些節點是存在的，但沒開又沒下載模型 → 送出前要先整段拿掉，不然 ComfyUI 驗證會擋（#921）
+    Gh['LatentUpscaleModelLoader'] = {'input': {'required': {'model_name': [['別的.safetensors']]}}, 'input_order': {'required': ['model_name']}}
+    Gh['MiniMaxH3ContextWindows'] = {'input': {'required': {'model': ['MODEL'], 'context_length': ['INT', {}], 'context_overlap': ['INT', {}], 'fuse_method': [['pyramid']], 'a': ['BOOLEAN', {}], 'b': ['BOOLEAN', {}], 'c': ['INT', {}], 'd': ['INT', {}]}}, 'input_order': {'required': ['model', 'context_length', 'context_overlap', 'fuse_method', 'a', 'b', 'c', 'd']}}
+    Gh['MiniMaxH3LatentUpscaleWithModel'] = {'input': {'required': {'width': ['INT', {}], 'height': ['INT', {}], 'model': ['UPSCALE_MODEL'], 'samples': ['LATENT']}}, 'input_order': {'required': ['width', 'height', 'model', 'samples']}}
+    swr = comfy.load_workflow(json.dumps(E._h3_defaults(json.loads((KIT / 'tools' / 'testdata' / 'video_minimax_h3_character_swap.json').read_text(encoding='utf-8')), 'video_minimax_h3_character_swap', '🧑 影片換人（換成照片裡的人）')))
+    aoff, _ = comfy.prepare(swr, ['f.png', 'c.mp4'], '', get_info=Gh.get, params={'162.value': False, '150.value': False, '146.value': True})
+    assert 'LatentUpscaleModelLoader' in {v['class_type'] for v in aoff.values()}, '節點存在時 prepare 還不會砍（送出前才砍）'   # 真機就是這樣：#921 的根源
+    aoff = comfy.fold_switches(aoff)   # 送出前這一刀（_gen_job 裡做的）
+    coff = {v['class_type'] for v in aoff.values()}
+    assert 'LatentUpscaleModelLoader' not in coff and 'MiniMaxH3ContextWindows' not in coff, '放大／長片沒開 → 送出前要拿掉（不然驗證失敗 #921）'
+    assert 'minimax_h3_latent_upscaler_3d_v1_bf16.safetensors' not in [m[2] for m in comfy.required_models(swr, Gh.get)], '沒開放大 → 不用下載放大模型'
+    aon, _ = comfy.prepare(swr, ['f.png', 'c.mp4'], '', get_info=Gh.get, params={'162.value': True, '150.value': False, '146.value': True})
+    assert 'LatentUpscaleModelLoader' in {v['class_type'] for v in comfy.fold_switches(aon).values()}, '開了放大 → 放大節點要留著'
+    print('    ✔ 🧑 影片換人：沒開的放大／長片送出前拿掉（節點存在也一樣，#921），開了才留')
     nm2 = E.gen_from_template('video_minimax_h3_character_swap'); assert nm2 == '🧑 影片換人（換成照片裡的人）', nm2   # V0.4.67 假 ComfyUI 沒有這個範本 → 用程式自己帶的
     W2 = next(w for w in E.gen_workflows() if w['name'] == nm2); assert not W2['err'] and int(W2.get('n_img') or 0) == 2 and W2['video_out'], W2
     assert 'h3_character_swap_v1.5.safetensors' in (E.cfg.get('model_src_x') or {}), '換人 LoRA 的下載網址要記下來'

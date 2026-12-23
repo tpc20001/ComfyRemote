@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.71",
+  "date": "2026-12-24",
+  "items": [
+   "🧑 影片換人修 #921：沒開「放大」那段的模型沒下載，ComfyUI 連沒跑到的節點也驗證、整個擋下來。改成送出前把沒開到的分支（放大／長片）整段拿掉，就不會卡|Fix #921: prune switched-off branches (upscale/long-video) before submit so an un-downloaded model in a dead branch no longer fails validation"
+  ]
+ },
+ {
   "version": "0.4.70",
   "date": "2026-12-24",
   "items": [

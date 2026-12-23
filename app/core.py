@@ -1869,7 +1869,7 @@ class Engine:
     def helper_can(self, h, wf, force=False):
         """幫手跑不跑得了這個流程：節點都有、模型都在。回 {'ok','miss':[檔],'nodes':[沒有的節點],'err'}（結果記 60 秒）."""
         K = self.__dict__.setdefault('_hcan', {}); key = (h['url'], wf); e = K.get(key)
-        if e and not force and time.time() - e['t'] < (300 if e['ok'] else 60): return e
+        if e and not force and time.time() - e['t'] < (300 if e['ok'] else 180): return e
         r = {'ok': False, 'miss': [], 'nodes': [], 'err': '', 't': time.time()}
         try:
             C = comfy.Comfy(h['url']); get = self._obj_info_h(C); W = self.gen_wf_load(wf)
@@ -3708,6 +3708,10 @@ class Engine:
                         got = comfy.scail_unroll(prompt, need); J['nseg'] = got
                         self.log.w(f'生圖：#{jid} 影片 {F_} 格 → 分 {got} 段做（每段 {L1} 格、重疊 5 格，每段都對照你的照片）')
                 except Exception as ex: self.log.w(f'生圖：#{jid} 長影片分段失敗（照範本的 2 段做）：{ex}')
+            try:
+                nf = len(prompt); prompt = comfy.fold_switches(prompt)   # V0.4.71 送出前：關著的開關那一邊（沒開的「放大」「長片」）整段拿掉。真機上那些節點是存在的，但沒下載的模型會讓 ComfyUI 連沒跑到的節點也驗證、擋下來（#921）。放在所有 _fix 之後，SeedVR2 那種「送出前才打開開關」的才不會被誤砍
+                if len(prompt) != nf: self.log.w(f'生圖：#{jid} 沒開到的分支（例如放大／長片）先拿掉 {nf - len(prompt)} 個節點，ComfyUI 才不會因為那邊沒下載的模型擋下來')
+            except Exception as ex: self.log.w(f'生圖：#{jid} 收起沒用到的分支失敗（照原本的送）：{ex}')
             try:
                 nd = comfy.dedupe_loaders(prompt)
                 if nd: self.log.w(f'生圖：#{jid} 重複的讀模型節點合併了 {nd} 個（同一個模型只讀一份進記憶體）')
