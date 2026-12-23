@@ -2361,17 +2361,22 @@ function gpuCard(m){const on=m.online,v=m.vram,r=m.ram;
     <div style="margin:4px 0 2px;font-size:13px">${st}</div>
     ${on?`<div class="mu" style="font-size:12.5px">${esc(m.gpu||'')}${m.ver?'　ComfyUI '+esc(m.ver):''}</div>${vbar}${ram}`:`<div class="mu" style="font-size:12px">${esc(m.err||m.url||'')}</div>`}
   </section>`}
-async function rGpu(again){let d;try{d=await api('/api/helpers')}catch(e){if(!again)$('#v').innerHTML='<div class="gcard">連不到電腦</div>';return}
+async function rGpu(again){
+  const typing=document.activeElement&&['hUrl','hName'].includes(document.activeElement.id);
+  if(again&&typing){clearTimeout(GPU_T);GPU_T=setTimeout(()=>rGpu(true),6000);return}   // 正在打字就先不刷新，不然輸入框會被洗掉
+  let d;try{d=await api('/api/helpers')}catch(e){if(!again)$('#v').innerHTML='<div class="gcard">連不到電腦</div>';return}
   if(CUR!=='gpu')return;if(!d||!d.ok)return;
-  const disp=d.dispatch==='test';
   const cards=[gpuCard(d.me)].concat((d.helpers||[]).map(gpuCard)).join('');
-  $('#v').innerHTML=`<div style="display:grid;gap:12px">
+  const bindDel=()=>$$('[data-hdel]').forEach(b=>b.onclick=async()=>{if(!confirm('移除這台幫手？'))return;await api('/api/helpers',{a:'del',url:b.dataset.hdel});rGpu(true)});
+  if(again&&$('#gpuCards')){$('#gpuCards').innerHTML=cards;bindDel();const hd=$('#hDisp');if(hd&&document.activeElement!==hd)hd.checked=d.dispatch==='test';clearTimeout(GPU_T);GPU_T=setTimeout(()=>rGpu(true),6000);return}
+  const disp=d.dispatch==='test';
+  $('#v').innerHTML=`<div id="gpuRoot" style="display:grid;gap:12px">
     <p class="mu" style="font-size:13px;margin:0">兩台顯示卡的現況。4080 當幫手，這頁從 3060（或手機）就看得到，不用開兩套。</p>
-    ${cards}
+    <div id="gpuCards" style="display:grid;gap:12px">${cards}</div>
     <section class="gcard"><b style="color:var(--strong);font-size:14px">➕ 加一台幫手（4080 上的 ComfyUI）</b>
-      <p class="mu" style="font-size:12.5px;margin:6px 0">在 4080 開好 ComfyUI，填它的網址。同一個 Tailscale 網路的話，用 4080 的 Tailscale 位址，例如 <code>http://100.x.x.x:8188</code>。</p>
-      <div class="row" style="gap:6px;flex-wrap:wrap"><input id="hUrl" placeholder="http://100.x.x.x:8188" style="flex:1;min-width:170px">
-      <input id="hName" placeholder="名稱（例如 4080 幫手）" style="flex:1;min-width:120px"><button class="pill acc" id="hAdd">加入</button></div></section>
+      <p class="mu" style="font-size:12.5px;margin:6px 0">在 4080 開好 ComfyUI（開機指令要加 <code>--listen</code>），填它的網址。同一個 Tailscale 網路就用 4080 的 Tailscale 位址，例如 <code>http://100.x.x.x:8188</code>。</p>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><input id="hUrl" placeholder="http://100.x.x.x:8188" autocomplete="off" style="flex:1;min-width:170px">
+      <input id="hName" placeholder="名稱（例如 4080 幫手）" autocomplete="off" style="flex:1;min-width:120px"><button class="pill acc" id="hAdd">加入</button></div></section>
     <section class="gcard"><label class="row" style="gap:8px;font-size:13.5px;align-items:flex-start"><input type="checkbox" id="hDisp" ${disp?'checked':''} style="margin-top:3px">
       <span><b>比較測試時，兩台分著跑</b><br><span class="mu" style="font-size:12px">先存起來。等 4080 裝好 ComfyUI、在上面看到「在線」之後開通：🧪 比較那種「一次跑好幾種」會把有空的幫手也用上，單一支影片還是一台跑。</span></span></label></section>
     <section class="gcard"><b style="color:var(--strong);font-size:14px">4080 要怎麼開（背景、不落地）</b>
@@ -2381,7 +2386,7 @@ async function rGpu(again){let d;try{d=await api('/api/helpers')}catch(e){if(!ag
       <li>不想在 4080 留檔：輸出資料夾指到一個暫存夾，算完 CR 會把成品傳回 3060。歷史紀錄本來就都在 3060。</li></ul></section>
   </div>`;
   $('#hAdd').onclick=async()=>{const u=$('#hUrl').value.trim();if(!u)return toast('請先填網址');const r=await api('/api/helpers',{a:'add',url:u,name:$('#hName').value.trim()});toast(r.ok===false?(r.message||'失敗'):'加好了',3500);rGpu(true)};
-  $$('[data-hdel]').forEach(b=>b.onclick=async()=>{if(!confirm('移除這台幫手？'))return;await api('/api/helpers',{a:'del',url:b.dataset.hdel});rGpu(true)});
+  bindDel();
   $('#hDisp').onchange=async e=>{const r=await api('/api/helpers',{a:'dispatch',mode:e.target.checked?'test':'off'});toast(r.dispatch==='test'?'測試時會借幫手':'只用本機')};
   clearTimeout(GPU_T);GPU_T=setTimeout(()=>rGpu(true),6000);
 }

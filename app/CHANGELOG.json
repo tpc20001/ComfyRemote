@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.66",
+  "date": "2026-12-24",
+  "items": [
+   "🖥 兩台GPU 頁面修正：正在打字（填幫手網址）時不再每 6 秒整頁重畫，只更新狀態卡，輸入框不會被洗掉|Two-GPU page: don't rebuild the whole page while typing the helper URL"
+  ]
+ },
+ {
   "version": "0.4.65",
   "date": "2026-12-24",
   "items": [
