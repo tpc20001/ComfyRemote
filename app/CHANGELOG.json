@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.67",
+  "date": "2026-12-24",
+  "items": [
+   "🧑 影片換人：你的 ComfyUI 還沒有這個範本也能用（程式自己帶一份）；沒開的「放大」那段用不到的模型不用下載|Person swap: bundled template fallback; skip models behind switched-off branches"
+  ]
+ },
+ {
   "version": "0.4.66",
   "date": "2026-12-24",
   "items": [

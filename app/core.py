@@ -793,6 +793,9 @@ class Engine:
                 if data.lstrip()[:1] in (b'{', b'['): break
                 data = None; err = '回來的不是範本檔'
             except Exception as ex: err = str(ex)
+        if not data:                                                        # V0.4.67 你的 ComfyUI 比較舊、還沒有這個範本：用程式自己帶的那一份（例如 12/22 才出的 H3 換人）
+            bp = HERE / f'tpl_{tpl}.json'
+            if bp.is_file(): data = bp.read_bytes(); self.log.w(f'生圖：ComfyUI 裡沒有範本 {tpl}，用程式自己帶的那份')
         if not data: raise comfy.ComfyError(f'你的 ComfyUI 裡找不到範本「{tpl}」（{err[:120]}）：ComfyUI 可能要更新')
         raw = json.loads(data.decode('utf-8-sig'))
         if tpl.startswith('video_minimax_h3'): raw = self._h3_defaults(raw, tpl, name)

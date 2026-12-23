@@ -932,6 +932,9 @@ def t_tpl(E, F):
     stn = api[str(sch['steps'][0])]['inputs']['value']; assert stn == 4, ('Turbo 應該是 4 步', stn)
     assert next(v for v in api.values() if v['class_type'] == 'PrimitiveStringMultiline')['inputs']['value'].startswith('Replace the person')
     print('    ✔ 🧑 影片換人（H3 換角色）：兩張輸入、Turbo 4 步、放大段自動拿掉')
+    nm2 = E.gen_from_template('video_minimax_h3_character_swap'); assert nm2 == '🧑 影片換人（換成照片裡的人）', nm2   # V0.4.67 假 ComfyUI 沒有這個範本 → 用程式自己帶的
+    W2 = next(w for w in E.gen_workflows() if w['name'] == nm2); assert not W2['err'] and int(W2.get('n_img') or 0) == 2 and W2['video_out'], W2
+    assert 'h3_character_swap_v1.5.safetensors' in (E.cfg.get('model_src_x') or {}), '換人 LoRA 的下載網址要記下來'
     # V0.4.65 🖥 兩台 GPU：加／刪幫手、現況、要不要借
     try: E.helper_add(''); raise AssertionError('空網址要擋')
     except comfy.ComfyError: pass
