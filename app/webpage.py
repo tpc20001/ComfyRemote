@@ -467,7 +467,7 @@ function showLogin(){$('#tabs').innerHTML='';$('#v').innerHTML=`<div id="login">
   $('#go').onclick=go;$('#pin').onkeydown=e=>{if(e.key==='Enter')go()};setTimeout(()=>$('#pin').focus(),100)}
 
 // ---- 分頁：生圖／歷史紀錄／設定（效能、背景、排隊在上面正中間的浮動按鈕）
-const TABS=[['gen','<i class="tic">🎨 </i>Comfy',rGen,''],['sd','<i class="tic">⚡ </i>Stable',rSd,''],['cmp','<i class="tic">🧪 </i>比較',rCmp,''],['hist','歷史',rHist,''],['ig','<i class="tic">⬇ </i>下載',rIg,''],['set','設定',rSet,'tset']];
+const TABS=[['gen','<i class="tic">🎨 </i>Comfy',rGen,''],['sd','<i class="tic">⚡ </i>Stable',rSd,''],['gpu','<i class="tic">🖥 </i>兩台GPU',rGpu,''],['cmp','<i class="tic">🧪 </i>比較',rCmp,''],['hist','歷史',rHist,''],['ig','<i class="tic">⬇ </i>下載',rIg,''],['set','設定',rSet,'tset']];
 let CUR=new URLSearchParams(location.search).get('tab')||LS.get('tab','gen'),TIMER=null;if(!TABS.find(x=>x[0]===CUR))CUR='gen';
 function tabs(){$('#tabs').innerHTML=TABS.map(([k,n,_f,c])=>`<button data-t="${k}" class="${k===CUR?'on':''} ${c}">${n}${k==='gen'?'<em id="nrun" hidden></em>':''}</button>`).join('');
   $$('#tabs button').forEach(b=>b.onclick=()=>{CUR=b.dataset.t;LS.set('tab',CUR);tabs();show();scrollTo(0,0)});hh();if(typeof cuBadge==='function'&&CUI)cuBadge()}
@@ -2349,6 +2349,42 @@ async function igckPaint(n){const e=$("#igckS");if(!e)return;let j=null;try{j=aw
 let SDI=null,SDK=LS.get('sdk','fastwan'),SDR='',SDLOG=false;
 const sdP=()=>(SDI&&SDI.presets||[]).find(p=>p.key===SDK)||(SDI&&SDI.presets||[])[0];
 // ================= 🎤 AI 唱歌實驗室（V0.4.61）：一支影片、好幾種方法一起跑，比哪一種真的找得到「主播自己在唱」
+let GPU_T=null;
+function gpuCard(m){const on=m.online,v=m.vram,r=m.ram;
+  const vbar=v&&v[1]?`<div class="mu" style="font-size:12px;margin-top:4px">顯存剩 ${fmtB(v[0])}／${fmtB(v[1])}<div style="height:6px;border-radius:4px;background:#2a2f3a;margin-top:3px;overflow:hidden"><div style="height:100%;width:${Math.max(2,Math.round((1-(v[0]||0)/v[1])*100))}%;background:${on?'var(--accent)':'#555'}"></div></div></div>`:'';
+  const ram=r&&r[1]?`<div class="mu" style="font-size:12px">記憶體剩 ${fmtB(r[0])}／${fmtB(r[1])}</div>`:'';
+  const tag=m.me?'<span class="pcm" style="background:#2a2f3a;padding:1px 6px;border-radius:6px;font-size:11px">本機</span>':'<span class="pcm" style="background:#3a2f4a;padding:1px 6px;border-radius:6px;font-size:11px">幫手</span>';
+  const st=on?(m.busy?'<b style="color:#ffb454">● 正在算圖</b>'+(m.pend?`（還排 ${m.pend}）`:''):'<b style="color:#45d483">● 在線、有空</b>'):'<b style="color:#ff6b6b">● 連不到</b>';
+  return `<section class="gcard"><div class="row" style="justify-content:space-between;align-items:center;gap:8px">
+    <div><b style="color:var(--strong);font-size:15px">${esc(m.name||'')}</b> ${tag}${m.pc?` <span class="mu" style="font-size:12px">${esc(m.pc)}</span>`:''}</div>
+    ${m.me?'':`<button class="pill" data-hdel="${esc(m.url)}" style="font-size:12px">移除</button>`}</div>
+    <div style="margin:4px 0 2px;font-size:13px">${st}</div>
+    ${on?`<div class="mu" style="font-size:12.5px">${esc(m.gpu||'')}${m.ver?'　ComfyUI '+esc(m.ver):''}</div>${vbar}${ram}`:`<div class="mu" style="font-size:12px">${esc(m.err||m.url||'')}</div>`}
+  </section>`}
+async function rGpu(again){let d;try{d=await api('/api/helpers')}catch(e){if(!again)$('#v').innerHTML='<div class="gcard">連不到電腦</div>';return}
+  if(CUR!=='gpu')return;if(!d||!d.ok)return;
+  const disp=d.dispatch==='test';
+  const cards=[gpuCard(d.me)].concat((d.helpers||[]).map(gpuCard)).join('');
+  $('#v').innerHTML=`<div style="display:grid;gap:12px">
+    <p class="mu" style="font-size:13px;margin:0">兩台顯示卡的現況。4080 當幫手，這頁從 3060（或手機）就看得到，不用開兩套。</p>
+    ${cards}
+    <section class="gcard"><b style="color:var(--strong);font-size:14px">➕ 加一台幫手（4080 上的 ComfyUI）</b>
+      <p class="mu" style="font-size:12.5px;margin:6px 0">在 4080 開好 ComfyUI，填它的網址。同一個 Tailscale 網路的話，用 4080 的 Tailscale 位址，例如 <code>http://100.x.x.x:8188</code>。</p>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><input id="hUrl" placeholder="http://100.x.x.x:8188" style="flex:1;min-width:170px">
+      <input id="hName" placeholder="名稱（例如 4080 幫手）" style="flex:1;min-width:120px"><button class="pill acc" id="hAdd">加入</button></div></section>
+    <section class="gcard"><label class="row" style="gap:8px;font-size:13.5px;align-items:flex-start"><input type="checkbox" id="hDisp" ${disp?'checked':''} style="margin-top:3px">
+      <span><b>比較測試時，兩台分著跑</b><br><span class="mu" style="font-size:12px">先存起來。等 4080 裝好 ComfyUI、在上面看到「在線」之後開通：🧪 比較那種「一次跑好幾種」會把有空的幫手也用上，單一支影片還是一台跑。</span></span></label></section>
+    <section class="gcard"><b style="color:var(--strong);font-size:14px">4080 要怎麼開（背景、不落地）</b>
+      <ul class="mu" style="font-size:12.5px;margin:6px 0;padding-left:18px;line-height:1.7">
+      <li>用官方免安裝版，開機指令加 <code>--listen</code>（讓這台連得到）。</li>
+      <li>想不出現在工作列、縮到背景：用 <code>pythonw</code> 開，或把捷徑設成「最小化」。</li>
+      <li>不想在 4080 留檔：輸出資料夾指到一個暫存夾，算完 CR 會把成品傳回 3060。歷史紀錄本來就都在 3060。</li></ul></section>
+  </div>`;
+  $('#hAdd').onclick=async()=>{const u=$('#hUrl').value.trim();if(!u)return toast('請先填網址');const r=await api('/api/helpers',{a:'add',url:u,name:$('#hName').value.trim()});toast(r.ok===false?(r.message||'失敗'):'加好了',3500);rGpu(true)};
+  $$('[data-hdel]').forEach(b=>b.onclick=async()=>{if(!confirm('移除這台幫手？'))return;await api('/api/helpers',{a:'del',url:b.dataset.hdel});rGpu(true)});
+  $('#hDisp').onchange=async e=>{const r=await api('/api/helpers',{a:'dispatch',mode:e.target.checked?'test':'off'});toast(r.dispatch==='test'?'測試時會借幫手':'只用本機')};
+  clearTimeout(GPU_T);GPU_T=setTimeout(()=>rGpu(true),6000);
+}
 async function rSd(again){let r;try{r=await api('/api/sd')}catch(e){if(!again)$('#v').innerHTML='<div class="gcard">連不到電腦</div>';return}
   if(CUR!=='sd')return;SDI=r;if(!again||!$('#sdRoot')){sdBuild();return}sdSt();sdMod();sdRes()}
 function sdBuild(){const P=sdP();if(P)SDK=P.key;

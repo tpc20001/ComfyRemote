@@ -932,6 +932,17 @@ def t_tpl(E, F):
     stn = api[str(sch['steps'][0])]['inputs']['value']; assert stn == 4, ('Turbo 應該是 4 步', stn)
     assert next(v for v in api.values() if v['class_type'] == 'PrimitiveStringMultiline')['inputs']['value'].startswith('Replace the person')
     print('    ✔ 🧑 影片換人（H3 換角色）：兩張輸入、Turbo 4 步、放大段自動拿掉')
+    # V0.4.65 🖥 兩台 GPU：加／刪幫手、現況、要不要借
+    try: E.helper_add(''); raise AssertionError('空網址要擋')
+    except comfy.ComfyError: pass
+    H = E.helper_add('127.0.0.1:9', '4080 幫手'); assert H and H[0]['url'] == 'http://127.0.0.1:9' and H[0]['name'] == '4080 幫手', H
+    assert E.helper_add('http://127.0.0.1:9/', '又加一次') and len(E.cfg.get('helpers')) == 1, '同網址不重複'
+    st = E.helpers_status(force=True); assert len(st) == 1 and st[0]['online'] is False, st   # 連不到＝離線，不會卡死
+    E.cfg.set('gpu_dispatch', 'off'); assert E.helper_pick() is None
+    E.cfg.set('gpu_dispatch', 'test'); assert E.helper_pick() is None, '離線的不借'
+    assert E.helper_del('http://127.0.0.1:9') == [] and E.cfg.get('helpers') == []
+    E.cfg.set('gpu_dispatch', 'off')
+    print('    ✔ 🖥 兩台 GPU：加／刪幫手、離線不卡、離線不借')
 
 
 def t_video(E, F, img):

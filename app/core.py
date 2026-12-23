@@ -69,6 +69,8 @@ DEFAULTS = {
     'hf_token': '',                              # Hugging Face 金鑰：要同意授權的模型（FLUX 3 Klein 等）才需要
     'model_src_x': {},                           # 官方範本裡寫的模型下載網址（自動記）
     'people_refs': 3,                            # 人物庫：H3 參考生影片每個人帶幾張照片                     # 換流程時先叫 ComfyUI 清掉上一個流程的模型（記憶體不夠的電腦很重要）                          # 生圖／下載模型進行中：不讓電腦睡眠（螢幕可以關）
+    'helpers': [],                               # V0.4.65 🖥 幫手：別台電腦上的 ComfyUI（例如 4080）
+    'gpu_dispatch': 'off',                       # off＝只用本機；test＝比較測試時兩台分著跑
 }
 
 
@@ -1796,7 +1798,69 @@ class Engine:
                 d, col = self.PC_MARKS[k]; self._pcm = {'key': k, 'd': d, 'c': col}; return self._pcm
         return None
 
+    # ================================================================ 🖥 兩台 GPU（V0.4.65）：別台電腦（4080）上的 ComfyUI 當算圖幫手；3060 這邊的 CR／手機就看得到，不用兩套
+    def helper_add(self, url, name='', pc=''):
+        url = str(url or '').strip()
+        if not url: raise comfy.ComfyError('請填 4080 上 ComfyUI 的網址（例如 http://100.x.x.x:8188）')
+        if not re.match(r'(?i)https?://', url): url = 'http://' + url
+        url = url.rstrip('/')
+        if not re.match(r'(?i)https?://[^/\s]+', url): raise comfy.ComfyError('網址看起來不對')
+        H = [h for h in (self.cfg.get('helpers') or []) if isinstance(h, dict) and h.get('url') != url]
+        if len(H) >= 8: raise comfy.ComfyError('幫手最多 8 台')
+        H.append({'url': url, 'name': str(name or '').strip() or '幫手', 'pc': str(pc or '').strip()})
+        self.cfg.set('helpers', H)
+        self.__dict__.setdefault('_hstat', {}).pop(url, None)
+        return self.helpers_status(force=True)
+
+    def helper_del(self, url):
+        H = [h for h in (self.cfg.get('helpers') or []) if isinstance(h, dict) and h.get('url') != str(url or '')]
+        self.cfg.set('helpers', H); self.__dict__.setdefault('_hstat', {}).pop(str(url or ''), None)
+        return self.helpers_status()
+
+    def _helper_poll(self, url):
+        """問一台幫手的 ComfyUI：在不在、顯示卡、剩多少記憶體、在不在忙。只讀狀態，不送工作、不留東西."""
+        try:
+            C = comfy.Comfy(url); ss = C.get_json('/system_stats', timeout=6)
+            try: q = C.queue()
+            except Exception: q = {}
+            sysi = ss.get('system') or {}; dev = (ss.get('devices') or [{}])[0] if ss.get('devices') else {}
+            run = len(q.get('queue_running') or []); pend = len(q.get('queue_pending') or [])
+            return {'online': True, 'gpu': dev.get('name', ''), 'ver': sysi.get('comfyui_version', ''),
+                    'vram': [dev.get('vram_free'), dev.get('vram_total')] if dev else None,
+                    'ram': [sysi.get('ram_free'), sysi.get('ram_total')] if sysi.get('ram_total') else None,
+                    'busy': run > 0, 'run': run, 'pend': pend, 'err': ''}
+        except Exception as ex:
+            return {'online': False, 'err': str(ex)[:160]}
+
+    def helpers_status(self, force=False):
+        """每台幫手的現況（背景查、約 6 秒更新一次，不卡住手機）."""
+        C = self.__dict__.setdefault('_hstat', {}); now = time.time(); out = []
+        for h in (self.cfg.get('helpers') or []):
+            if not isinstance(h, dict) or not h.get('url'): continue
+            url = h['url']; e = C.get(url) or {}
+            if (force or now - e.get('t', 0) > 6) and not e.get('poll'):
+                e['poll'] = True; C[url] = e
+                def go(url=url):
+                    r = self._helper_poll(url); r['t'] = time.time()
+                    self._hstat[url] = r
+                threading.Thread(target=go, name='HelperPoll', daemon=True).start()
+                if force:
+                    for _ in range(70):
+                        if not (self._hstat.get(url) or {}).get('poll') and (self._hstat.get(url) or {}).get('t'): break
+                        time.sleep(0.1)
+            st = {k: v for k, v in (C.get(url) or {}).items() if k not in ('poll', 't')}
+            out.append(dict(h, **st))
+        return out
+
+    def helper_pick(self):
+        """要借哪一台幫手跑（在線、現在不忙的第一台）。沒有就回 None（用本機）."""
+        if (self.cfg.get('gpu_dispatch') or 'off') == 'off': return None
+        for h in self.helpers_status():
+            if h.get('online') and not h.get('busy'): return h
+        return None
+
     def comfy_disk(self, force=False):
+
         """V0.4.53 💾 ComfyUI 的模型佔那顆硬碟多少：只看 ComfyUI 模型資料夾裡每個檔的「大小」（不打開、不讀內容），其他資料夾都不碰。
         算一次要掃資料夾 → 背景算、10 分鐘更新一次；回傳上次的結果."""
         C = self.__dict__.setdefault('_cdisk', {'t': 0, 'v': None, 'busy': False})

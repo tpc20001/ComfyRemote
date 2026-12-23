@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.65",
+  "date": "2026-12-24",
+  "items": [
+   "🖥 兩台 GPU 分頁：4080 當算圖幫手，3060 的 CR／手機就看得到（在線、顯示卡、記憶體、忙不忙），一套就夠；可加／刪幫手、設定比較測試兩台分著跑|Two-GPU page: 4080 helper status visible from 3060/phone, add/remove, dispatch toggle"
+  ]
+ },
+ {
   "version": "0.4.64",
   "date": "2026-12-24",
   "items": [

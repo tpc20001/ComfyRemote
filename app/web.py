@@ -365,6 +365,23 @@ class WebServer:
     def api_perf(self, req):
         return jresp(dict(self.E().perf.view(), ok=True, time=time.strftime('%H:%M:%S')))
 
+    def api_helpers(self, req):   # V0.4.65 🖥 兩台 GPU：本機（3060）＋幫手（4080）的現況；加／刪幫手、要不要自動借
+        E = self.E()
+        if req.method == 'POST':
+            d = req.json() or {}; a = d.get('a')
+            try:
+                if a == 'add': return jresp({'ok': True, 'helpers': E.helper_add(d.get('url'), d.get('name'), d.get('pc'))})
+                if a == 'del': return jresp({'ok': True, 'helpers': E.helper_del(d.get('url'))})
+                if a == 'dispatch': E.cfg.set('gpu_dispatch', 'test' if str(d.get('mode')) == 'test' else 'off'); return jresp({'ok': True, 'dispatch': E.cfg.get('gpu_dispatch')})
+            except Exception as ex: return self._gen_err(ex)
+            return jresp({'ok': True})
+        cs = E.comfy_status_bg(); pm = None
+        try: pm = E.pc_mark()
+        except Exception: pm = None
+        me = {'name': '本機', 'pc': (pm or {}).get('key') or '', 'url': cs.get('url'), 'online': bool(cs.get('ok')),
+              'gpu': cs.get('gpu'), 'vram': cs.get('vram'), 'ram': cs.get('ram'), 'ver': cs.get('ver'), 'busy': bool(E.gen_active), 'me': True}
+        return jresp({'ok': True, 'me': me, 'helpers': E.helpers_status(), 'dispatch': E.cfg.get('gpu_dispatch') or 'off'})
+
     def api_cdisk(self, req):   # V0.4.53 💾 ComfyUI 模型佔硬碟多少（只看模型資料夾裡的檔案大小）
         return jresp(dict(self.E().comfy_disk(bool(req.q('force'))), ok=True))
 
