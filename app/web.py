@@ -378,10 +378,15 @@ class WebServer:
                     url = str(d.get('url') or ''); h = next((x for x in E.helpers_status() if x['url'] == url), None)
                     if not h: return jresp({'ok': False, 'message': '找不到這台幫手'}, 404)
                     files, unknown = E.helper_missing_src(h, str(d.get('wf') or ''))
-                    if not files: return jresp({'ok': False, 'message': 'CR 不知道這些模型的網址，請在 4080 的 ComfyUI 範本頁按「全部下載」：' + '、'.join(unknown[:6])})
-                    r = E.helper_dl(url, files); return jresp({'ok': True, 'queued': r['n'], 'unknown': unknown})
+                    if not files: return jresp({'ok': False, 'message': ('CR 不知道這些模型的網址，請在 4080 的 ComfyUI 範本頁按「全部下載」：' + '、'.join(unknown[:6])) if unknown else '這個流程要的模型，幫手都有了'})
+                    r = E.helper_dl(url, files); return jresp({'ok': True, 'queued': r['n'], 'dup': r.get('dup', 0), 'unknown': unknown, 'on': E.helper_seen()['on'], 'old': E.helper_seen()['old']})
+                if a == 'dlstop': return jresp({'ok': True, 'n': E.helper_dl_stop(d.get('url'), str(d.get('id') or ''))})   # V0.4.83 停掉幫手的下載（抓到一半的留著）
             except Exception as ex: return self._gen_err(ex)
             return jresp({'ok': True})
+        if req.q('gethelper'):                                                # V0.4.83 下載幫手小程式（在 4080 用瀏覽器開這頁就能直接存，不用另外傳檔）
+            s = E.helper_src()
+            if not s: return jresp({'ok': False, 'message': '這版沒有帶小程式'}, 404)
+            return Resp(200, s['code'].encode('utf-8'), 'text/x-python; charset=utf-8', {'Content-Disposition': 'attachment; filename=helper.py'})
         if req.q('can'):                                                      # 幫手跑不跑得了這個流程（缺哪些模型／節點）
             wf = str(req.q('can')); out = []
             for h in E.helpers_status():
@@ -399,14 +404,15 @@ class WebServer:
         for h in hs:
             if h['url'] in hj: h['busy'] = True; h['job'] = hj[h['url']]
             h['jobs'] = E.helper_jobs(h['url'])                                 # V0.4.79 這台幫手的下載佇列
-        return jresp({'ok': True, 'me': me, 'helpers': hs, 'dispatch': E.cfg.get('gpu_dispatch') or 'off', 'key': E.helper_key(), 'wfs': [w['name'] for w in E.gen_workflows() if not w.get('err')]})
+        return jresp({'ok': True, 'me': me, 'helpers': hs, 'dispatch': E.cfg.get('gpu_dispatch') or 'off', 'key': E.helper_key(), 'dlh': E.helper_seen(), 'wfs': [w['name'] for w in E.gen_workflows() if not w.get('err')]})
 
     def api_hwork(self, req):   # V0.4.79 幫手小程式（4080 上跑的 helper.py）來拿下載工作、回報進度。用通關密語認證，不走 PIN
         E = self.E()
         try:
             if req.method == 'POST':
                 d = req.json() or {}; return jresp(E.hwork_report(d.get('key'), d.get('id'), d.get('data') or d))
-            return jresp(E.hwork_take(req.q('key')))
+            if req.q('get') == 'helper': return jresp(E.hwork_src(req.q('key')))     # V0.4.83 小程式自己更新：跟這邊要新版的自己
+            return jresp(E.hwork_take(req.q('key'), req.q('hv'), req.q('hs'), req.q('host'), req.q('nu')))
         except Exception as ex: return jresp({'ok': False, 'message': str(ex)}, 403)
 
     def api_cdisk(self, req):   # V0.4.53 💾 ComfyUI 模型佔硬碟多少（只看模型資料夾裡的檔案大小）

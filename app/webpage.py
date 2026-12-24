@@ -2375,15 +2375,30 @@ function gpuCard(m){const on=m.online,v=m.vram,r=m.ram;
     ${m.me?'':`<button class="pill" data-hdel="${esc(m.url)}" style="font-size:12px">移除</button>`}</div>
     <div style="margin:4px 0 2px;font-size:13px">${st}</div>
     ${on?`<div class="mu" style="font-size:12.5px">${esc(m.gpu||'')}${m.ver?'　ComfyUI '+esc(m.ver):''}</div>${vbar}${ram}`:`<div class="mu" style="font-size:12px">${esc(m.err||m.url||'')}</div>`}
-    ${(m.jobs||[]).slice(-1).map(j=>j.state==='done'?`<div class="mu" style="font-size:12px;margin-top:4px;color:#45d483">⬇ 模型下載完成 ${j.total}/${j.total}</div>`:`<div class="mu" style="font-size:12px;margin-top:4px">⬇ 下載模型 ${j.done||0}/${j.total||0}${j.now?'　'+esc(j.now):''}${j.err?' <b style="color:#ff6b6b">'+esc(j.err)+'</b>':''}<div style="height:6px;border-radius:4px;background:#2a2f3a;margin-top:3px;overflow:hidden"><div style="height:100%;width:${j.pct||0}%;background:#45d483"></div></div></div>`).join('')}
+    ${hjDl(m)}${hjLine(m)}
   </section>`}
+// V0.4.83 幫手那張卡：4080 上的下載小程式連上了沒、是不是舊版；下載進度（排隊／下載中／失敗會不會自動再試／停了）＋停止鈕
+function hjDl(m){const h=m.dlh;if(m.me||!h)return '';
+  const t=h.on?`<b style="color:#45d483">● 已連上</b>${h.ver?'（'+esc(h.ver)+'）':''}${h.old?' <b style="color:#ffb454">是舊版，請換成新的 helper.py（這頁最下面可以下載）</b>':''}`
+    :(h.age==null?'還沒開（要從這邊叫它下載模型才需要，做法在這頁最下面）':'<b style="color:#ffb454">○ 沒連上</b>（到那台點兩下 run_dl_helper.bat）');
+  return `<div class="mu" style="font-size:12px;margin-top:4px">⬇ 下載小程式：${t}</div>`}
+function hjLine(m){const j=(m.jobs||[]).slice(-1)[0];if(!j)return '';const S='class="mu" style="font-size:12px;margin-top:4px"',n=`${j.done||0}/${j.total||0}`;
+  const stop=`<button class="pill" data-hstop="${esc(m.url)}" data-hid="${esc(j.id)}" style="font-size:11px;height:24px;margin-left:6px">停止</button>`;
+  const bar=`<div style="height:6px;border-radius:4px;background:#2a2f3a;margin-top:3px;overflow:hidden"><div style="height:100%;width:${j.pct||0}%;background:#45d483"></div></div>`;
+  if(j.state==='done')return `<div class="mu" style="font-size:12px;margin-top:4px;color:#45d483">⬇ 模型下載完成 ${j.total}/${j.total}</div>`;
+  if(j.state==='stop')return `<div ${S}>⬇ 下載停了（${n}）。再按一次「叫它下載」會從斷的地方接著抓。</div>`;
+  if(j.state==='fail')return `<div ${S}>⬇ 下載模型 ${n}　<b style="color:#ff6b6b">${esc(j.err||'失敗')}</b><br>${j.retry?'小程式會自動再試，從斷的地方接著抓。'+stop:'這個要先處理好，再按一次「叫它下載」。'}</div>`;
+  if(j.state==='wait')return `<div ${S}>⬇ 排好了，等那台的小程式來拿${m.dlh&&m.dlh.on&&m.dlh.old?'。<b style="color:#ffb454">那台的小程式是舊版，要先換成新的 helper.py 才會開始</b>（這頁最下面可以下載；舊版斷線時會把沒抓完的檔當成完成）':m.dlh&&!m.dlh.on?'。<b style="color:#ffb454">它還沒連上</b>：到那台點兩下 run_dl_helper.bat 就會開始':'…'}${stop}</div>`;
+  return `<div ${S}>⬇ 下載模型 ${n}${j.now?'　'+esc(j.now):''}${j.quiet>90?`　<b style="color:#ffb454">${j.quiet} 秒沒消息（小程式關了？再打開它會接著抓）</b>`:''}${stop}${bar}</div>`}
 async function rGpu(again){
   const typing=document.activeElement&&['hUrl','hName'].includes(document.activeElement.id);
   if(again&&typing){clearTimeout(GPU_T);GPU_T=setTimeout(()=>rGpu(true),6000);return}   // 正在打字就先不刷新，不然輸入框會被洗掉
   let d;try{d=await api('/api/helpers')}catch(e){if(!again)$('#v').innerHTML='<div class="gcard">連不到電腦</div>';return}
   if(CUR!=='gpu')return;if(!d||!d.ok)return;
-  const cards=[gpuCard(d.me)].concat((d.helpers||[]).map(gpuCard)).join('');
-  const bindDel=()=>$$('[data-hdel]').forEach(b=>b.onclick=async()=>{if(!confirm('移除這台幫手？'))return;await api('/api/helpers',{a:'del',url:b.dataset.hdel});rGpu(true)});
+  const cards=[gpuCard(d.me)].concat((d.helpers||[]).map(h=>gpuCard(Object.assign(h,{dlh:d.dlh})))).join('');
+  const bindDel=()=>{$$('[data-hdel]').forEach(b=>b.onclick=async()=>{if(!confirm('移除這台幫手？'))return;await api('/api/helpers',{a:'del',url:b.dataset.hdel});rGpu(true)});
+    $$('[data-hstop]').forEach(b=>b.onclick=async()=>{if(!confirm('停止下載？抓到一半的會留著，之後再按下載會接著抓。'))return;await api('/api/helpers',{a:'dlstop',url:b.dataset.hstop,id:b.dataset.hid});rGpu(true)})};
+  const lo=/^(localhost$|127\.|\[::1\])/.test(location.hostname),crurl=lo?'<把這裡換成手機連這個App的網址>':location.origin;
   if(again&&$('#gpuCards')){$('#gpuCards').innerHTML=cards;bindDel();const hd=$('#hDisp');if(hd&&document.activeElement!==hd)hd.checked=d.dispatch==='test';clearTimeout(GPU_T);GPU_T=setTimeout(()=>rGpu(true),6000);return}
   const disp=d.dispatch==='test';
   $('#v').innerHTML=`<div id="gpuRoot" style="display:grid;gap:12px">
@@ -2400,13 +2415,17 @@ async function rGpu(again){
       <div class="row" style="gap:6px;flex-wrap:wrap"><select id="hWf" style="flex:1;min-width:180px">${(d.wfs||[]).map(n=>`<option ${n===LS.get('hwf','🧑 影片換人（換成照片裡的人）')?'selected':''}>${esc(n)}</option>`).join('')}</select><button class="pill" id="hCan">檢查</button></div>
       <div id="hCanR" style="font-size:12.5px;margin-top:8px"></div></section>
     <section class="gcard"><b style="color:var(--strong);font-size:14px">⬇ 遠端下載小程式（讓 3060／手機叫 4080 自己下載模型）</b>
-      <p class="mu" style="font-size:12.5px;margin:6px 0">在 4080 的 ComfyUI 資料夾放一個 <code>helper.py</code>（檔案在這支程式的 tools 裡），再存一個 <code>run_dl_helper.bat</code>，內容如下，開著它就能從手機這邊按「⬇ 叫 4080 下載」。</p>
+      <ol class="mu" style="font-size:12.5px;margin:6px 0;padding-left:18px;line-height:1.7">
+      <li>在 4080 用瀏覽器打開這一頁（跟手機同一個網址），按 <a class="pill" href="/api/helpers?gethelper=1" download="helper.py" style="font-size:12px;text-decoration:none">⬇ 下載 helper.py</a>，放進 4080 的 ComfyUI 資料夾（有 run_nvidia_gpu.bat 的那一層）。</li>
+      <li>同一層存一個 <code>run_dl_helper.bat</code>，內容如下（網址、密語都填好了，整段複製就行）。</li>
+      <li>點兩下打開它，視窗開著就好。上面那張幫手卡會寫「下載小程式 ● 已連上」。</li></ol>
       <pre id="hDlBat" style="white-space:pre-wrap;word-break:break-all;font-size:11.5px;background:#0b0e13;border:1px solid #2a2f3a;border-radius:8px;padding:8px;margin:0">@echo off
 cd /d "%~dp0"
-.\\python_embeded\\python.exe -s helper.py --cr http://<把這裡換成你連手機App的3060位址>:8561 --key ${d.key||''}
+.\\python_embeded\\python.exe -s helper.py --cr ${esc(crurl)} --key ${d.key||''}
 pause</pre>
       <button class="pill" id="hDlC" style="margin-top:6px">📋 複製</button>
-      <p class="mu" style="font-size:12px;margin:8px 0 0">密語（通關用）：<code>${d.key||''}</code>。網址換成你平常連手機 App 的那個 3060 位址。這支只下載模型，照片／影片不經過它。它還沒在真機上跑過，第一次開不順跟我說。</p></section>
+      ${lo?'<p class="mu" style="font-size:12px;margin:8px 0 0;color:#ffb454">你現在是在 3060 本機開這頁，網址我填不出來。用手機（或在 4080 上）開這頁再複製，網址就會自動填好。</p>':''}
+      <p class="mu" style="font-size:12px;margin:8px 0 0">這支只下載模型，照片／影片不經過它。斷線會自己從斷的地方接著抓，下載時不讓電腦自動睡著（蓋上螢幕還是會睡）。之後它會跟著這邊自己更新，不用再換檔。</p></section>
     <section class="gcard"><b style="color:var(--strong);font-size:14px">幫手那台的啟動檔（算圖用）</b>
       <p class="mu" style="font-size:12.5px;margin:6px 0">在幫手那台的 ComfyUI 資料夾（有 run_nvidia_gpu.bat 的那層）新增一個 <code>run_helper.bat</code>，內容如下，之後都點它開：</p>
       <pre id="hBat" style="white-space:pre-wrap;word-break:break-all;font-size:11.5px;background:#0b0e13;border:1px solid #2a2f3a;border-radius:8px;padding:8px;margin:0">@echo off
@@ -2431,7 +2450,8 @@ pause</pre>
       return `<div><b style="color:#ffb454">${esc(c.name||'幫手')} 還缺：</b>${(c.nodes||[]).length?`<div class="mu">節點（ComfyUI 太舊或沒裝擴充）：${c.nodes.map(esc).join('、')}</div>`:''}
         ${(c.miss||[]).length?`<ul class="mu" style="margin:4px 0;padding-left:18px;line-height:1.6">${c.miss.map(m=>`<li>${esc(m.file)} <span style="opacity:.7">→ models/${esc(m.folder||'')}${m.size?'　'+fmtB(m.size):''}</span></li>`).join('')}</ul><div class="mu">共 ${c.miss.length} 個${tot?'、約 '+fmtB(tot):''}。</div>
         ${c.hasurl?`<button class="pill acc" data-hdl="${esc(c.url)}" style="margin-top:6px;font-size:12px">⬇ 叫 ${esc(c.name||'幫手')} 自己下載這些（要先在下面開好「遠端下載小程式」）</button>`:`<div class="mu" style="font-size:12px">CR 不知道這些的網址，請在 4080 的 ComfyUI 範本頁按「全部下載」。</div>`}`:''}</div>`}).join('');
-    $$('[data-hdl]').forEach(b=>b.onclick=async()=>{b.disabled=true;const r=await api('/api/helpers',{a:'dl',url:b.dataset.hdl,wf});toast(r.ok===false?(r.message||'失敗'):`排了 ${r.queued} 個，去上面那張卡看進度`,6000);rGpu(true)})};
+    $$('[data-hdl]').forEach(b=>b.onclick=async()=>{b.disabled=true;const r=await api('/api/helpers',{a:'dl',url:b.dataset.hdl,wf});b.disabled=false;
+      toast(r.ok===false?(r.message||'失敗'):(r.queued?`排了 ${r.queued} 個。`+(r.old?'那台的小程式是舊版：先換成新的 helper.py（這頁最下面可以下載）才會開始':r.on?'那台馬上會開始抓，進度在上面那張卡':'那台的小程式還沒連上：到那台點兩下 run_dl_helper.bat 就會開始'):'這些已經在排／下載中了，進度在上面那張卡'),9000);rGpu(true)})};
   $('#hBatC').onclick=async()=>{try{await navigator.clipboard.writeText($('#hBat').textContent);toast('複製好了')}catch(e){toast('複製不了，請長按選取')}};
   $('#hDlC').onclick=async()=>{try{await navigator.clipboard.writeText($('#hDlBat').textContent);toast('複製好了')}catch(e){toast('複製不了，請長按選取')}};
   $('#hDisp').onchange=async e=>{const r=await api('/api/helpers',{a:'dispatch',mode:e.target.checked?'test':'off'});toast(r.dispatch==='test'?'排隊的工作會分給有空的幫手':'只用本機')};

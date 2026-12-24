@@ -636,7 +636,155 @@ def t_gen():
     assert call('/api/hist_act', {'a': 'del', 'ids': [jd['id']]}, tok=tok)['n'] == 1 and not o.exists() and E.gen_history()['counts']['trash'] >= 1
     assert call('/api/hist_act', {'a': 'restore', 'ids': [jd['id']]}, tok=tok)['n'] == 1 and o.exists()
     E.gen_hist_act([jd['id']], 'del'); assert E.gen_hist_act([jd['id']], 'purge') == 1 and not o.exists() and not E.db.one('SELECT 1 FROM gen_jobs WHERE id=?', (jd['id'],))
+    t_hdl(E, call, tok, wp)
     S.close(); E.shutdown(); shutil.rmtree(d, ignore_errors=True)
+
+
+def t_hdl(E, call, tok, wp):
+    """⬇ 叫幫手自己下載模型（V0.4.83）：照手機那顆「叫 4080 下載」按鈕真的會走的路測（V0.4.79 只測了半條，按鈕一按就錯）；
+    4080 上那支小程式也真的跑起來，對一個假的檔案站：中途斷線、抓到一半接著抓、不給接著抓、只差改名、給網頁、404、按停止、自己更新。"""
+    import comfy, core, hashlib, threading, importlib.util, types, signal
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    assert (APP / 'helper_dl.txt').read_bytes() == (KIT / 'tools' / 'helper.py').read_bytes(), 'app/helper_dl.txt 要跟 tools/helper.py 一模一樣（改了 tools/helper.py 要再 cp 過去）'
+    src = E.helper_src(); assert src and src['ver'] and len(src['sha']) == 64 and 'def do_job(' in src['code'], '程式要自帶小程式'
+    E.__dict__.pop('_hseen', None)                                              # 前面的測試假裝小程式來問過：這裡從「還沒來過」開始
+    # ---- 假的幫手 ComfyUI：「GROK 改圖」的節點都有，但少一個模型
+    _I = json.load(open(KIT / 'tools' / 'testdata' / 'object_info.json', encoding='utf-8'))
+    sp = importlib.util.spec_from_file_location('fake_comfy_h3', KIT / 'tools' / 'fake_comfy.py'); F3 = importlib.util.module_from_spec(sp); sp.loader.exec_module(F3)
+    p3 = 20000 + os.getpid() % 1000; srv3 = F3.serve(p3)
+    GW = 'GROK 改圖'; Wg = E.gen_wf_load(GW); apig, _A, _n = comfy._build(Wg, '', '', '', _I.get, need_image=False); info3 = {}
+    for v in apig.values(): info3[v['class_type']] = json.loads(json.dumps(_I.get(v['class_type']) or {'input': {'required': {}}}))
+    req = comfy.required_models(Wg, _I.get); assert req, '測試用的流程要有模型'
+    lack = req[0][2]; lb = os.path.basename(lack.replace('\\', '/'))
+    for c_, inp_, fn_, _fd in req:
+        rq = info3[c_]['input'].setdefault('required', {}); cur = rq.get(inp_)
+        have = cur[0] if cur and isinstance(cur[0], list) and len(cur) > 1 and isinstance(cur[1], dict) and '_h' in cur[1] else []
+        rq[inp_] = [have + ([] if fn_ == lack else [fn_]), {'_h': 1}]
+    F3.STATE['info'] = info3
+    hu = f'http://127.0.0.1:{p3}'; E.helper_add(hu, '4080 幫手'); h0 = next(h for h in E.helpers_status(force=True) if h['url'] == hu); assert h0['online'], h0
+    if not E.model_src(lack): X = dict(E.cfg.get('model_src_x') or {}); X[lb] = ['diffusion_models', 'https://huggingface.co/t/t/resolve/main/' + lb, None]; E.cfg.set('model_src_x', X)
+    assert isinstance(E.model_src(lack), tuple), 'model_src 回的是 (資料夾, 網址, 大小)'
+    files, unk = E.helper_missing_src(h0, GW)                                    # V0.4.79 就是炸在這一行（把 tuple 當 dict）
+    assert [f['name'] for f in files] == [lb] and files[0]['url'].startswith('https://') and files[0]['folder'] and not unk, (files, unk)
+    kk = E.helper_key()
+    c = call('/api/helpers?can=' + urllib.parse.quote(GW), tok=tok); cc = next(x for x in c['can'] if x['url'] == hu); assert c['ok'] and cc['hasurl'] and cc['miss'], c
+    r = call('/api/helpers', {'a': 'dl', 'url': hu, 'wf': GW}, tok=tok); assert r.get('ok') and r['queued'] == 1 and r['on'] is False, r   # ← 手機那顆按鈕
+    r = call('/api/helpers', {'a': 'dl', 'url': hu, 'wf': GW}, tok=tok); assert r.get('ok') and r['queued'] == 0 and r['dup'] == 1, r      # 再按一次：不重複排
+    assert call('/api/helpers', tok=tok)['dlh']['age'] is None, '小程式還沒來問過'
+
+    def hw(q=None, body=None):                                                 # 小程式走的入口：不用 PIN，只認密語
+        u = f'http://127.0.0.1:{wp}/api/hwork' + ('?' + urllib.parse.urlencode(q) if q else '')
+        try: return json.loads(urllib.request.urlopen(urllib.request.Request(u, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json'}), timeout=10).read())
+        except urllib.error.HTTPError as e: return dict(json.loads(e.read()), _code=e.code)
+    rep = lambda jid, data: hw(body={'key': kk, 'id': jid, 'data': data})
+    assert hw({'key': 'wrong'})['_code'] == 403 and hw({'key': 'wrong', 'get': 'helper'})['_code'] == 403 and hw(body={'key': 'wrong', 'id': '1', 'data': {}})['_code'] == 403, '密語不對要擋'
+    g = hw({'key': kk, 'get': 'helper'}); assert g['sha'] == src['sha'] and g['code'] == src['code'] and g['ver'] == src['ver']
+    gq = urllib.request.Request(f'http://127.0.0.1:{wp}/api/helpers?gethelper=1', headers={'x-app-token': tok}); gr = urllib.request.urlopen(gq, timeout=10)
+    assert gr.read() == (APP / 'helper_dl.txt').read_bytes() and 'helper.py' in gr.headers.get('Content-Disposition', ''), '網頁上要能直接下載 helper.py'
+    poll = lambda **q: hw(dict({'key': kk, 'hv': src['ver'], 'hs': src['sha'][:16]}, **q))   # 新版小程式來問
+    assert hw({'key': kk}) == {}, '舊版小程式（V0.4.79，不報版本）不給工作：它斷線時會把沒抓完的檔當成完成'
+    dh = call('/api/helpers', tok=tok)['dlh']; assert dh['on'] and dh['old'] and dh['cur'] == src['ver'], ('舊版小程式：畫面要提醒換新的', dh)
+    r = call('/api/helpers', {'a': 'dl', 'url': hu, 'wf': GW}, tok=tok); assert r['queued'] == 0 and r['old'] is True, r
+    assert hw({'key': kk, 'hv': '0', 'hs': 'f' * 16}) == {'selfupdate': src['sha'][:16], 'ver': src['ver']}, '內容不一樣的小程式：先叫它自己更新（有工作在等也一樣）'
+    jb = hw({'key': kk, 'hv': '0', 'hs': 'f' * 16, 'nu': 1}); assert jb.get('kind') == 'download' and jb['files'][0]['name'] == lb and jb['files'][0]['url'].startswith('https://'), ('更新試過沒成：照樣給工作', jb)
+    assert poll(host='T4080') == {}, '內容一樣的：不用更新；工作剛交出去，不會交第二次'
+    dh = call('/api/helpers', tok=tok)['dlh']; assert dh['on'] and not dh['old'] and dh['ver'] == src['ver'] and dh['host'] == 'T4080', dh
+    jid = jb['id']; assert rep(jid, {'done': 0, 'total': 1, 'now': 'x 50%', 'pct': 50})['ok']
+    J = E.helper_jobs(hu)[-1]; assert J['state'] == 'run' and J['pct'] == 50 and call('/api/helpers', tok=tok)['helpers'][-1]['jobs'][-1]['pct'] == 50, J
+    rep(jid, {'err': 'x：連線中斷', 'done': 0, 'total': 1}); J = E.helper_jobs(hu)[-1]; assert J['state'] == 'fail' and J['retry'] and not J['final'], J
+    assert poll() == {}, '剛失敗：先等一下才再交'
+    E._hj()[hu][-1]['t'] -= 1000; E._hj_save(); E.__dict__.pop('_hjobs')         # 假裝過了很久＋這支程式重開過：佇列要從檔案讀回來
+    assert poll().get('id') == jid and E.helper_jobs(hu)[-1]['tries'] == 1, '失敗但還能再試的（程式重開過也一樣）→ 小程式再來問就再交給它'
+    rep(jid, {'err': 'x.safetensors：網址上沒有這個檔（HTTP 404）'}); J = E.helper_jobs(hu)[-1]; assert J['state'] == 'fail' and J['final'] and not J['retry'], ('再試也沒用的錯：不自動再試', J)
+    E._hj()[hu][-1]['t'] -= 1000; assert poll() == {}
+    r = call('/api/helpers', {'a': 'dl', 'url': hu, 'wf': GW}, tok=tok); assert r['queued'] == 1, ('徹底失敗的不算還在排 → 可以重新排', r)
+    jb3 = poll(); assert jb3.get('kind') == 'download' and poll() == {}, '下載中、剛回報過 → 不會交第二次'
+    E._hj()[hu][-1]['t'] -= core.Engine.HJ_STALE + 5; assert poll().get('id') == jb3['id'], '下載中卻很久沒消息（小程式關過）→ 再交給它接著抓'
+    assert call('/api/helpers', {'a': 'dlstop', 'url': hu, 'id': jb3['id']}, tok=tok)['n'] == 1
+    assert rep(jb3['id'], {'pct': 60}).get('stop') is True and E.helper_jobs(hu)[-1]['state'] == 'stop' and poll() == {}, '按了停止：叫小程式停手，也不再交出去'
+    assert rep('nope', {'pct': 1}) == {'ok': False, 'gone': True}
+    print('    ✔ ⬇ 叫幫手下載：按鈕那條路（查網址→排→不重複）、密語、舊版提醒／叫它更新、失敗自動再交、程式重開不丟、停止')
+
+    # ---- 4080 上那支小程式本身：真的跑，對假的檔案站
+    blob = os.urandom(3 * 1024 * 1024 + 123); sha = hashlib.sha256(blob).hexdigest(); hits = {}; slow = {'on': True}
+    class FH(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+        def log_message(self, *a): pass
+        def do_GET(self):
+            p = self.path.split('?')[0]; n = hits[p] = hits.get(p, 0) + 1; rng = self.headers.get('Range'); L = len(blob)
+            if p == '/missing.safetensors': self.send_response(404); self.send_header('Content-Length', '0'); self.end_headers(); return
+            if p == '/html.safetensors':
+                b = b'<!doctype html><html>blocked</html>'; self.send_response(200); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b); return
+            if rng and p != '/norange.safetensors':
+                m = re.match(r'bytes=(\d+)-(\d*)', rng); st = int(m.group(1)); en = int(m.group(2)) if m.group(2) else L - 1
+                if st >= L: self.send_response(416); self.send_header('Content-Range', f'bytes */{L}'); self.send_header('Content-Length', '0'); self.end_headers(); return
+                body = blob[st:en + 1]; self.send_response(206); self.send_header('Content-Range', f'bytes {st}-{en}/{L}')
+            else: body = blob; self.send_response(200)
+            self.send_header('Content-Length', str(len(body))); self.end_headers()
+            if p == '/drop.safetensors' and n <= 2: self.wfile.write(body[:len(body) // 3]); self.wfile.flush(); self.close_connection = True; return   # 送到一半就斷線
+            if p == '/slow.safetensors' and slow['on']:
+                for k in range(0, len(body), 32768):
+                    try: self.wfile.write(body[k:k + 32768]); self.wfile.flush()
+                    except OSError: return
+                    time.sleep(0.05)
+                return
+            try: self.wfile.write(body)
+            except OSError: pass
+    fsrv = ThreadingHTTPServer(('127.0.0.1', 0), FH); fsrv.daemon_threads = True; base = f'http://127.0.0.1:{fsrv.server_address[1]}'; threading.Thread(target=fsrv.serve_forever, daemon=True).start()
+    sp = importlib.util.spec_from_file_location('cr_helper', KIT / 'tools' / 'helper.py'); HP = importlib.util.module_from_spec(sp); sp.loader.exec_module(HP); HP.WAIT = 0.05; HP.SHOW = 0.2; HP.TICK = 0.1; logs = []; HP.log = lambda *a: logs.append(' '.join(map(str, a)))
+    md = tempfile.mkdtemp(); a = types.SimpleNamespace(cr=f'http://127.0.0.1:{wp}', key=kk); F_ = lambda url, folder, name, size=0: {'url': base + url, 'folder': folder, 'name': name, 'size': size}
+    os.makedirs(os.path.join(md, 'vae')); P = lambda *x: os.path.join(md, *x); rd = lambda *x: open(P(*x), 'rb').read()
+    open(P('vae', 'done416.safetensors.part'), 'wb').write(blob)                 # 上次整個抓完了，只差改名
+    open(P('vae', 'half.safetensors.part'), 'wb').write(blob[:1000000])          # 上次抓到一半
+    open(P('vae', 'nor.safetensors.part'), 'wb').write(b'x' * 500000)            # 上次抓到一半，但這個站不給接著抓
+    open(P('vae', 'have.safetensors'), 'wb').write(b'already')                   # 已經有的
+    assert E.helper_dl(hu, [F_('/ok.safetensors', 'vae', 'ok.safetensors', len(blob)), F_('/drop.safetensors', 'loras', 'drop.safetensors'), F_('/ok.safetensors', 'vae', 'half.safetensors'),
+                            F_('/norange.safetensors', 'vae', 'nor.safetensors'), F_('/ok.safetensors', 'vae', 'done416.safetensors'), F_('/ok.safetensors', 'vae', 'have.safetensors')])['n'] == 6
+    job = HP.api(a.cr, '/api/hwork', q={'key': kk, 'hv': HP.VER, 'hs': src['sha'][:16]}); assert job.get('kind') == 'download' and len(job['files']) == 6, job
+    HP.do_job(a, md, job)
+    for f_, n_ in (('vae', 'ok'), ('loras', 'drop'), ('vae', 'half'), ('vae', 'nor'), ('vae', 'done416')):
+        assert hashlib.sha256(rd(f_, n_ + '.safetensors')).hexdigest() == sha, (n_ + '：內容要跟站上的一模一樣', logs[-6:])
+    assert rd('vae', 'have.safetensors') == b'already' and not [x for x in os.listdir(P('vae')) + os.listdir(P('loras')) if x.endswith('.part')], '已經有的不動；不留半成品'
+    assert hits['/drop.safetensors'] == 3, ('斷線兩次、第三次接完（每次都從斷的地方接）', hits)
+    J = E.helper_jobs(hu)[-1]; assert J['state'] == 'done' and J['pct'] == 100 and J['done'] == 6, J
+    E.helper_dl(hu, [F_('/html.safetensors', 'vae', 'html.safetensors'), F_('/missing.safetensors', 'vae', 'miss.safetensors'), F_('/ok.safetensors', 'vae', 'bad.exe'),
+                     {'url': 'ftp://x/y.safetensors', 'folder': 'vae', 'name': 'ftp.safetensors'}, F_('/ok.safetensors', '..', '../../evil.safetensors'), F_('/ok.safetensors', 'vae', 'fine.safetensors')])
+    HP.do_job(a, md, HP.api(a.cr, '/api/hwork', q={'key': kk, 'hv': HP.VER, 'hs': src['sha'][:16]}))
+    J = E.helper_jobs(hu)[-1]; assert J['state'] == 'fail' and J['final'] and not J['retry'] and '網頁' in J['err'] and '404' in J['err'], J
+    assert sorted(os.listdir(P('vae'))) == ['done416.safetensors', 'fine.safetensors', 'half.safetensors', 'have.safetensors', 'nor.safetensors', 'ok.safetensors'], ('壞的一個都不能留下、好的那個照抓', os.listdir(P('vae')))
+    assert sorted(os.listdir(md)) == ['loras', 'vae'] and not os.path.exists(os.path.join(os.path.dirname(md), 'evil.safetensors')), '檔案不可以跑出 models 資料夾'
+    E.helper_dl(hu, [F_('/slow.safetensors', 'vae', 'slow.safetensors', len(blob))]); jb5 = HP.api(a.cr, '/api/hwork', q={'key': kk, 'hv': HP.VER, 'hs': src['sha'][:16]})
+    th = threading.Thread(target=HP.do_job, args=(a, md, jb5)); th.start()
+    for _ in range(100):
+        if 'slow' in str(E.helper_jobs(hu)[-1].get('now')): break
+        time.sleep(0.1)
+    assert call('/api/helpers', {'a': 'dlstop', 'url': hu}, tok=tok)['n'] == 1; th.join(15)
+    assert not th.is_alive() and os.path.isfile(P('vae', 'slow.safetensors.part')) and not os.path.exists(P('vae', 'slow.safetensors')) and E.helper_jobs(hu)[-1]['state'] == 'stop', '按停止：小程式停手，抓到一半的留著'
+    slow['on'] = False; r5 = E.helper_dl(hu, [F_('/slow.safetensors', 'vae', 'slow.safetensors', len(blob))]); assert r5['n'] == 1, r5
+    HP.do_job(a, md, HP.api(a.cr, '/api/hwork', q={'key': kk, 'hv': HP.VER, 'hs': src['sha'][:16]})); assert hashlib.sha256(rd('vae', 'slow.safetensors')).hexdigest() == sha, '停過再按：從斷的地方接著抓完'
+    print('    ✔ ⬇ 4080 小程式：中途斷線接著抓（沒抓完不會變成完成）、不給續傳就重來、只差改名直接完成、網頁／404／怪檔名不收、按停止留半成品')
+    if os.name == 'posix':                                                      # 整支跑起來：舊內容的小程式 → 自己換成新版 → 重新啟動 → 接工作做完
+        hd = tempfile.mkdtemp(); hp = os.path.join(hd, 'helper.py'); md2 = tempfile.mkdtemp(); new = (APP / 'helper_dl.txt').read_bytes()
+        open(hp, 'wb').write(new.replace(b"WAIT = 10", b"WAIT = 11")); assert open(hp, 'rb').read() != new
+        pr = subprocess.Popen([sys.executable, hp, '--cr', a.cr, '--key', kk, '--models', md2, '--every', '0.2'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            for _ in range(150):
+                if open(hp, 'rb').read() == new: break
+                time.sleep(0.1)
+            assert open(hp, 'rb').read() == new and os.path.isfile(hp + '.bak'), '小程式要自己換成這版自帶的（舊的留一份 .bak）'
+            E.helper_dl(hu, [F_('/ok.safetensors', 'vae', 'viaproc.safetensors', len(blob))])
+            for _ in range(200):
+                if E.helper_jobs(hu)[-1]['state'] in ('done', 'fail'): break
+                time.sleep(0.1)
+            assert E.helper_jobs(hu)[-1]['state'] == 'done' and hashlib.sha256(open(os.path.join(md2, 'vae', 'viaproc.safetensors'), 'rb').read()).hexdigest() == sha, E.helper_jobs(hu)[-1]
+        finally:
+            try: os.killpg(pr.pid, signal.SIGKILL)
+            except Exception: pass
+            out = pr.communicate(timeout=10)[0].decode('utf-8', 'replace')
+        assert '已經更新到' in out and out.count('連上 3060 了') == 2, out[-1500:]
+        shutil.rmtree(hd, ignore_errors=True); shutil.rmtree(md2, ignore_errors=True)
+        print('    ✔ ⬇ 4080 小程式整支跑：內容不一樣 → 自己更新、重新啟動、接到工作做完')
+    fsrv.shutdown(); fsrv.server_close(); srv3.shutdown(); srv3.server_close(); E.helper_del(hu); E.__dict__.get('_hstat', {}).clear(); shutil.rmtree(md, ignore_errors=True)
 
 
 def t_fastimg(E, F, img):
@@ -1039,7 +1187,8 @@ def t_tpl(E, F):
     rr = E.helper_dl(hu9, [{'url': 'https://huggingface.co/a/b.safetensors', 'folder': 'vae', 'name': 'b.safetensors', 'size': 100}]); assert rr['n'] == 1
     try: E.hwork_take('wrong'); raise AssertionError('密語不對要擋')
     except comfy.ComfyError: pass
-    jb = E.hwork_take(kk); assert jb.get('kind') == 'download' and jb['files'][0]['name'] == 'b.safetensors', jb
+    assert E.hwork_take(kk) == {}, '舊版小程式（不報版本）不給工作'                 # V0.4.83
+    jb = E.hwork_take(kk, hv='t'); assert jb.get('kind') == 'download' and jb['files'][0]['name'] == 'b.safetensors', jb
     assert E.helper_jobs(hu9) and E.helper_jobs(hu9)[-1]['state'] == 'run'
     E.hwork_report(kk, jb['id'], {'done': 1, 'total': 1, 'now': 'b', 'pct': 100, 'state': 'done'})
     assert E.helper_jobs(hu9)[-1]['state'] == 'done'

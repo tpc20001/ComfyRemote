@@ -1,99 +1,288 @@
 #!/usr/bin/env python3
-# ComfyRemote 幫手小程式（放在 4080 上跑）。V0.4.79
+# ComfyRemote 幫手小程式（放在幫手那台，例如 4080 的 ComfyUI 資料夾，跟 run_nvidia_gpu.bat 同一層）
 # 作用：一直去問 3060 的 ComfyRemote 有沒有「下載模型」的工作，有就自己連外網（Hugging Face）
 #       把模型抓到這台 ComfyUI 的 models 資料夾，邊下載邊回報進度。照片／影片不經過這裡。
-#
-# 怎麼用（在 4080 的 ComfyUI 資料夾，跟 run_nvidia_gpu.bat 同一層，存成 run_dl_helper.bat）：
-#   .\python_embeded\python.exe -s helper.py --cr http://<3060的Tailscale位址>:8561 --key <通關密語>
-#   （--cr 和 --key 在手機「🖥 兩台GPU」頁面最下面會給你，一鍵複製整行）
-# 只用 Python 內建的東西，不用另外裝套件。
-import argparse, json, os, sys, time, urllib.request, urllib.parse, ssl
+# ・斷線會自己從斷的地方接著抓；沒抓完的檔不會被當成完成。
+# ・下載時不讓電腦自動睡著（蓋上螢幕還是會睡）。
+# ・之後會跟著 3060 的 ComfyRemote 自己更新，不用再手動換這個檔。
+# 只用 Python 內建的東西，不用另外裝套件。用法（整行在手機「🖥 兩台GPU」頁最下面，一鍵複製）：
+#   .\python_embeded\python.exe -s helper.py --cr <3060 的 ComfyRemote 網址> --key <通關密語>
+VER = '0.4.83'
+import argparse, hashlib, json, os, re, shutil, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
-def log(*a): print('[幫手]', *a, flush=True)
+UA = 'ComfyRemote-helper/' + VER
+ME = os.path.abspath(__file__)
+CTX = ssl.create_default_context()
+OK_EXT = ('.safetensors', '.sft', '.ckpt', '.pt', '.pth', '.bin', '.gguf', '.onnx', '.json', '.yaml', '.txt')   # 只收模型類的檔，別的不存
+MB = 1024 ** 2; GB = 1024 ** 3
+WAIT = 10                          # 連線斷了，第 n 次重試前等 WAIT×n 秒（最多 120 秒）
+LOCAL = 'http://127.0.0.1:'        # 只有本機自己（測試用）可以不走 https
+SHOW = 3.0                         # 進度最快幾秒更新一次
+TICK = 1.0                         # 背景回報那條線多久看一次
+
+
+class Stop(Exception): pass        # 3060 那邊按了停止
+class Fatal(Exception): pass       # 重試也沒用（硬碟滿、要先同意授權、網址上沒有這個檔）
+
+
+def log(*a): print(time.strftime('%H:%M:%S'), '[幫手]', *a, flush=True)
+
+
+def fmt(n):
+    n = float(n or 0)
+    return f'{n / GB:.1f} GB' if n >= GB else f'{n / MB:.0f} MB'
+
+
+def mins(sec):
+    sec = int(sec or 0)
+    return f'{sec // 3600} 小時 {sec % 3600 // 60} 分' if sec >= 3600 else f'{max(1, sec // 60)} 分'
+
+
+def short(ex): return (str(ex) or type(ex).__name__)[:160]
+
 
 def find_models(given):
-    if given: return given
-    here = os.path.dirname(os.path.abspath(__file__))
+    if given: return os.path.abspath(given)
+    here = os.path.dirname(ME)
     for c in (os.path.join(here, 'ComfyUI', 'models'), os.path.join(here, 'models')):
         if os.path.isdir(c): return c
     return os.path.join(here, 'ComfyUI', 'models')   # 還是回這個，下載時會自己建資料夾
 
-def api(cr, path, data=None, key=None, timeout=30):
+
+def my_sha():
+    try:
+        with open(ME, 'rb') as f: return hashlib.sha256(f.read()).hexdigest()
+    except Exception: return ''
+
+
+def safe(p):
+    """檔名／資料夾名只留安全的部分，不讓路徑跑出 models 資料夾."""
+    parts = [x for x in str(p or '').replace('\\', '/').split('/') if x and x not in ('.', '..') and ':' not in x]
+    return os.path.join(*parts) if parts else ''
+
+
+def awake(on):
+    """下載的時候不讓 Windows 自動睡著（做完就還原）."""
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))
+    except Exception: pass
+
+
+def api(cr, path, data=None, q=None, timeout=30):
     url = cr.rstrip('/') + path
-    if data is None and key is not None:
-        url += ('&' if '?' in url else '?') + urllib.parse.urlencode({'key': key})
-    body = json.dumps(data).encode() if data is not None else None
-    req = urllib.request.Request(url, data=body, headers={'Content-Type': 'application/json'} if body else {})
-    ctx = ssl.create_default_context()
-    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+    if q: url += ('&' if '?' in url else '?') + urllib.parse.urlencode({k: v for k, v in q.items() if v not in (None, '')})
+    body = json.dumps(data).encode('utf-8') if data is not None else None
+    hd = {'User-Agent': UA}
+    if body: hd['Content-Type'] = 'application/json'
+    with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=hd), timeout=timeout, context=CTX) as r:
         return json.loads(r.read().decode('utf-8') or '{}')
 
-def download(url, dest, on_prog):
-    """邊下載邊回報；中斷過會從斷點續傳（.part）。"""
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    part = dest + '.part'
-    have = os.path.getsize(part) if os.path.exists(part) else 0
-    req = urllib.request.Request(url)
-    if have: req.add_header('Range', f'bytes={have}-')
-    ctx = ssl.create_default_context()
-    with urllib.request.urlopen(req, timeout=60, context=ctx) as r:
-        total = int(r.headers.get('Content-Length') or 0) + have
-        if r.status == 200: have = 0  # 伺服器不支援續傳，從頭來
-        mode = 'ab' if have else 'wb'
-        last = 0
-        with open(part, mode) as f:
-            while True:
-                chunk = r.read(1 << 20)
-                if not chunk: break
-                f.write(chunk); have += len(chunk)
-                if time.time() - last > 2:
-                    on_prog(have, total); last = time.time()
-    os.replace(part, dest)
 
-def do_job(cr, key, models, job):
-    files = job.get('files') or []; jid = job['id']; n = len(files)
-    log(f'拿到下載工作，共 {n} 個檔')
-    for i, f in enumerate(files):
-        name, folder = f['name'], f['folder']
-        dest = os.path.join(models, folder, name)
-        if os.path.exists(dest):
-            log(f'[{i+1}/{n}] 已經有了，跳過：{name}')
-            api(cr, '/api/hwork', {'key': key, 'id': jid, 'data': {'done': i + 1, 'total': n, 'now': name, 'pct': 100}})
-            continue
-        log(f'[{i+1}/{n}] 下載 {name} → models/{folder}')
-        def prog(have, total, i=i, name=name):
-            pct = int(have * 100 / total) if total else 0
-            api(cr, '/api/hwork', {'key': key, 'id': jid, 'data': {'done': i, 'total': n, 'now': f'{name}（{pct}%）', 'pct': pct}})
-        try:
-            download(f['url'], dest, prog)
-        except Exception as ex:
-            msg = f'{name}：{ex}'; log('下載失敗：', msg)
-            api(cr, '/api/hwork', {'key': key, 'id': jid, 'data': {'err': msg[:200], 'done': i, 'total': n}})
-            return
-        api(cr, '/api/hwork', {'key': key, 'id': jid, 'data': {'done': i + 1, 'total': n, 'now': name, 'pct': 100}})
-    api(cr, '/api/hwork', {'key': key, 'id': jid, 'data': {'state': 'done', 'done': n, 'total': n, 'now': '全部好了', 'pct': 100}})
-    log('這個下載工作做完了')
+def remote_size(url):
+    """問伺服器這個檔總共多大（只要 1 個位元組，看回應裡寫的總長度）。問不到回 0."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': UA, 'Range': 'bytes=0-0'}), timeout=60, context=CTX) as r:
+            m = re.search(r'/(\d+)\s*$', r.headers.get('Content-Range') or '')
+            return int(m.group(1)) if m else (int(r.headers.get('Content-Length') or 0) if r.status == 200 else 0)
+    except Exception: return 0
+
+
+def finish(part, dest):
+    """半成品改名成正式檔。防毒軟體正在掃的時候會暫時改不了，等一下再試."""
+    for k in range(30):
+        try: os.replace(part, dest); return
+        except PermissionError:
+            if k == 29: raise
+            time.sleep(2)
+
+
+def fetch(url, dest, on_prog, hint=0):
+    """下載一個檔：先寫 dest.part，整個抓完才改名成 dest。回實際大小。
+    連線斷了會丟例外（外面再呼叫一次就從斷的地方接著）；沒抓完絕對不改名。"""
+    d = os.path.dirname(dest); os.makedirs(d, exist_ok=True)
+    part = dest + '.part'
+    have = os.path.getsize(part) if os.path.isfile(part) else 0
+    if hint and hint > have and shutil.disk_usage(d).free < (hint - have) + 2 * GB:
+        raise Fatal(f'硬碟空間不夠：還要 {fmt(hint - have)}，只剩 {fmt(shutil.disk_usage(d).free)}')
+    hd = {'User-Agent': UA}
+    if have: hd['Range'] = f'bytes={have}-'
+    try: r = urllib.request.urlopen(urllib.request.Request(url, headers=hd), timeout=60, context=CTX)
+    except urllib.error.HTTPError as ex:
+        if ex.code == 416 and have:                      # 半成品已經跟伺服器上的檔一樣長（上次只差改名）→ 直接完成；比它還長才是壞的
+            full = remote_size(url)
+            if full and have == full: finish(part, dest); return have
+            if full and have > full:
+                try: os.remove(part)
+                except OSError: pass
+                raise RuntimeError('上次下載到一半的檔不對，已刪掉，重新下載')
+            raise RuntimeError('伺服器不給接著下載（HTTP 416），等一下再試')
+        if ex.code in (401, 403): raise Fatal(f'這個模型要先在 Hugging Face 同意授權才能下載（HTTP {ex.code}）')
+        if ex.code == 404: raise Fatal('網址上沒有這個檔（HTTP 404）')
+        raise
+    with r:
+        if have and r.status == 206:
+            m = re.match(r'bytes\s+(\d+)-', r.headers.get('Content-Range') or '')
+            if m and int(m.group(1)) != have: raise RuntimeError('伺服器接著給的位置不對，等一下再試')
+        elif have: have = 0                              # 伺服器不給接著下載：從頭來
+        clen = int(r.headers.get('Content-Length') or 0); total = have + clen if clen else 0
+        if total and total < MB and hint > 100 * MB: raise Fatal(f'伺服器給的檔只有 {total} 個位元組，不像模型檔（可能被網路擋住了）')
+        if total and shutil.disk_usage(d).free < (total - have) + GB:
+            raise Fatal(f'硬碟空間不夠：還要 {fmt(total - have)}，只剩 {fmt(shutil.disk_usage(d).free)}')
+        t1 = time.time(); g1 = have; speed = 0.0; b = r.read(1 << 20)
+        if not have and b.lstrip()[:1] == b'<': raise Fatal('拿到的是網頁，不是模型檔（可能被網路擋住，或要先登入）')
+        with open(part, 'ab' if have else 'wb') as f:
+            while b:
+                f.write(b); have += len(b); now = time.time()
+                if now - t1 >= 2: speed = (have - g1) / (now - t1); t1 = now; g1 = have
+                on_prog(have, total, speed)
+                b = r.read(1 << 20)
+    if total and have < total: raise RuntimeError(f'只下載到 {fmt(have)}／{fmt(total)}，連線中斷')
+    if have < 1024: raise RuntimeError('下載到的東西太小，不像模型檔')
+    finish(part, dest)
+    return have
+
+
+def do_job(a, models, job):
+    files = [f for f in (job.get('files') or []) if isinstance(f, dict)]; jid = str(job.get('id')); n = len(files)
+    log(f'拿到下載工作：共 {n} 個檔')
+    sizes = [int(f.get('size') or 0) for f in files]; bad = []
+    st = {'stop': False, 'end': False, 'data': None, 'ver': 0}
+
+    def send(data, timeout=10):
+        r = api(a.cr, '/api/hwork', data={'key': a.key, 'id': jid, 'data': data}, timeout=timeout)
+        if r.get('stop'): st['stop'] = True
+
+    def say(data): st['data'] = data; st['ver'] += 1      # 進度交給背景那條線去報，下載不會被回報卡住
+
+    def reporter():
+        sent = 0; mute = 0.0; last = 0.0
+        while not st['end']:
+            time.sleep(TICK); now = time.time()
+            if st['data'] is None or now < mute or (st['ver'] == sent and now - last < 15): continue   # 沒新進度也每 15 秒報一次平安
+            v = st['ver']
+            try: send(st['data']); sent = v; last = now
+            except Exception: mute = now + 20               # 3060 在更新／重開時會暫時連不到：先不吵它，下載照跑
+
+    def pct_all(i, have):
+        if all(sizes): return min(99, int((sum(sizes[:i]) + min(have, sizes[i])) * 100 / sum(sizes)))
+        return min(99, int((i + (min(have, sizes[i]) / sizes[i] if sizes[i] else 0)) * 100 / max(1, n)))
+
+    th = threading.Thread(target=reporter, daemon=True); th.start(); awake(True); final = None
+    try:
+        for i, f in enumerate(files):
+            name = safe(os.path.basename(str(f.get('name') or '').replace('\\', '/'))); folder = safe(f.get('folder')); url = str(f.get('url') or '')
+            if not name or not folder or not url.startswith(('https://', LOCAL)) or not name.lower().endswith(OK_EXT):
+                bad.append((name or '?', '這個檔的資料不對，不下載', True)); continue
+            dest = os.path.join(models, folder, name)
+            if os.path.commonpath([os.path.abspath(models), os.path.abspath(dest)]) != os.path.abspath(models):
+                bad.append((name, '路徑不對，不下載', True)); continue
+            if os.path.isfile(dest):
+                sizes[i] = os.path.getsize(dest); log(f'[{i + 1}/{n}] 已經有了，跳過：{name}')
+                say({'done': i + 1, 'total': n, 'now': f'{name}（已經有了）', 'pct': pct_all(i, sizes[i])}); continue
+            log(f'[{i + 1}/{n}] 下載 {name} → models/{folder}'); tries = 0; shown = [0.0]
+            while True:
+                if st['stop']: raise Stop()
+                try:
+                    def prog(have, total, speed, i=i, name=name):
+                        if st['stop']: raise Stop()
+                        if total: sizes[i] = total
+                        if time.time() - shown[0] < SHOW: return
+                        shown[0] = time.time(); eta = (total - have) / speed if speed > 0 and total else 0
+                        say({'done': i, 'total': n, 'pct': pct_all(i, have),
+                             'now': f'{name}　{fmt(have)}／{fmt(total)}' + (f'　{fmt(speed)}/秒' if speed else '') + (f'　約剩 {mins(eta)}' if eta else '')})
+                    sizes[i] = fetch(url, dest, prog, sizes[i]); log(f'[{i + 1}/{n}] 好了：{name}（{fmt(sizes[i])}）')
+                    say({'done': i + 1, 'total': n, 'now': f'{name}（好了）', 'pct': pct_all(i, sizes[i])}); break
+                except Stop: raise
+                except Fatal as ex:
+                    log(f'[{i + 1}/{n}] 下載不了：{name}：{ex}'); bad.append((name, str(ex), True)); break
+                except Exception as ex:
+                    tries += 1
+                    if tries > 12:
+                        log(f'[{i + 1}/{n}] 試了 12 次還是不行：{name}：{short(ex)}'); bad.append((name, short(ex), False)); break
+                    w = min(120, WAIT * tries); log(f'[{i + 1}/{n}] 連線中斷（{short(ex)}），{w:.0f} 秒後從斷的地方接著下載（第 {tries} 次）')
+                    say({'done': i, 'total': n, 'now': f'{name}：連線中斷，{w:.0f} 秒後接著下載（第 {tries} 次）'}); end = time.time() + w
+                    while time.time() < end:
+                        if st['stop']: raise Stop()
+                        time.sleep(min(1, max(0.01, end - time.time())))
+        if bad:
+            msg = '；'.join(f'{nm}：{why}' for nm, why, _f in bad)[:300]; log('這個下載工作有沒抓到的：', msg)
+            final = {'err': msg, 'final': all(x[2] for x in bad), 'done': n - len(bad), 'total': n}
+        else:
+            log('這個下載工作全部做完了'); final = {'state': 'done', 'done': n, 'total': n, 'now': '全部好了', 'pct': 100}
+    except Stop:
+        log('3060 那邊按了停止。抓到一半的檔留著，下次會接著抓。')
+    finally:
+        awake(False); st['end'] = True; th.join(timeout=15)
+    for _ in range(6):                                       # 最後結果一定要報到（3060 剛好在重開就多試幾次）
+        if final is None: break
+        try: send(final, timeout=20); break
+        except Exception: time.sleep(10)
+
+
+def self_update(a):
+    """跟 3060 的 ComfyRemote 要新版的自己：驗過內容和語法才換，換好重新啟動。"""
+    j = api(a.cr, '/api/hwork', q={'key': a.key, 'get': 'helper'})
+    code = j.get('code') or ''; b = code.encode('utf-8'); sha = hashlib.sha256(b).hexdigest()
+    if not code or sha != j.get('sha') or 'def do_job(' not in code or 'def main(' not in code: raise RuntimeError('收到的新版不完整，先不換')
+    compile(code, 'helper.py', 'exec')                    # 語法先驗過，壞的不換
+    try: shutil.copyfile(ME, ME + '.bak')
+    except Exception: pass
+    with open(ME + '.new', 'wb') as f: f.write(b)
+    os.replace(ME + '.new', ME)
+    log(f'已經更新到 {j.get("ver") or "新版"}，重新啟動…')
+    argv = []; skip = False
+    for x in sys.argv[1:]:
+        if skip: skip = False; continue
+        if x == '--updated': skip = True; continue
+        argv.append(x)
+    sys.exit(subprocess.call([sys.executable, '-s', ME] + argv + ['--updated', sha[:16]]))
+
 
 def main():
+    try: sys.stdout.reconfigure(errors='replace')
+    except Exception: pass
     ap = argparse.ArgumentParser()
-    ap.add_argument('--cr', required=True, help='3060 的 ComfyRemote 網址，例如 http://100.x.x.x:8561')
+    ap.add_argument('--cr', required=True, help='3060 的 ComfyRemote 網址（跟手機連的那個一樣）')
     ap.add_argument('--key', required=True, help='通關密語（手機「🖥 兩台GPU」頁面給）')
     ap.add_argument('--models', default='', help='這台 ComfyUI 的 models 資料夾（不填會自己找）')
     ap.add_argument('--every', type=float, default=5.0, help='幾秒問一次')
+    ap.add_argument('--updated', default='', help=argparse.SUPPRESS)
     a = ap.parse_args()
-    models = find_models(a.models)
-    log('連回', a.cr, '；模型放到', models)
+    models = find_models(a.models); sha = my_sha()[:16]; host = os.environ.get('COMPUTERNAME') or ''
+    try:
+        import ctypes; ctypes.windll.kernel32.SetConsoleTitleW('ComfyRemote 下載小幫手')
+    except Exception: pass
+    log(f'ComfyRemote 下載小幫手 {VER}'); log('連回', a.cr); log('模型放到', models)
+    up = False; nag = 0.0
     while True:
         try:
-            job = api(a.cr, '/api/hwork', key=a.key)
-            if job and job.get('kind') == 'download':
-                do_job(a.cr, a.key, models, job)
-            else:
-                time.sleep(a.every)
+            job = api(a.cr, '/api/hwork', q={'key': a.key, 'hv': VER, 'hs': sha, 'host': host, 'nu': 1 if a.updated and a.updated != sha else ''})   # nu＝更新試過了沒成，先照舊做事
+            if not up: up = True; log('連上 3060 了。這個視窗開著就好，手機那邊按「叫 4080 下載」就會開始。')
+            new = job.get('selfupdate') or ''
+            if job.get('kind') == 'download': do_job(a, models, job)
+            elif new and new not in (sha, a.updated):
+                a.updated = new                              # 這一版只試一次，不成功就先用現在的
+                if not a.cr.lower().startswith(('https://', LOCAL)): log('3060 那邊有新版的小程式。這條連線不是 https，不自動換；請到手機「🖥 兩台GPU」頁重新下載 helper.py。')
+                else:
+                    try: self_update(a)
+                    except Exception as ex: log('自己更新沒成功（先用現在這版）：', short(ex))
+            else: time.sleep(a.every)
         except KeyboardInterrupt:
             log('結束'); return
+        except urllib.error.HTTPError as ex:
+            up = False
+            if time.time() - nag > 60:
+                nag = time.time()
+                if ex.code == 403: log('3060 不認這個通關密語。請到手機「🖥 兩台GPU」頁最下面，重新複製那一段存成 run_dl_helper.bat。')
+                elif ex.code == 404: log('3060 的 ComfyRemote 版本太舊（沒有遠端下載），請先在 3060 按「☁ 更新」。')
+                else: log(f'3060 回了錯誤（HTTP {ex.code}），等一下再試。')
+            time.sleep(a.every * 2)
         except Exception as ex:
-            log('連不到 3060 或出錯，等一下再試：', str(ex)[:120]); time.sleep(a.every * 2)
+            up = False
+            if time.time() - nag > 60: nag = time.time(); log('連不到 3060，會一直再試（3060 的 ComfyRemote 有開嗎？兩台的 Tailscale 有開嗎？）：', short(ex))
+            time.sleep(a.every * 2)
+
 
 if __name__ == '__main__':
     main()

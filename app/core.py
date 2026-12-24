@@ -13,6 +13,7 @@ from pathlib import Path
 from collections import OrderedDict, deque
 
 HERE = Path(__file__).resolve().parent
+_HJ_LOCK = threading.Lock()                                               # V0.4.83 幫手下載佇列（好幾條連線同時來問／回報）
 if str(HERE) not in sys.path: sys.path.insert(0, str(HERE))
 import comfy  # noqa: E402
 
@@ -1842,51 +1843,148 @@ class Engine:
             import secrets as _sc; k = _sc.token_hex(16); self.cfg.set('helper_key', k)
         return k
 
+    # ---- ⬇ 幫手的下載佇列。V0.4.83：存檔（這支程式更新／重開不會丟）、卡住或失敗的自動再交給小程式（它會從斷的地方接著抓）、同一個檔不重複排
+    HJ_STALE = 120                                                            # 「下載中」這麼久沒回報＝小程式關了或斷線 → 它下次來問就再交給它
+    HJ_RETRY = 30                                                             # 失敗的最多自動再試幾次
+    HJ_FINAL = r'空間不夠|No space|WinError 112|HTTP Error 40[134]|同意授權|沒有這個檔|不是模型檔|資料不對|路徑不對'   # 再試也沒用的錯
+
+    def _hj(self):
+        Q = self.__dict__.get('_hjobs')
+        if Q is None:
+            Q = {}
+            try:
+                j = json.loads((self.data / 'hjobs.json').read_text(encoding='utf-8'))
+                if isinstance(j, dict): Q = {str(u): [x for x in v if isinstance(x, dict) and x.get('id') and isinstance(x.get('files'), list)] for u, v in j.items() if isinstance(v, list)}
+            except Exception: pass
+            self._hjobs = Q
+        return Q
+
+    def _hj_save(self):
+        try:
+            p = self.data / 'hjobs.json'; tmp = p.with_suffix('.tmp')
+            tmp.write_text(json.dumps({u: v[-10:] for u, v in self._hj().items() if v}, ensure_ascii=False), encoding='utf-8'); os.replace(str(tmp), str(p))
+        except Exception: self.log.err('存幫手的下載佇列')
+
+    def _hj_live(self, j):
+        """這個下載工作還會繼續嗎（排隊中、下載中、或失敗了但還會自動再試）."""
+        return j.get('state') in ('wait', 'run') or (j.get('state') == 'fail' and not j.get('final') and int(j.get('tries') or 0) < self.HJ_RETRY)
+
     def helper_dl(self, url, files):
-        """叫某台幫手下載這些模型檔。files=[{url,folder,name,size}]。排進那台幫手的下載佇列，等它來拿。回新工作 id。V0.4.79
-        照片／影片一律不經過這裡，這只是叫 4080 自己連外網把模型抓到它自己硬碟。"""
+        """叫某台幫手下載這些模型檔。files=[{url,folder,name,size}]。排進那台幫手的下載佇列，等它來拿。V0.4.79
+        回 {'id','n':新排了幾個,'dup':已經在排／下載中的有幾個}。照片／影片一律不經過這裡，這只是叫 4080 自己連外網把模型抓到它自己硬碟。"""
         url = str(url or ''); files = [f for f in (files or []) if isinstance(f, dict) and f.get('url') and f.get('folder') and f.get('name')]
         if not files: raise comfy.ComfyError('沒有可下載的（這些模型 CR 不知道網址，請在 4080 的 ComfyUI 範本頁按「全部下載」）')
-        Q = self.__dict__.setdefault('_hjobs', {}).setdefault(url, [])
-        jid = f'{int(time.time())}{len(Q)}'
-        Q.append({'id': jid, 'kind': 'download', 'files': [{'url': f['url'], 'folder': f['folder'], 'name': f['name'], 'size': int(f.get('size') or 0)} for f in files],
-                  'state': 'wait', 'done': 0, 'total': len(files), 'now': '', 'pct': 0, 'err': '', 't': time.time()})
-        return {'id': jid, 'n': len(files)}
+        with _HJ_LOCK:
+            Q = self._hj().setdefault(url, [])
+            busy = {f.get('name') for j in Q if self._hj_live(j) for f in j.get('files') or []}
+            new = [f for f in files if f['name'] not in busy]
+            if not new: return {'id': '', 'n': 0, 'dup': len(files)}
+            jid = f'{int(time.time())}{len(Q)}'
+            Q.append({'id': jid, 'kind': 'download', 'files': [{'url': f['url'], 'folder': f['folder'], 'name': f['name'], 'size': int(f.get('size') or 0)} for f in new],
+                      'state': 'wait', 'done': 0, 'total': len(new), 'now': '', 'pct': 0, 'err': '', 'tries': 0, 't': time.time()})
+            self._hj_save()
+        return {'id': jid, 'n': len(new), 'dup': len(files) - len(new)}
+
+    def helper_dl_stop(self, url, jid=''):
+        """停掉某台幫手的下載（沒給 id＝那台全部還在跑的）。抓到一半的檔留著，之後再按下載會接著抓。回停了幾個."""
+        n = 0
+        with _HJ_LOCK:
+            for j in self._hj().get(str(url or '')) or []:
+                if (not jid or j['id'] == str(jid)) and self._hj_live(j): j['state'] = 'stop'; j['now'] = '已停（再按下載會接著抓）'; j['t'] = time.time(); n += 1
+            if n: self._hj_save()
+        return n
 
     def helper_jobs(self, url):
         """某台幫手的下載佇列現況（給畫面看）。只留最近 10 筆。"""
-        Q = (self.__dict__.get('_hjobs') or {}).get(str(url or '')) or []
-        return [{k: j.get(k) for k in ('id', 'state', 'done', 'total', 'now', 'pct', 'err')} for j in Q[-10:]]
+        Q = self._hj().get(str(url or '')) or []; now = time.time(); out = []
+        for j in Q[-10:]:
+            d = {k: j.get(k) for k in ('id', 'state', 'done', 'total', 'now', 'pct', 'err', 'tries', 'final')}
+            d['retry'] = j.get('state') == 'fail' and self._hj_live(j)        # 失敗了，但小程式下次來問會自動再試
+            d['quiet'] = int(now - float(j.get('t') or now)) if j.get('state') == 'run' else 0   # 「下載中」多久沒消息了
+            out.append(d)
+        return out
 
-    def hwork_take(self, key):
-        """幫手小程式來拿工作（它會一直來問）。對密語，給它一個還沒做的下載工作。V0.4.79"""
+    def helper_seen(self):
+        """4080 上的下載小程式最近有沒有來問（給畫面看：連上了沒、是不是舊版）."""
+        s = self.__dict__.get('_hseen') or {}; hs = self.helper_src() or {}
+        age = time.time() - float(s.get('t') or 0) if s.get('t') else None
+        return {'on': age is not None and age < 45, 'age': None if age is None else int(age), 'ver': s.get('ver') or '', 'host': s.get('host') or '',
+                'old': bool(s.get('t')) and not s.get('ver'), 'cur': hs.get('ver') or ''}
+
+    def helper_src(self):
+        """這版程式自帶的幫手小程式原始碼（給它自己更新、也給使用者下載）。回 {'ver','sha','code'}；讀不到回 None."""
+        try:
+            p = HERE / 'helper_dl.txt'; mt = p.stat().st_mtime_ns; c = self.__dict__.get('_hsrc')
+            if not c or c.get('mt') != mt:
+                code = p.read_bytes().decode('utf-8'); m = re.search(r"^VER\s*=\s*'([^']+)'", code, re.M)
+                c = {'mt': mt, 'ver': m.group(1) if m else '', 'sha': hashlib.sha256(code.encode('utf-8')).hexdigest(), 'code': code}; self._hsrc = c
+            return c
+        except Exception: return None
+
+    def hwork_src(self, key):
+        """小程式來要新版的自己（對了密語才給）."""
         if not key or key != self.helper_key(): raise comfy.ComfyError('密語不對')
-        for url, Q in (self.__dict__.get('_hjobs') or {}).items():
-            for j in Q:
-                if j['state'] == 'wait':
-                    j['state'] = 'run'; j['t'] = time.time()
-                    return {'id': j['id'], 'from': url, 'kind': 'download', 'files': j['files']}
+        s = self.helper_src()
+        if not s: raise comfy.ComfyError('這版沒有帶小程式')
+        return {'ok': True, 'ver': s['ver'], 'sha': s['sha'], 'code': s['code']}
+
+    def hwork_take(self, key, hv='', hs='', host='', nu=''):
+        """幫手小程式來拿工作（它會一直來問）。對密語，給它一個要做的下載工作。V0.4.79
+        V0.4.83：① 舊版小程式（不報版本的 V0.4.79）不給工作——它在連線中途斷掉時會把沒抓完的檔當成完成，要先換成新的。
+        ② 內容跟這邊自帶的不一樣 → 先叫它自己更新（更新不成它會帶 nu=1 來，那就照樣給工作）。
+        ③ 下載中卻很久沒回報的（小程式關過、斷線過）、失敗了還能再試的，也會再交給它（它會跳過抓好的、從斷的地方接著）。"""
+        if not key or key != self.helper_key(): raise comfy.ComfyError('密語不對')
+        now = time.time(); self._hseen = {'t': now, 'ver': str(hv or '')[:20], 'host': str(host or '')[:60]}
+        if not hv: return {}
+        src = self.helper_src()
+        if hs and src and src['sha'][:16] != str(hs)[:16] and not nu: return {'selfupdate': src['sha'][:16], 'ver': src['ver']}
+        with _HJ_LOCK:
+            for url, Q in self._hj().items():
+                for j in Q:
+                    st = j.get('state'); age = now - float(j.get('t') or 0); n = int(j.get('tries') or 0)
+                    again = (st == 'run' and age > self.HJ_STALE) or (st == 'fail' and self._hj_live(j) and age > min(300, 30 * (n + 1)))
+                    if st == 'wait' or again:
+                        if again: j['tries'] = n + 1; j['err'] = ''; self.log.w(f'⬇ 幫手下載 #{j["id"]}：{"失敗過" if st == "fail" else "中斷過"}，再交給小程式接著抓（第 {n + 1} 次）')
+                        j['state'] = 'run'; j['t'] = now; self._hj_save()
+                        return {'id': j['id'], 'from': url, 'kind': 'download', 'files': j['files']}
         return {}
 
     def hwork_report(self, key, jid, data):
-        """幫手回報某個下載工作的進度／完成／失敗。"""
+        """幫手回報某個下載工作的進度／完成／失敗。使用者按了停止 → 回 stop 叫它停手."""
         if not key or key != self.helper_key(): raise comfy.ComfyError('密語不對')
-        data = data or {}
-        for Q in (self.__dict__.get('_hjobs') or {}).values():
-            for j in Q:
-                if j['id'] == str(jid):
-                    for f in ('done', 'total', 'now', 'pct', 'err'):
-                        if f in data: j[f] = data[f]
-                    j['state'] = 'fail' if data.get('err') else ('done' if data.get('state') == 'done' else 'run')
-                    j['t'] = time.time(); return {'ok': True}
-        return {'ok': False}
+        data = data if isinstance(data, dict) else {}; now = time.time(); self.__dict__.setdefault('_hseen', {})['t'] = now
+        with _HJ_LOCK:
+            for Q in self._hj().values():
+                for j in Q:
+                    if j['id'] != str(jid): continue
+                    if j.get('state') == 'stop': return {'ok': True, 'stop': True}
+                    old = (j.get('state'), j.get('done'))
+                    for f in ('done', 'total', 'now', 'pct'):
+                        if data.get(f) is not None: j[f] = data[f]
+                    if data.get('err'):
+                        j['state'] = 'fail'; j['err'] = str(data['err'])[:300]
+                        if data.get('final') or re.search(self.HJ_FINAL, j['err']): j['final'] = True
+                    else:
+                        j['state'] = 'done' if data.get('state') == 'done' else 'run'; j['err'] = ''; j.pop('final', None)
+                        if j['state'] == 'done': j['pct'] = 100
+                    j['t'] = now
+                    if (j['state'], j.get('done')) != old:
+                        self._hj_save()
+                        if j['state'] in ('done', 'fail'): self.log.w(f'⬇ 幫手下載 #{j["id"]}：' + ('全部好了' if j['state'] == 'done' else f'失敗：{j["err"]}'))
+                        if j['state'] == 'done': self.__dict__.get('_hcan', {}).clear()   # 模型到齊了：「幫手跑不跑得了」要重新問
+                    return {'ok': True}
+        return {'ok': False, 'gone': True}
 
     def helper_missing_src(self, h, wf):
-        """某台幫手缺的模型裡，CR 知道下載網址的挑出來（給「叫 4080 下載」用）。回 (可下載 files, 不知道網址的檔名)。"""
+        """某台幫手缺的模型裡，CR 知道下載網址的挑出來（給「叫 4080 下載」用）。回 (可下載 files, 不知道網址的檔名)。
+        model_src 回的是 (資料夾, 網址, 大小)，不是 dict —— V0.4.79 把它當 dict 用，一按就 AttributeError（V0.4.83 修）。
+        檔名一律只留最後一段（跟這台自己下載的放法一樣：放在那個模型資料夾的最上層）。"""
         can = self.helper_can(h, wf, force=True); ok, unknown = [], []
+        if can.get('err'): raise comfy.ComfyError('問不到幫手還缺什麼：' + str(can['err']))
         for m in can.get('miss') or []:
-            src = self.model_src(m['file'])
-            if src and src.get('url'): ok.append({'url': src['url'], 'folder': src.get('folder') or m.get('folder') or '', 'name': m['file'], 'size': src.get('size') or m.get('size') or 0})
+            src = self.model_src(m['file']); url = str(src[1] or '') if src and len(src) > 1 else ''
+            name = os.path.basename(str(m['file']).replace('\\', '/'))
+            if url.startswith('https://'): ok.append({'url': url, 'folder': str(src[0] or m.get('folder') or ''), 'name': name, 'size': int((src[2] if len(src) > 2 else 0) or m.get('size') or 0)})
             else: unknown.append(m['file'])
         return ok, unknown
 

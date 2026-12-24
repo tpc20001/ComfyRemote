@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.83",
+  "date": "2026-12-25",
+  "items": [
+   "⬇ 叫 4080 自己下載模型：修好一按就出錯；4080 上的小程式換新版——斷線會從斷的地方接著抓、沒抓完的檔不會被當成完成（舊版會）、下載時不讓電腦自動睡、之後跟著這邊自己更新；下載佇列會存檔（更新程式不會丟）、失敗自動再試、可以按停止；幫手卡顯示小程式連上了沒；.bat 的網址自動填好、頁面可直接下載 helper.py。舊版小程式要換成新的才會開始下載|Remote model download on the helper PC: fixed the error when tapping the button; new helper script (resumes after a dropped connection, never treats a partial file as finished, keeps the PC awake while downloading, updates itself); the download queue survives app updates, retries automatically and has a stop button; the helper card shows whether the script is connected; the .bat address is filled in and helper.py can be downloaded from the page. The old helper script must be replaced before downloads start"
+  ]
+ },
+ {
   "version": "0.4.82",
   "date": "2026-12-24",
   "items": [
