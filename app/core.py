@@ -714,6 +714,7 @@ class Engine:
                  ('video_minimax_h3_character_swap', '🧑 影片換人（換成照片裡的人）'),   # V0.4.64 MiniMax H3 換角色 LoRA：影片裡的人換成照片的人，動作、背景、鏡頭不變（朋友推薦的 H3，皮膚很真）
                  ('video_wan21_scail2_character_replacement_int8', '🕺 影片換角色（換掉影片裡的人）'),   # V0.4.23 換 INT8 版（RTX 30 沒有 fp8 運算，int8 比較快）   # V0.4.18 SCAIL-2：跳舞影片＋一張照片 → 影片裡的人換成照片的人，背景、動作不變（官方範本，核心節點就能跑）
                  ('video_wan_animate2_distilled', '🕺 照片照著影片跳（Wan Animate 2）'),
+                 ('video_wan2_2_14B_animate', '🕺 換掉影片裡的人（保留背景、Wan 14B）'),   # V0.4.81 官方 WanAnimate 14B：框出影片裡的人換成照片的人、背景保留（含 SAM3/DWPose 遮罩，要裝自訂節點）
                  ('video_capybara_v0_1_video_edit', '👗 影片換裝（打字改衣服、顏色、配件）'),   # V0.4.28 獨立功能：影片＋一句話 → 人、動作、背景不變，只改說的那樣（Capybara，核心節點）   # V0.4.23 換蒸餾 INT8 版（步數少、快）            # V0.4.18 照片裡的人（或狗）照影片的動作跳，背景照提示詞
                  ('video_minimax_h3_i2v', 'H3 首尾幀生影片'),
                  ('video_ltx2_3_ia2v', '🗣 照聲音對嘴（LTX-2.3）'),
@@ -762,6 +763,7 @@ class Engine:
               '🕺 影片換角色（換掉影片裡的人）': {'blank_ok': True, 'placeholder': '不用打字也可以：照片放「要換上去的人」、影片放「原本跳舞的影片」，按開始 → 影片裡的人換成照片的人，動作、背景、鏡頭都不變。可以寫一句描述新角色（英文效果好），例如：a man in a black leather jacket'},
               '👗 影片換裝（打字改衣服、顏色、配件）': {'placeholder': '寫要改什麼（英文效果最好），其他都不變，例如：\nChange her white top to a pink top with the same style, keep everything else the same\nAdd black round glasses to the woman\nChange the sneakers to red high heels'},
               '🕺 照片照著影片跳（Wan Animate 2）': {'placeholder': '照片放要跳舞的人（或你家的狗），影片放跳舞的影片；這裡寫背景，例如：on a bright stage with colorful lights'},
+              '🕺 換掉影片裡的人（保留背景、Wan 14B）': {'blank_ok': True, 'placeholder': '照片放「要換上去的人」、影片放「原本的影片」→ 框出影片裡的人換成照片的人，背景、鏡頭都留著。要先在 ComfyUI 裝遮罩相關的自訂節點（SAM／DWPose 那些），缺哪個會清楚告訴你'},
               'SeedVR2 影片放大（1080p）': {'blank_ok': True, 'placeholder': '不用打字：放一支影片，放大到長邊約 1920（1080p），照著原本的畫面補細節'},
               '🗣 照聲音對嘴（LTX-2.3）': {'placeholder': '照片放要講話的人；聲音檔在 Stable 分頁「🗣 照稿對嘴」放。這裡可以寫動作／場景（英文效果好），例如：a man holding a product, talking to the camera in a meeting room'},
               'SeedVR2 放大 2 倍': {'blank_ok': True, 'placeholder': '不用打字：照片放大 2 倍、補細節（SeedVR2 3B，1 步）。結果頁每張圖也有「✨ 放大」按鈕'}}

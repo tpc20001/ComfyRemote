@@ -983,6 +983,17 @@ def t_tpl(E, F):
     try: comfy.prepare(comfy.load_workflow(json.dumps(sw)), ['face.png', 'clip.mp4'], '', get_info=_I.get); raise AssertionError('沒裝 SAM3 自訂節點應該要擋')
     except comfy.ComfyError as ex: assert 'SAM3' in str(ex) or '自訂節點' in str(ex), ('缺自訂節點要清楚報要裝哪個', str(ex))
     print('    ✔ 🕺 影片換角色（SCAIL）：範本自帶、直式512×896、兩輸入、分段接龍、缺模型清單、缺 SAM3 清楚報')
+    # V0.4.81 🕺 WanAnimate：distilled（照片照著影片跳）＋ 14B 換人保留背景——官方範本自帶進 repo
+    for tpl_, nm_ in (('video_wan_animate2_distilled', '🕺 照片照著影片跳（Wan Animate 2）'), ('video_wan2_2_14B_animate', '🕺 換掉影片裡的人（保留背景、Wan 14B）')):
+        rw = comfy.load_workflow((KIT / 'tools' / 'testdata' / (tpl_ + '.json')).read_text(encoding='utf-8')); wcc = {}
+        for n in rw.get('nodes', []): wcc[n.get('type')] = wcc.get(n.get('type'), 0) + 1
+        assert wcc.get('LoadImage', 0) >= 1 and wcc.get('LoadVideo', 0) >= 1, ('WanAnimate 兩輸入（照片＋影片）', tpl_, wcc)
+        assert len(comfy.required_models(rw, _I.get)) >= 2, ('缺模型清單', tpl_)
+        assert E.gen_from_template(tpl_) == nm_, ('自帶範本載得到', tpl_)
+    assert any(w['name'] == '🕺 換掉影片裡的人（保留背景、Wan 14B）' for w in E.gen_workflows()), '14B 換人保留背景要出現在流程清單'
+    try: comfy.prepare(comfy.load_workflow((KIT / 'tools' / 'testdata' / 'video_wan2_2_14B_animate.json').read_text(encoding='utf-8')), ['f.png', 'c.mp4'], '', get_info=_I.get); raise AssertionError('14B 缺遮罩自訂節點應該要擋')
+    except comfy.ComfyError as ex: assert '自訂節點' in str(ex) or 'Sam' in str(ex) or 'SAM' in str(ex) or 'Mask' in str(ex) or 'DW' in str(ex), ('14B 缺自訂節點要清楚報', str(ex))
+    print('    ✔ 🕺 WanAnimate：distilled＋14B 保留背景自帶、兩輸入、缺模型清單、14B 缺自訂節點清楚報')
     Gh = dict(_I)   # V0.4.71 真機上「放大／長片」那些節點是存在的，但沒開又沒下載模型 → 送出前要先整段拿掉，不然 ComfyUI 驗證會擋（#921）
     Gh['LatentUpscaleModelLoader'] = {'input': {'required': {'model_name': [['別的.safetensors']]}}, 'input_order': {'required': ['model_name']}}
     Gh['MiniMaxH3ContextWindows'] = {'input': {'required': {'model': ['MODEL'], 'context_length': ['INT', {}], 'context_overlap': ['INT', {}], 'fuse_method': [['pyramid']], 'a': ['BOOLEAN', {}], 'b': ['BOOLEAN', {}], 'c': ['INT', {}], 'd': ['INT', {}]}}, 'input_order': {'required': ['model', 'context_length', 'context_overlap', 'fuse_method', 'a', 'b', 'c', 'd']}}

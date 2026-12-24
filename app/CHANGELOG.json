@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.81",
+  "date": "2026-12-24",
+  "items": [
+   "WanAnimate 官方範本自帶：照片照著影片跳＋新增「換掉影片裡的人（保留背景、14B）」，缺自訂節點會清楚報|Bundle WanAnimate templates incl. 14B background-preserving swap"
+  ]
+ },
+ {
   "version": "0.4.80",
   "date": "2026-12-24",
   "items": [
