@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.85",
+  "date": "2026-12-25",
+  "items": [
+   "🎨 Comfy 頁分成「🖼 圖片」「🎬 影片」兩塊：影片那邊原封不動，只是搬過去；兩邊各記各的流程、選的照片、提示詞和「用哪台算」。圖片的「改一張圖」多一張「要加什麼？」——🦴 擺姿勢、👗 換衣服、🛍 拿商品、🏞 換場景，要用才勾、可以一起勾：勾一到兩個一次做完（提示詞會寫明每一樣都要顧到、沒要改的保持不變），勾三個以上自動分兩步（第二步接著第一步的結果）；3D 人偶、骨架庫、衣服庫直接放進各自的格子，不再共用一張參考圖。這條路只用乾淨的模型（流程裡名字是 snofs 的 LoRA 不掛）。「用哪台算」選單直接寫顯示卡（例如 4080），那台沒開也看得出是哪台|The Comfy page is split into Images and Videos (videos unchanged, just moved; each side remembers its own workflow, photos, prompt and machine choice). Image editing gains an 'add what?' card: pose, outfit, product in hand, scene — tick only what you need, several at once: one or two run in a single pass with a prompt that weighs each equally and locks what should not change, three or more run as two chained steps; the 3D mannequin, pose library and outfit library fill their own slots instead of sharing one reference image. This route uses clean models only (the LoRA named snofs is not applied). The machine selector now shows the GPU (e.g. 4080) even when that PC is off"
+  ]
+ },
+ {
   "version": "0.4.84",
   "date": "2026-12-25",
   "items": [

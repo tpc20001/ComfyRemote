@@ -1,0 +1,108 @@
+"""真的開瀏覽器（手機大小、無頭 Chrome）把「🎨 Comfy」頁跑一次：tools/check.py 只檢查 JavaScript 文法，頁面一執行就錯（變數沒定義、順序不對）它抓不到。
+要有 Chrome 和 playwright（pip）；沒有就略過。python tools/uitest.py [截圖要存的資料夾]
+V0.4.85：圖片／影片兩個分頁各記各的（流程、照片、用哪台算）、「要加什麼」勾選（一個／兩個／四個分兩步／都不勾）、3D 人偶和衣服庫放進格子、整頁沒有任何 JS 錯誤。"""
+import sys, os, json, time, tempfile, shutil, types, urllib.request, urllib.error, pathlib
+KIT = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(KIT / 'app')); sys.path.insert(0, str(KIT / 'tools'))
+
+
+def available():
+    try:
+        from playwright.sync_api import sync_playwright  # noqa: F401
+    except Exception: return False
+    return bool(shutil.which('google-chrome') or shutil.which('google-chrome-stable') or shutil.which('chromium') or shutil.which('chromium-browser'))
+
+
+def run(out=''):
+    import core, web, fake_comfy as F
+    from playwright.sync_api import sync_playwright
+    if out: os.makedirs(out, exist_ok=True)
+    shot = lambda pg, n, full=True: pg.screenshot(path=os.path.join(out, n), full_page=full) if out else None
+    port = 23000 + os.getpid() % 500; srv = F.serve(port); F.STATE['step_sec'] = 0.05
+    d = tempfile.mkdtemp(); E = core.Engine(d, version='0.0.1'); E.cfg.set('bg_ramp_sec', 0); E.cfg.set('comfy_url', f'http://127.0.0.1:{port}'); assert E.comfy_status(True)['ok']
+    E.cfg.set('web_pin_salt', 's'); E.cfg.set('web_pin_hash', web.pin_hash('1234', 's'))
+    S = web.WebServer(lambda: E, lambda: None, lambda f: f(), lambda: types.SimpleNamespace(LAB_LIST=[]), '0.0.1', core.BRAND); wp = port + 1; assert S.start(wp)
+
+    def call(p, body=None, tok=''):
+        r = urllib.request.Request(f'http://127.0.0.1:{wp}' + p, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json', 'x-app-token': tok})
+        try: return json.loads(urllib.request.urlopen(r, timeout=10).read())
+        except urllib.error.HTTPError as e: return json.loads(e.read())
+    tok = call('/api/login', {'pin': '1234'})['token']
+    E._helper_poll = lambda url: {'online': True, 'gpu': 'NVIDIA GeForce RTX 4080 Laptop GPU', 'ver': '0.49.0', 'vram': [11e9, 12.88e9], 'ram': [20e9, 34e9], 'busy': False, 'run': 0, 'pend': 0, 'err': ''}
+    HU = 'http://127.0.0.1:9'; E.helper_add(HU, '幫手'); assert E.cfg.get('helpers')[0].get('gpu', '').endswith('4080 Laptop GPU'), E.cfg.get('helpers')
+    mk = lambda rgb, nm: E.gen_save_input(F.png(96, 128, rgb), nm)
+    person, pose, cloth, scene, prod = mk((200, 120, 120), '人'), mk((20, 20, 20), '骨架'), mk((60, 120, 220), '衣服'), mk((60, 160, 90), '場景'), mk((230, 200, 60), '商品')
+    assert call('/api/outfits', {'op': 'save', 'img': cloth, 'name': '藍襯衫', 'cat': '上衣'}, tok).get('ok')
+    errs = []; last = lambda n: E.db.one('SELECT id, wf, prompt, imgs, chain, lane, params FROM gen_jobs WHERE id>? ORDER BY id LIMIT 1', (n,)); top = lambda: E.db.one('SELECT COALESCE(MAX(id),0) FROM gen_jobs')[0]
+    try:
+        with sync_playwright() as pw:
+            br = pw.chromium.launch(channel='chrome', headless=True, args=['--no-sandbox', '--disable-background-networking', '--disable-sync', '--no-first-run', '--disable-component-update'])
+            cx = br.new_context(viewport={'width': 412, 'height': 915}, device_scale_factor=2, is_mobile=True, has_touch=True)
+            cx.add_init_script("try{if(!localStorage.getItem('app_tok')){localStorage.setItem('app_tok',%s);localStorage.setItem('app_tab','\"gen\"');localStorage.setItem('app_gimgs',%s);localStorage.setItem('app_glane',%s)}}catch(e){}"
+                               % (json.dumps(json.dumps(tok)), json.dumps(json.dumps([person])), json.dumps(json.dumps(HU))))   # glane＝舊版只記一個「用哪台算」：升上來要搬到影片那邊
+            pg = cx.new_page(); ev = pg.evaluate
+            pg.on('console', lambda m: errs.append('console.error: ' + m.text) if m.type == 'error' and 'ERR_' not in m.text else None)
+            pg.on('pageerror', lambda e: errs.append('pageerror: ' + str(e)))
+            pg.on('dialog', lambda dg: dg.accept())
+            pg.goto(f'http://127.0.0.1:{wp}/'); pg.wait_for_selector('#gkind .gkb', timeout=15000); pg.wait_for_timeout(1200)
+            info = lambda: ev("""()=>({kind:GKIND,wf:$('#gw').value,imgs:GIMGS,modes:[...document.querySelectorAll('#gmode .gmo b')].map(x=>x.textContent),mx:getComputedStyle($('#gmxc')).display,
+                chips:['gposeb','goutb','gdanb','gvedb'].map(i=>getComputedStyle($('#'+i)).display!=='none'),opts:[...document.querySelectorAll('#gw optgroup')].filter(g=>!g.hidden).map(g=>g.label),
+                lane:[...document.querySelectorAll('#glane option')].map(o=>o.textContent),lanev:($('#glane')||{}).value})""")
+            a = info()
+            assert a['kind'] == 'img' and a['modes'] == ['改一張圖', '兩張圖合併'] and a['mx'] != 'none' and a['chips'] == [False, False, False, False] and a['imgs'] == [person], ('圖片分頁', a)
+            assert not any('影片' in o for o in a['opts']) and '🖥 4080（幫手）' in a['lane'] and a['lanev'] == '', ('圖片只列圖片的流程；選單直接寫 4080；圖片從「自動」開始', a)
+            shot(pg, '1_img.png')
+            pg.click('#gkind [data-gk="vid"]'); pg.wait_for_timeout(900); b = info()
+            assert b['kind'] == 'vid' and b['modes'] == ['照片變影片', '首尾幀影片'] and b['mx'] == 'none' and b['chips'] == [False, False, True, True] and b['opts'] == ['🎬 影片'], ('影片分頁', b)
+            assert b['lanev'] == HU, ('以前選的「用哪台算」搬到影片這邊', b)
+            shot(pg, '2_vid.png')
+            pg.click('#gkind [data-gk="img"]'); pg.wait_for_timeout(900); c = info()
+            assert c['kind'] == 'img' and c['wf'] == a['wf'] and c['lanev'] == '' and c['imgs'] == [person], ('切回圖片：流程、照片、用哪台算都是圖片自己的', c)
+            ev("(n)=>{$('#gw').value=n;gWfInfo()}", b['wf']); pg.wait_for_timeout(600); assert info()['kind'] == 'vid', '別的地方把流程切到影片的：分頁要自己跟過去'
+            pg.click('#gkind [data-gk="img"]'); pg.wait_for_timeout(700)
+            # 勾了還沒選圖 → 提醒、不送出
+            pg.click('[data-mxt="pose"]'); pg.wait_for_timeout(200); assert '還沒選圖：擺姿勢' in pg.inner_text('#gmx'); n0 = top(); pg.click('#ggo'); pg.wait_for_timeout(700); assert top() == n0, '勾了沒選圖不可以送出'
+            shot(pg, '3_need.png')
+            # 3D 人偶 → 放進「擺姿勢」那格（不再佔用參考圖）
+            pg.click('[data-mxps]'); pg.wait_for_selector('#psGo', timeout=5000); pg.wait_for_timeout(400); shot(pg, '4_pose_editor.png', False); pg.click('#psGo'); pg.wait_for_timeout(1500)
+            m = ev("()=>({img:MX.pose.img,kind:MX.pose.kind,on:MX.pose.on,ov:!!document.querySelector('#psOv'),gref:GREF})"); assert m['img'] and m['kind'] == 'sk' and m['on'] and not m['ov'] and not m['gref'], ('3D 人偶', m)
+            # 衣服庫 → 放進「換衣服」那格
+            pg.click('[data-mxt="cloth"]'); pg.wait_for_timeout(200); pg.click('[data-mxof]'); pg.wait_for_selector('#ofG .ofI', timeout=5000); pg.click('#ofG .ofI img'); pg.wait_for_timeout(600)
+            m = ev("()=>({img:MX.cloth.img,on:MX.cloth.on,part:MX.cloth.part,gref:GREF})"); assert m['img'] == cloth and m['on'] and m['part'] == '衣服' and not m['gref'], ('衣服庫', m)
+            t = pg.inner_text('#gmx'); assert '會一次做完：擺姿勢＋換衣服' in t and '圖2' in t and '圖3' in t, t
+            pg.fill('#gp', '微笑看鏡頭'); shot(pg, '5_two.png'); n0 = top(); pg.click('#ggo'); pg.wait_for_timeout(1500); r = last(n0); assert r, '按開始要排工作'
+            I = json.loads(r['imgs']); assert r['wf'].startswith('三張圖合併') and I[0] == person and I[2] == cloth and len(I) == 3 and '①【姿勢】' in r['prompt'] and '②【衣服】' in r['prompt'] and r['prompt'].endswith('另外：微笑看鏡頭') and not r['chain'] and not r['lane'], tuple(r)
+            PR = json.loads(r['params']); assert PR.get('113.strength_model') == 0 and PR.get('4.strength_model') == 1, ('勾選這條路不掛 snofs 那個 LoRA（強度 0），加速 LoRA 照常', {k: v for k, v in PR.items() if 'strength' in k})
+            # 四個都勾 → 分兩步，第二步自己接著做完
+            ev("([s,p])=>{mxSet('scene',{img:s,where:''});mxSet('prod',{img:p,hand:'用右手'})}", [scene, prod]); pg.wait_for_timeout(300)
+            t = pg.inner_text('#gmx'); assert '會分兩步做' in t and '擺姿勢＋換衣服' in t and '拿商品＋換場景' in t, t
+            shot(pg, '6_four.png'); n1 = top(); pg.click('#ggo'); pg.wait_for_timeout(1500); r = last(n1); ch = json.loads(r['chain'] or '{}')
+            assert r['wf'].startswith('三張圖合併') and ch.get('kind') == 'mix2' and ch['imgs'] == [prod, scene] and ch['wf'].startswith('三張圖合併') and '①【商品】' in ch['prompt'], tuple(r)
+            assert json.loads(r['params']).get('113.strength_model') == 0 and (ch.get('params') or {}).get('113.strength_model') == 0, '兩步都不掛那個 LoRA'
+            q = None
+            for _ in range(200):
+                q = E.db.one('SELECT state, imgs, params FROM gen_jobs WHERE id>? AND prompt=?', (r['id'], ch['prompt']))
+                if q and q['state'] in ('done', 'fail'): break
+                time.sleep(0.1)
+            assert q and q['state'] == 'done' and json.loads(q['imgs'])[1:] == [prod, scene] and json.loads(q['params']).get('113.strength_model') == 0, ('第二步要自己接著做完', q and tuple(q))
+            # 只勾衣服（只換上衣）→ 兩張圖
+            ev("()=>{['pose','prod','scene'].forEach(k=>{MX[k].on=false});mxSave();gMx()}"); pg.wait_for_timeout(200); pg.fill('#gp', ''); pg.click('[data-mxp="上衣"]'); pg.wait_for_timeout(150)
+            n2 = top(); pg.click('#ggo'); pg.wait_for_timeout(1500); r = last(n2); assert r and r['wf'].startswith('兩張圖合併') and json.loads(r['imgs']) == [person, cloth] and '換上圖2的上衣' in r['prompt'], r and tuple(r)
+            # 都不勾 → 跟以前一模一樣（一張圖＋一句話）
+            ev("()=>{MX.cloth.on=false;mxSave();gMx()}"); pg.wait_for_timeout(200); pg.fill('#gp', '把背景換成海邊'); n3 = top(); pg.click('#ggo'); pg.wait_for_timeout(1500); r = last(n3)
+            assert r and r['wf'] == a['wf'] and json.loads(r['imgs']) == [person] and r['prompt'].startswith('把背景換成海邊') and not r['chain'], r and tuple(r)
+            # 舊的「兩張圖合併」還在、照舊；全部重來把勾的也清掉
+            pg.click('#gmode [data-gm="merge"]'); pg.wait_for_timeout(700); x = info(); assert x['kind'] == 'img' and x['mx'] == 'none' and '兩張圖合併' in x['wf'] and x['chips'][:2] == [True, True], ('舊的兩張圖合併', x)
+            pg.click('#gmode [data-gm="edit"]'); pg.wait_for_timeout(700); ev("()=>{MX.pose.on=true;mxSave();gMx()}"); pg.click('#greset'); pg.wait_for_timeout(500)
+            assert ev("()=>MXF.every(([k])=>!MX[k].on&&!MX[k].img)"), '全部重來：勾的也清掉'
+            shot(pg, '7_end.png'); br.close()
+        assert not errs, ('頁面有 JS 錯誤', errs[:5])
+    finally:
+        try: S.close(); E.shutdown(); srv.shutdown(); srv.server_close()
+        except Exception: pass
+        shutil.rmtree(d, ignore_errors=True)
+    return True
+
+
+if __name__ == '__main__':
+    if not available(): print('沒有 Chrome／playwright：略過'); sys.exit(0)
+    run(sys.argv[1] if len(sys.argv) > 1 else ''); print('UI_TEST_OK')

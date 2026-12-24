@@ -397,9 +397,44 @@ def t_js():
     sys.path.insert(0, str(APP)); import webpage
     js = '\n'.join(re.findall(r'<script>(.*?)</script>', webpage.PAGE, re.S)); f = pathlib.Path(tempfile.mkdtemp()) / 'page.js'; f.write_text(js, encoding='utf-8')
     r = subprocess.run([node, '--check', str(f)], capture_output=True, text=True); assert r.returncode == 0, r.stderr[-800:]
+    # V0.4.85 🖼 圖片「要加什麼」怎麼配（勾哪些 → 分幾步、每一步哪幾張圖、提示詞怎麼寫）：這幾個函式不碰畫面，拿出來真的跑
+    m = re.search(r'/\*MXPURE-BEGIN.*?\*/(.*?)/\*MXPURE-END\*/', js, re.S); assert m, '找不到 MXPURE 區塊'
+    tjs = m.group(1) + r'''
+const A=(c,t)=>{if(!c){console.error('✖ '+t);process.exit(1)}};
+const S={pose:{on:true,img:'p.png',kind:'sk',back:true},cloth:{on:true,img:'c.png',part:'上衣'},prod:{on:true,img:'d.png',hand:'用右手'},scene:{on:true,img:'s.png',where:'自然地坐在場景裡適合坐的地方'}};
+let P=mxPlan(S,'微笑。',true);
+A(P.length===2&&P[0].feats.join()==='pose,cloth'&&P[1].feats.join()==='prod,scene','四個都勾：分兩步，姿勢＋衣服 → 商品＋場景');
+A(P[0].refs.join()==='p.png,c.png'&&P[1].refs.join()==='d.png,s.png','每一步帶自己的參考圖');
+A(/①【姿勢】讓圖1的人擺出圖2骨架圖的姿勢/.test(P[0].prompt)&&/②【衣服】讓圖1的人換上圖3的上衣/.test(P[0].prompt)&&/背對鏡頭/.test(P[0].prompt),'第一步：姿勢是圖2、衣服是圖3 '+P[0].prompt);
+A(/每一件一樣重要/.test(P[0].prompt)&&/圖1人物的臉、五官、髮型、身材、背景完全不變/.test(P[0].prompt),'兩件一起：講明一樣重要；沒要改的（背景）寫不變、要改的（衣服、姿勢）不寫 '+P[0].prompt);
+A(/另外：微笑$/.test(P[0].prompt)&&!/另外/.test(P[1].prompt),'補充的那句只接在第一步');
+A(/①【商品】讓圖1的人用右手自然地拿著圖2的商品/.test(P[1].prompt)&&/②【場景】把圖1的人放進圖3的場景裡，自然地坐在/.test(P[1].prompt),'第二步重新從圖2 算起 '+P[1].prompt);
+A(/圖1人物的臉、五官、髮型、身材、衣服完全不變/.test(P[1].prompt),'第二步：衣服已經換好了要保持；坐著所以不鎖姿勢；換場景所以不鎖背景 '+P[1].prompt);
+P=mxPlan({pose:{on:false,img:'p.png'},cloth:{on:true,img:'c.png'},prod:{on:true,img:''},scene:{on:false,img:''}},'',true);
+A(P.length===1&&P[0].feats.join()==='cloth'&&P[0].prompt==='讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身。圖1人物的臉、五官、髮型、身材、姿勢、背景完全不變','只勾衣服（沒勾的、沒選圖的都不算）：'+(P[0]||{}).prompt);
+P=mxPlan({pose:{on:true,img:'p.png',kind:'photo'},cloth:{on:true,img:'c.png',names:'白襯衫＋牛仔褲'}},'',false);
+A(P.length===2&&P[0].refs.length===1&&P[1].refs.length===1&&/跟圖2裡的人一模一樣的姿勢/.test(P[0].prompt)&&/圖2裡的這幾件衣服（白襯衫＋牛仔褲）/.test(P[1].prompt),'沒有三張圖的流程：一次一張參考圖，分兩步');
+P=mxPlan({prod:{on:true,img:'d.png'}},'',true);A(/姿勢（除了拿商品的那隻手）、背景完全不變/.test(P[0].prompt),'只拿商品：姿勢除了那隻手都不變 '+P[0].prompt);
+A(mxPlan({},'x',true).length===0&&mxPlan({pose:{on:true,img:''}},'',true).length===0,'都沒勾＝不走這條');
+P=mxPlan({pose:{on:true,img:'p.png',kind:'sk'},cloth:{on:true,img:'c.png'}},'',true,true);
+A(P.length===2&&P[0].feats.join()==='pose'&&P[1].feats.join()==='cloth'&&/圖1人物的臉、五官、髮型、身材、衣服、背景完全不變/.test(P[0].prompt)&&/圖1人物的臉、五官、髮型、身材、姿勢、背景完全不變/.test(P[1].prompt),'勾兩個選「分兩步」：先姿勢（衣服不動）再衣服（姿勢不動）');
+A(mxPlan(S,'',true,true).length===2&&mxPlan(S,'',true,true)[0].feats.length===2,'勾三個以上：分兩步的選項不影響（本來就兩步、每步兩樣）');
+console.log('MXOK');
+'''
+    f2 = f.with_name('mx.js'); f2.write_text(tjs, encoding='utf-8'); r = subprocess.run([node, str(f2)], capture_output=True, text=True); assert 'MXOK' in r.stdout, (r.stdout + r.stderr)[-900:]
     # V0.2.67 一行裡「// 註解」後面還接著程式（會被當成註解吃掉，文法檢查抓不到）
     bad = [l.strip()[:120] for l in js.split('\n') if re.search(r"(^|[;{}\s])//\s[^`'\"]*?(LS\.set\(|\$\('|\$\$\(|api\(|toast\(|gPrev\(|gWfInfo\(|innerHTML=|\b(?:let|const|var) [A-Za-z_$][\w$]*\s*=|\bfor\(const |\bawait )", l) and '放大功能收起來' not in l]
     assert not bad, '註解後面還有程式：' + ' ／ '.join(bad[:3])
+
+
+def t_browser():
+    """V0.4.85 真的開瀏覽器（手機大小、無頭 Chrome）把 Comfy 頁跑一次：文法對但一執行就錯的（變數沒定義、順序不對、按了沒反應）只有這樣抓得到。
+    要 Chrome＋playwright，沒有就略過（另外開一個行程跑 tools/uitest.py，不跟別的測試搶埠）."""
+    sys.path.insert(0, str(KIT / 'tools')); import uitest
+    if not uitest.available(): print('    （沒有 Chrome／playwright：略過瀏覽器實跑）'); return
+    r = subprocess.run([sys.executable, str(KIT / 'tools' / 'uitest.py')], capture_output=True, text=True, timeout=300)
+    assert 'UI_TEST_OK' in r.stdout, (r.stdout + r.stderr)[-2500:]
+    print('    ✔ 🖼／🎬 兩個分頁各記各的、「要加什麼」勾一個／兩個／四個（分兩步）／都不勾、3D 人偶和衣服庫放進格子、整頁沒有 JS 錯誤')
 
 
 def t_gen():
@@ -513,6 +548,21 @@ def t_gen():
         if E.db.one('SELECT state FROM gen_jobs WHERE id=?', (m4,))[0] in ('done', 'fail'): break
     P4 = F.STATE['prompts'][-1]; assert P4['131']['inputs']['images'][0].startswith('crm5') and P4['crm1']['inputs']['image'] == P4['21']['inputs']['image'], P4.get('crm1')
     P3 = next(x for x in F.STATE['prompts'][::-1] if '5' in x and x['5']['inputs'].get('prompt') == '讓圖1的人穿上圖2的衣服'); assert E.db.one('SELECT state FROM gen_jobs WHERE id=?', (m3,))[0] == 'done' and P3['1']['inputs']['unet_name'].endswith('int8_convrot.safetensors') and P3['5']['inputs']['prompt'] == '讓圖1的人穿上圖2的衣服', P3['5']
+    # V0.4.85 🖼 圖片「要加什麼」勾三個以上：第一步（三張圖）做完 → 自動拿結果當圖1 接第二步（兩張圖）；算哪台、同一批都跟著
+    r3 = E.gen_save_input(F.png(8, 8, (1, 2, 3)), 'r3'); r4 = E.gen_save_input(F.png(8, 8, (4, 5, 6)), 'r4')
+    (x1,) = E.gen_add('三張圖合併（人物＋衣服＋場景）', '第一步：姿勢＋衣服', imgs=[img, i2, r3], lane='local',
+                      chain={'kind': 'mix2', 'wf': '兩張圖合併（INT8 快）', 'prompt': '第二步：場景', 'imgs': [r4, '../bad', 'a/b'], 'params': {}})
+    x2 = None
+    for _ in range(120):
+        time.sleep(0.2); rr = E.db.one("SELECT id, state FROM gen_jobs WHERE id>? AND prompt='第二步：場景'", (x1,))
+        if rr and rr['state'] in ('done', 'fail'): x2 = rr['id']; break
+    assert x2, '第一步做完要自動排第二步'
+    R1 = E.db.one('SELECT state, imgs, batch FROM gen_jobs WHERE id=?', (x1,)); R2 = E.db.one('SELECT state, wf, imgs, lane, batch FROM gen_jobs WHERE id=?', (x2,)); I2 = json.loads(R2['imgs'])
+    assert R1['state'] == 'done' and json.loads(R1['imgs']) == [img, i2, r3] and R2['state'] == 'done' and R2['wf'] == '兩張圖合併（INT8 快）', (tuple(R1), tuple(R2))
+    assert len(I2) == 2 and I2[1] == r4 and I2[0] not in (img, i2, r3, r4) and (E.data / 'inputs' / I2[0]).is_file(), ('第二步的圖1＝第一步的結果；怪檔名丟掉', I2)
+    assert R2['lane'] == 'local' and R2['batch'] and R2['batch'] == R1['batch'], ('算哪台、同一批要跟著', tuple(R1), tuple(R2))
+    PX = next(x for x in F.STATE['prompts'][::-1] if '5' in x and x['5']['inputs'].get('prompt') == '第一步：姿勢＋衣服'); assert len({PX[k]['inputs']['image'] for k in ('21', '22', '23')}) == 3, '三張圖各自傳上去'
+    print('    ✔ 🖼 圖片分兩步：第一步做完自動接第二步（拿結果當圖1）、算哪台和同一批跟著、怪檔名不收')
     assert E.gen_file(J[0]['outs'][0]) and E.gen_file('../Data/settings.json') is None and E.gen_file('outputs/../../x') is None
     F.STATE['step_sec'] = 1.0; a, b = E.gen_add('GROK 改圖', 'x', img, n=2); time.sleep(1.2); pv = E.gen_preview(a); assert pv and pv[:3] == b'\xff\xd8\xff', pv   # V0.2.86 即時預覽
     E.gen_cancel(b); E.gen_cancel(a); time.sleep(2.5)
@@ -636,6 +686,15 @@ def t_gen():
     assert call('/api/hist_act', {'a': 'del', 'ids': [jd['id']]}, tok=tok)['n'] == 1 and not o.exists() and E.gen_history()['counts']['trash'] >= 1
     assert call('/api/hist_act', {'a': 'restore', 'ids': [jd['id']]}, tok=tok)['n'] == 1 and o.exists()
     E.gen_hist_act([jd['id']], 'del'); assert E.gen_hist_act([jd['id']], 'purge') == 1 and not o.exists() and not E.db.one('SELECT 1 FROM gen_jobs WHERE id=?', (jd['id'],))
+    qa, qb, qc, qd, qe = (E.gen_save_input(F.png(8, 8, (k, 9, 9)), f'q{k}') for k in range(5))   # V0.4.85 手機「要加什麼」送出：兩張人物照 × 兩張參考圖，每一組都要帶第二步
+    g2 = call('/api/gen_run', {'wf': '三張圖合併（人物＋衣服＋場景）', 'prompt': 'MXP1', 'n': 1, 'slots': [[qa, qb], [qc], [qd]], 'lane': '', 'masks': {},
+                               'chain': {'kind': 'mix2', 'wf': '兩張圖合併（INT8 快）', 'prompt': 'MXP2', 'imgs': [qe], 'params': {}}}, tok=tok)
+    assert g2.get('ok') and len(g2['ids']) == 2 and all(json.loads(E.db.one('SELECT chain FROM gen_jobs WHERE id=?', (i,))[0] or '{}').get('kind') == 'mix2' for i in g2['ids']), g2
+    for _ in range(200):
+        if E.db.one("SELECT COUNT(*) FROM gen_jobs WHERE prompt='MXP2' AND state='done'")[0] == 2: break
+        time.sleep(0.1)
+    assert E.db.one("SELECT COUNT(*) FROM gen_jobs WHERE prompt='MXP2' AND state='done'")[0] == 2, [tuple(r) for r in E.db.q("SELECT id, state, msg, prompt FROM gen_jobs ORDER BY id DESC LIMIT 6")]
+    print('    ✔ 🖼 手機送出「要加什麼」：兩張人物照各自做完兩步')
     t_hdl(E, call, tok, wp)
     S.close(); E.shutdown(); shutil.rmtree(d, ignore_errors=True)
 
@@ -1400,5 +1459,5 @@ print('UI_OK')
 
 if __name__ == '__main__':
     print('檢查中…')
-    for n, f in (('編譯所有 .py', t_compile), ('引擎：背景工作、暫停、熱更新交接', t_engine), ('手機網頁：登入、API、頁面', t_web), ('手機網頁 JavaScript 文法', t_js), ('手機網頁壓縮（gzip）', t_gzip), ('平板看圖（網址帶登入碼）', t_imgk), ('📸 IG 下載', t_ig), ('☁ 雲端更新', t_cloud), ('🤝 互相守護', t_buddy), ('🤝 握手（規則第 3 版）', t_hs), ('🎨 生圖：假 ComfyUI 跑完整流程', t_gen), ('畫面：主視窗＋熱更新', t_ui)): step(n, f)
+    for n, f in (('編譯所有 .py', t_compile), ('引擎：背景工作、暫停、熱更新交接', t_engine), ('手機網頁：登入、API、頁面', t_web), ('手機網頁 JavaScript 文法', t_js), ('手機網頁：真的開瀏覽器跑 Comfy 頁', t_browser), ('手機網頁壓縮（gzip）', t_gzip), ('平板看圖（網址帶登入碼）', t_imgk), ('📸 IG 下載', t_ig), ('☁ 雲端更新', t_cloud), ('🤝 互相守護', t_buddy), ('🤝 握手（規則第 3 版）', t_hs), ('🎨 生圖：假 ComfyUI 跑完整流程', t_gen), ('畫面：主視窗＋熱更新', t_ui)): step(n, f)
     print('全部通過 ✔' if all(OK) else '有沒過的 ✖（上面紅字）'); sys.exit(0 if all(OK) else 1)

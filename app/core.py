@@ -2014,6 +2014,10 @@ class Engine:
                 e['poll'] = True; C[url] = e
                 def go(url=url):
                     r = self._helper_poll(url); r['t'] = time.time()
+                    if r.get('gpu'):                                          # V0.4.85 記住它是哪張顯示卡：那台沒開的時候，「用哪台算」的選單一樣寫得出是 4080
+                        H = [dict(x) for x in (self.cfg.get('helpers') or []) if isinstance(x, dict)]
+                        for x in H:
+                            if x.get('url') == url and x.get('gpu') != r['gpu']: x['gpu'] = r['gpu']; self.cfg.set('helpers', H); break
                     self._hstat[url] = r
                 threading.Thread(target=go, name='HelperPoll', daemon=True).start()
                 if force:
@@ -4011,6 +4015,11 @@ class Engine:
                         last = self.gen_reuse(jid, 0)
                         nid = self.gen_add(c['wf'], c.get('prompt') or J['prompt'], img0, '', 1, J.get('src') or '電腦', params=c.get('params') or None, imgs=[img0, last])
                         self.gen_set_batch([jid] + nid); self.log.w(f'生圖：#{jid} 尾幀做好了，接著排首尾幀影片 #{nid[0]}')
+                    if c.get('kind') == 'mix2' and outs and not self.is_video_name(outs[0]) and c.get('wf') and c.get('imgs'):   # V0.4.85 🖼 圖片「要加什麼」勾了三個以上：第一步（例如姿勢＋衣服）好了 → 拿這張當圖1，接著做第二步（例如商品＋場景）
+                        first = self.gen_reuse(jid, 0); refs = [str(x) for x in c['imgs'] if x and re.fullmatch(r'[^/\\]+', str(x)) and '..' not in str(x)][:2]
+                        nid = self.gen_add(c['wf'], c.get('prompt') or '', first, '', 1, J.get('src') or '電腦', params=c.get('params') or None, imgs=[first] + refs, lane=J.get('lane') or '')
+                        b0 = int(J.get('batch') or 0) or jid; self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(nid) + 1))})', [b0, jid] + nid)
+                        self.log.w(f'生圖：#{jid} 第一步好了，接著做第二步 #{nid[0]}（{c["wf"]}）')
                     if c.get('kind') == 'morph1' and outs and not self.is_video_name(outs[0]):   # V0.4.44 🔄 產品變形：①手上拿著「收起來」的產品好了 → ②同一張圖把產品換成「展開」的樣子
                         A = self.gen_reuse(jid, 0)
                         nid = self.gen_add(c['mwf'], c.get('p2') or '', A, '', 1, J.get('src') or '電腦', params=c.get('mparams') or None, imgs=[A, c['open']],

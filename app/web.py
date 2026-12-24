@@ -619,7 +619,7 @@ class WebServer:
             if slots and all(slots):                                            # 好幾格照片（圖一、圖二…）：每格可以多張 → 每種組合各排一次
                 combos = list(itertools.product(*slots))[:200]
                 MK = d.get('masks') if isinstance(d.get('masks'), dict) else {}            # V0.2.47 合併也可以只改圖一的某一塊（例如只換衣服那塊，臉和背景一個像素都不動）
-                for c in combos: ids += E.gen_add(d.get('wf'), d.get('prompt', ''), c[0], d.get('neg', ''), int(d.get('n') or 1), '手機', params=P, imgs=list(c), mask=str(MK.get(c[0]) or ''), chain=d.get('chain') if isinstance(d.get('chain'), dict) and len(combos) == 1 else None, lane=lane)   # V0.4.42 🎤 產品介紹：合併好接著做影片
+                for c in combos: ids += E.gen_add(d.get('wf'), d.get('prompt', ''), c[0], d.get('neg', ''), int(d.get('n') or 1), '手機', params=P, imgs=list(c), mask=str(MK.get(c[0]) or ''), chain=d.get('chain') if isinstance(d.get('chain'), dict) and (len(combos) == 1 or d['chain'].get('kind') == 'mix2') else None, lane=lane)   # V0.4.42 🎤 產品介紹：合併好接著做影片。V0.4.85 mix2（圖片分兩步）每一組都接
                 imgs = combos
             else:
                 imgs = [str(x) for x in d.get('imgs') or [] if x][:200] or [d.get('img', '')]       # 批量：每張照片各排一次，提示詞一樣
