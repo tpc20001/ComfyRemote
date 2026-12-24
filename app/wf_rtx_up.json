@@ -1,0 +1,39 @@
+{
+ "1": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "example.png"
+  },
+  "_meta": {
+   "title": "要放大的圖"
+  }
+ },
+ "2": {
+  "class_type": "RTXVideoSuperResolution",
+  "inputs": {
+   "images": [
+    "1",
+    0
+   ],
+   "resize_type": "scale by multiplier",
+   "resize_type.scale": 2.0,
+   "quality": "ULTRA"
+  },
+  "_meta": {
+   "title": "NVIDIA RTX 放大（倍數送出前自動算：長邊放到 3840）"
+  }
+ },
+ "3": {
+  "class_type": "SaveImage",
+  "inputs": {
+   "filename_prefix": "ComfyRemote_4K",
+   "images": [
+    "2",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "SaveImage"
+  }
+ }
+}

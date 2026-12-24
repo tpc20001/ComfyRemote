@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.86",
+  "date": "2026-12-25",
+  "items": [
+   "🖼 圖片多一個勾「✨ 做完放大到 4K」（畫質那一排下面）：勾了之後，圖做好會自動接一個放大的工作，長邊放到約 3840，原本那張也留著。兩種可以選：⚡ NVIDIA RTX（幾秒就好、不會改內容；ComfyUI 要先在 Manager 搜尋「RTX」裝那一包節點，沒裝畫面會寫「沒裝」）、✨ SeedVR2（會自己補細節，比較慢）。沒選就是有 RTX 用 RTX、沒有用 SeedVR2。想省時間：畫質選「⚡ 快」再放大。「要加什麼」分兩步的，最後一步做完才放大。流程清單多一個「NVIDIA RTX 放大到 4K」，也可以自己丟一張圖進去放大|Images: new 'upscale to 4K when done' tick under the quality row. When ticked, each finished image is automatically followed by an upscale job (long side about 3840; the original is kept). Two methods: NVIDIA RTX (seconds, does not change content; needs the RTX node pack installed from ComfyUI Manager, the page says so when it is missing) or SeedVR2 (adds detail, slower). Default picks RTX when installed, otherwise SeedVR2. Two-step jobs upscale only the final result. A new workflow 'NVIDIA RTX upscale to 4K' is also in the list for manual use"
+  ]
+ },
+ {
   "version": "0.4.85",
   "date": "2026-12-25",
   "items": [

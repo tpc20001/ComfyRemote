@@ -1,5 +1,6 @@
 """真的開瀏覽器（手機大小、無頭 Chrome）把「🎨 Comfy」頁跑一次：tools/check.py 只檢查 JavaScript 文法，頁面一執行就錯（變數沒定義、順序不對）它抓不到。
 要有 Chrome 和 playwright（pip）；沒有就略過。python tools/uitest.py [截圖要存的資料夾]
+V0.4.86：✨ 做完放大到 4K 的勾（沒裝／有裝 NVIDIA RTX 節點、送出帶著、真的接一個放大的工作、影片那邊沒有）。
 V0.4.85：圖片／影片兩個分頁各記各的（流程、照片、用哪台算）、「要加什麼」勾選（一個／兩個／四個分兩步／都不勾）、3D 人偶和衣服庫放進格子、整頁沒有任何 JS 錯誤。"""
 import sys, os, json, time, tempfile, shutil, types, urllib.request, urllib.error, pathlib
 KIT = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(KIT / 'app')); sys.path.insert(0, str(KIT / 'tools'))
@@ -90,6 +91,40 @@ def run(out=''):
             # 都不勾 → 跟以前一模一樣（一張圖＋一句話）
             ev("()=>{MX.cloth.on=false;mxSave();gMx()}"); pg.wait_for_timeout(200); pg.fill('#gp', '把背景換成海邊'); n3 = top(); pg.click('#ggo'); pg.wait_for_timeout(1500); r = last(n3)
             assert r and r['wf'] == a['wf'] and json.loads(r['imgs']) == [person] and r['prompt'].startswith('把背景換成海邊') and not r['chain'], r and tuple(r)
+            # V0.4.86 ✨ 做完放大到 4K：圖片那邊才有；沒裝 NVIDIA RTX 的節點 → 寫「沒裝」、用 SeedVR2；ComfyUI 裝好了畫面自己變；勾了送出會帶著，做完真的接一個放大的工作
+            up = lambda: ev("()=>({t:$('#gup').innerText,on:!!($('#gupc')||{}).checked,chips:[...document.querySelectorAll('#gup [data-gup]')].map(b=>[b.dataset.gup,b.classList.contains('on'),b.innerText]),val:gUpVal(),m:GUPM})")
+            u = up(); assert '做完放大到 4K' in u['t'] and not u['on'] and u['chips'] == [] and u['val'] is None and u['m']['rtx'] is False, ('一開始沒勾', u)
+            pg.click('#gupc'); pg.wait_for_timeout(300); u = up()
+            assert u['on'] and [c[:2] for c in u['chips']] == [['rtx', False], ['svr', True]] and '沒裝' in u['chips'][0][2] and '沒裝 NVIDIA RTX' in u['t'] and u['val'] == {'how': 'auto', 'side': 3840}, ('沒裝節點：用 SeedVR2', u)
+            pg.click('#gup [data-gup="rtx"]'); pg.wait_for_timeout(200); assert up()['val'] == {'how': 'auto', 'side': 3840}, '沒裝的那個按了不會選到'
+            shot(pg, '6b_up_svr.png')
+            F.STATE['info'][E.RTX_NODE] = {'input': {'required': {'images': ['IMAGE', {}], 'resize_type': ['COMFY_DYNAMICCOMBO_V3', {'options': [{'key': 'scale by multiplier', 'inputs': {'required': {'scale': ['FLOAT', {'default': 2.0, 'min': 1.0, 'max': 4.0}]}}}]}], 'quality': [['LOW', 'ULTRA'], {}]}}}
+            E._upm_t = 0
+            for _ in range(40):
+                ev("()=>gJobs()"); pg.wait_for_timeout(250)
+                if up()['m']['rtx']: break
+            u = up(); assert u['m']['rtx'] and [c[:2] for c in u['chips']] == [['rtx', True], ['svr', False]] and '幾秒' in u['chips'][0][2] and '不會改內容' in u['t'], ('ComfyUI 裝好節點：畫面自己換成 NVIDIA RTX', u)
+            shot(pg, '6c_up_rtx.png')
+            pg.fill('#gp', '放大測試'); nu = top(); pg.click('#ggo'); pg.wait_for_timeout(1500); r = last(nu)
+            assert r and r['wf'] == a['wf'] and json.loads(r['chain'] or '{}') == {'kind': 'up', 'up': {'how': 'auto', 'side': 3840}}, ('勾了：工作帶著「做完放大」', r and tuple(r))
+            q = None
+            for _ in range(200):
+                q = E.db.one('SELECT state, chain, batch FROM gen_jobs WHERE id>? AND wf=?', (r['id'], E.RTX_UP))
+                if q and q['state'] in ('done', 'fail'): break
+                time.sleep(0.1)
+            assert q and q['state'] == 'done' and json.loads(q['chain']) == {'kind': 'upfit', 'side': 3840} and q['batch'] == r['id'], ('圖做好要自己接著放大（NVIDIA RTX），跟原本那張同一批', q and tuple(q))
+            pg.click('#gup [data-gup="svr"]'); pg.wait_for_timeout(200); assert up()['val']['how'] == 'svr'; pg.click('#gup [data-gup="rtx"]'); pg.wait_for_timeout(200); assert up()['val']['how'] == 'rtx'
+            ev("()=>{MX.cloth.on=true;mxSave();gMx()}"); pg.wait_for_timeout(200); nu = top(); pg.click('#ggo'); pg.wait_for_timeout(1500); r = last(nu)   # 「要加什麼」那條路也帶著
+            assert r and r['wf'].startswith('兩張圖合併') and json.loads(r['chain'] or '{}') == {'kind': 'up', 'up': {'how': 'rtx', 'side': 3840}}, r and tuple(r)
+            ev("()=>{MXF.forEach(([k])=>{if(MX[k].img)MX[k].on=true});mxSave();gMx()}"); pg.wait_for_timeout(200); nu = top(); pg.click('#ggo'); pg.wait_for_timeout(1500); r = last(nu); ch = json.loads(r['chain'] or '{}')
+            assert ch.get('kind') == 'mix2' and ch.get('up') == {'how': 'rtx', 'side': 3840}, ('分兩步的：放大帶在裡面，最後一步做完才放', ch)
+            ev("()=>{MXF.forEach(([k])=>{MX[k].on=false});mxSave();gMx()}"); pg.wait_for_timeout(200)
+            pg.click('#gkind [data-gk="vid"]'); pg.wait_for_timeout(700); assert ev("()=>$('#gup').innerHTML===''&&gUpVal()===null"), '影片那邊沒有這個勾'
+            pg.click('#gkind [data-gk="img"]'); pg.wait_for_timeout(700); assert up()['on'], '切回圖片：勾的還在'
+            pg.click('#gupc'); pg.wait_for_timeout(200); assert up()['val'] is None
+            for _ in range(300):                                                # 等排的都做完再往下
+                if not E.db.one("SELECT 1 FROM gen_jobs WHERE state IN ('wait','run')"): break
+                time.sleep(0.1)
             # 舊的「兩張圖合併」還在、照舊；全部重來把勾的也清掉
             pg.click('#gmode [data-gm="merge"]'); pg.wait_for_timeout(700); x = info(); assert x['kind'] == 'img' and x['mx'] == 'none' and '兩張圖合併' in x['wf'] and x['chips'][:2] == [True, True], ('舊的兩張圖合併', x)
             pg.click('#gmode [data-gm="edit"]'); pg.wait_for_timeout(700); ev("()=>{MX.pose.on=true;mxSave();gMx()}"); pg.click('#greset'); pg.wait_for_timeout(500)

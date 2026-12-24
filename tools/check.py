@@ -444,7 +444,7 @@ def t_gen():
     wf = comfy.load_workflow((APP / 'wf_GROK.json').read_bytes()); api, info = comfy.prepare(wf, 'x.jpg', '測試')
     assert api['117']['class_type'] == 'LoadImage' and api['5']['inputs']['prompt'] == '測試' and '119' not in api and '131' in api, info
     d = tempfile.mkdtemp(); E = core.Engine(d, version='0.0.1'); E.cfg.set('bg_ramp_sec', 0); E.cfg.set('comfy_url', f'http://127.0.0.1:{port}')
-    assert E.comfy_status(True)['ok'] and sorted(w['name'] for w in E.gen_workflows()) == ['GROK 改圖', 'GROK 改圖（INT8 快）', 'GROK 改圖（快速）', '三張圖合併（人物＋衣服＋場景）', '兩張圖合併', '兩張圖合併（INT8 快）', '👗 Lucy 只換衣服（測試）']   # V0.1.15 影片換主角拿掉了
+    assert E.comfy_status(True)['ok'] and sorted(w['name'] for w in E.gen_workflows()) == ['GROK 改圖', 'GROK 改圖（INT8 快）', 'GROK 改圖（快速）', 'NVIDIA RTX 放大到 4K', '三張圖合併（人物＋衣服＋場景）', '兩張圖合併', '兩張圖合併（INT8 快）', '👗 Lucy 只換衣服（測試）']   # V0.1.15 影片換主角拿掉了
     shutil.copy2(str(APP / 'wf_animate2.json'), str(E.data / 'workflows' / '影片換主角.json'))                                # 分段功能還在：測試自己放回去
     W2 = next(w for w in E.gen_workflows() if w['name'] == '兩張圖合併'); assert W2['n_img'] == 2 and len(W2['slots']) == 2, W2
     W3 = next(w for w in E.gen_workflows() if w['name'] == '兩張圖合併（INT8 快）'); assert W3['n_img'] == 2 and W3['slots'] == ['圖一：人物', '圖二：衣服／場景／動作'] and W3['pos'], W3   # V0.2.36
@@ -695,8 +695,110 @@ def t_gen():
         time.sleep(0.1)
     assert E.db.one("SELECT COUNT(*) FROM gen_jobs WHERE prompt='MXP2' AND state='done'")[0] == 2, [tuple(r) for r in E.db.q("SELECT id, state, msg, prompt FROM gen_jobs ORDER BY id DESC LIMIT 6")]
     print('    ✔ 🖼 手機送出「要加什麼」：兩張人物照各自做完兩步')
+    t_up4k(E, F, img, call, tok)
     t_hdl(E, call, tok, wp)
     S.close(); E.shutdown(); shutil.rmtree(d, ignore_errors=True)
+
+
+def t_up4k(E, F, img, call, tok):
+    """✨ 做完放大到 4K（V0.4.86）：圖做好自動接一個放大的工作。NVIDIA RTX（ComfyUI 有裝節點才用）／SeedVR2；倍數照圖的大小算；
+    分兩步的最後一步才放大；手機送出；沒裝節點講清楚怎麼裝；原本的「✨ 放大」按鈕（2 倍）不變."""
+    import comfy
+    KEEP = dict(F.STATE['info']); KT = dict(F.STATE['templates']); N = E.RTX_NODE; dl0 = E.dl_add; DL = []
+    RTXI = {'input': {'required': {'images': ['IMAGE', {}], 'resize_type': ['COMFY_DYNAMICCOMBO_V3', {'options': [
+        {'key': 'scale by multiplier', 'inputs': {'required': {'scale': ['FLOAT', {'default': 2.0, 'min': 1.0, 'max': 4.0, 'step': 0.01}]}}},
+        {'key': 'target dimensions', 'inputs': {'required': {'width': ['INT', {'default': 1920}], 'height': ['INT', {'default': 1080}]}}}]}],
+        'quality': [['LOW', 'MEDIUM', 'HIGH', 'ULTRA'], {'default': 'ULTRA'}]}}, 'output': ['IMAGE'], 'output_name': ['upscaled_images']}
+    def wait(q, a=(), n=400):
+        r = None
+        for _ in range(n):
+            r = E.db.one(q, a)
+            if r and r['state'] in ('done', 'fail', 'stop'): break
+            time.sleep(0.1)
+        return r
+    job = lambda i: wait('SELECT * FROM gen_jobs WHERE id=?', (i,))
+    child = lambda after, wf: wait('SELECT * FROM gen_jobs WHERE id>? AND wf=? ORDER BY id LIMIT 1', (after, wf))
+    sent = lambda n0, cls: next((x for x in F.STATE['prompts'][n0:] if any(v.get('class_type') == cls for v in x.values())), None)
+    node = lambda P, cls: next(v for v in P.values() if v.get('class_type') == cls)
+    try:
+        # ① 倍數怎麼算（長邊放到 3840；NVIDIA RTX 的上下限問 ComfyUI；SeedVR2 最多 4 倍；不是放大的流程不碰）
+        big = E.data / 'inputs' / E.gen_save_input(F.png(1248, 832, (9, 9, 9)), 'big'); get = {N: RTXI}.get
+        P = {'1': {'class_type': 'LoadImage', 'inputs': {'image': 'x'}}, '2': {'class_type': N, 'inputs': {'images': ['1', 0], 'resize_type': 'target dimensions', 'resize_type.width': 8, 'resize_type.height': 8, 'quality': 'ULTRA'}}}
+        assert E._up_fit(P, big, 3840, get, 0) == 3.08 and P['2']['inputs'] == {'images': ['1', 0], 'resize_type': 'scale by multiplier', 'resize_type.scale': 3.08, 'quality': 'ULTRA'}, P['2']
+        assert E._up_fit(P, big, 8192, get, 0) == 4.0 and E._up_fit(P, big, 1000, get, 0) == 1.0, '節點最多 4 倍；圖已經比較大就 1 倍（不會縮小）'
+        assert E._up_fit(P, big, 3840, None, 0) == 3.08, '問不到節點定義：用一般的 1～4 倍'
+        try: E._up_fit(P, big, 3840, {}.get, 0); raise AssertionError('ComfyUI 沒有這個節點要講清楚')
+        except comfy.ComfyError as ex: assert 'Manager' in str(ex) and 'RTX' in str(ex) and 'SeedVR2' in str(ex), ex
+        S2 = {'1': {'class_type': 'ResizeImageMaskNode', 'inputs': {'input': ['9', 0], 'resize_type': 'scale by multiplier', 'resize_type.multiplier': 2}}, '2': {'class_type': 'SeedVR2Conditioning', 'inputs': {}}}
+        assert E._up_fit(S2, big, 3840, None, 0) == 3.08 and S2['1']['inputs']['resize_type.multiplier'] == 3.08, S2
+        S3 = {'1': {'class_type': 'ResizeImageMaskNode', 'inputs': {'resize_type.multiplier': 2}}}; assert E._up_fit(S3, big, 3840, None, 0) == 0 and S3['1']['inputs']['resize_type.multiplier'] == 2, '別的流程也用這個縮放節點：不是 SeedVR2 的不碰'
+        # ② ComfyUI 沒裝 NVIDIA RTX 的節點：畫面知道沒裝；硬要用 RTX → 放大那個工作失敗、講清楚怎麼裝；原本那張還在
+        F.STATE['info'].pop(N, None); E.comfy_info.pop(N, None); E.info_fresh.discard(N); E._upm_t = 0
+        assert E.up_methods() == {'rtx': False, 'svr': True, 'side': 3840}, E.up_methods()
+        assert any(w['name'] == E.RTX_UP and w['n_img'] == 1 and not w['video_out'] and not w.get('err') for w in E.gen_workflows()), '內建的 NVIDIA RTX 放大流程'
+        (a,) = E.gen_add('GROK 改圖', '放大A', img, lane='local', chain={'kind': 'up', 'up': {'how': 'rtx', 'side': 3840}})
+        ra = job(a); ua = child(a, E.RTX_UP)
+        assert ra['state'] == 'done' and ua and ua['state'] == 'fail' and 'Manager' in ua['msg'] and E.gen_file(json.loads(ra['outs'])[0]), (tuple(ra), ua and tuple(ua))
+        # ③ 裝了 → 畫面知道有（背景問）；「自動」選 RTX：做完接著排、倍數算好、算哪台和同一批跟著、原本那張留著
+        F.STATE['info'][N] = RTXI; E._upm_t = 0
+        for _ in range(60):
+            if E.up_methods()['rtx']: break
+            time.sleep(0.1)
+        assert E.up_methods()['rtx'], '背景要問到 ComfyUI 有這個節點了'
+        n0 = len(F.STATE['prompts']); (b,) = E.gen_add('GROK 改圖', '放大B', img, lane='local', chain={'kind': 'up', 'up': {'how': 'auto'}})
+        rb = job(b); ub = child(b, E.RTX_UP); PU = sent(n0, N)
+        assert rb['state'] == 'done' and ub and ub['state'] == 'done' and json.loads(ub['chain']) == {'kind': 'upfit', 'side': 3840} and ub['lane'] == 'local' and ub['batch'] == rb['batch'] == b, (tuple(rb), ub and tuple(ub))
+        ins = node(PU, N)['inputs']; li = node(PU, 'LoadImage')['inputs']['image']
+        assert ins['resize_type'] == 'scale by multiplier' and ins['resize_type.scale'] == 4.0 and ins['quality'] == 'ULTRA' and comfy.is_link(ins['images']), ('假的結果圖只有 8×8 → 用到節點的上限 4 倍', ins)
+        assert json.loads(ub['imgs'])[0] != img and str(li).startswith('cr_') and E.gen_file(json.loads(rb['outs'])[0]) and E.gen_file(json.loads(ub['outs'])[0]), ('放大的是做好的那張；兩張都留著', li)
+        assert not E.db.one('SELECT 1 FROM gen_jobs WHERE id>? AND wf=?', (ub['id'], E.RTX_UP)), '放大的那張不會再接著放大'
+        # 已經有 4K 的不再放；影片不放
+        E.db.x('UPDATE gen_jobs SET out_w=3840, out_h=2160 WHERE id=?', (b,)); assert E._queue_up4k(b, {'src': '電腦', 'lane': ''}, {}, json.loads(rb['outs'])) == []
+        E.db.x('UPDATE gen_jobs SET out_w=8, out_h=8 WHERE id=?', (b,)); assert E._queue_up4k(b, {'src': '電腦', 'lane': ''}, {}, ['outputs/x/a.mp4']) == []
+        # ④ 圖片分兩步（mix2）＋放大：第一步不放，最後一步做完才放一次
+        i2 = E.gen_save_input(F.png(8, 8, (7, 7, 1)), 'u2'); i3 = E.gen_save_input(F.png(8, 8, (7, 1, 7)), 'u3')
+        (m1,) = E.gen_add('兩張圖合併（INT8 快）', '放大M1', imgs=[img, i2], chain={'kind': 'mix2', 'wf': '兩張圖合併（INT8 快）', 'prompt': '放大M2', 'imgs': [i3], 'params': {}, 'up': {'how': 'rtx', 'side': 3840}})
+        m2 = wait("SELECT * FROM gen_jobs WHERE id>? AND prompt='放大M2'", (m1,)); um = child(m1, E.RTX_UP)
+        assert m2 and m2['state'] == 'done' and json.loads(m2['chain']) == {'kind': 'up', 'up': {'how': 'rtx', 'side': 3840}} and um and um['state'] == 'done' and um['id'] > m2['id'], (m2 and tuple(m2), um and tuple(um))
+        time.sleep(0.5); assert E.db.one('SELECT COUNT(*) FROM gen_jobs WHERE id>? AND wf=?', (m1, E.RTX_UP))[0] == 1 and um['batch'] == m2['batch'] == job(m1)['batch'], '只放最後那張，三個同一批'
+        # ⑤ 選 SeedVR2：流程從官方範本做、缺的模型排下載、倍數照圖算（不是固定 2 倍）；原本結果頁的「✨ 放大」還是 2 倍
+        OI = json.load(open(KIT / 'tools' / 'testdata' / 'object_info.json', encoding='utf-8')); T = 'utility_seedvr2_3b_int8_upscale_image'
+        tpl = json.loads((KIT / 'tools' / 'testdata' / f'{T}.json').read_text(encoding='utf-8')); F.STATE['templates'][T] = tpl
+        for k in {n['type'] for n in tpl['nodes']} | {n['type'] for g in tpl['definitions']['subgraphs'] for n in g['nodes']}:
+            if k in OI: F.STATE['info'][k] = OI[k]; E.comfy_info.pop(k, None); E.info_fresh.discard(k)
+        E.dl_add = lambda files: DL.append(list(files)); outs_b = json.loads(rb['outs']); J0 = {'src': '電腦', 'lane': ''}
+        ids, how = E.gen_up4k(b, 0, 'svr'); x = job(ids[0])                    # 模型還沒有：排下載、這次先失敗（跟原本的「✨ 放大」按鈕一樣）
+        assert how == 'svr' and x['wf'] == E.UPSCALE_WF and x['state'] == 'fail' and '還缺模型' in x['msg'] and DL and any('seedvr2' in f for f in DL[0]), (tuple(x), DL)
+        for cls, key, fn in (('UNETLoader', 'unet_name', 'seedvr2_3b_int8_convrot.safetensors'), ('VAELoader', 'vae_name', 'seedvr2_ema_vae_fp16.safetensors')):   # 模型下載好了
+            I = json.loads(json.dumps(OI[cls])); sp = I['input']['required'][key]
+            if isinstance(sp[0], list): sp[0] = [fn]
+            else: sp[1]['options'] = [fn]
+            F.STATE['info'][cls] = I; E.comfy_info.pop(cls, None); E.info_fresh.discard(cls)
+        n1 = len(F.STATE['prompts']); got = E._queue_up4k(b, J0, {'how': 'svr'}, outs_b); uc = job(got[0]); PS = sent(n1, 'SeedVR2Conditioning')
+        assert len(got) == 1 and uc['state'] == 'done' and uc['wf'] == E.UPSCALE_WF and uc['batch'] == b and PS, (got, tuple(uc))
+        assert node(PS, 'ResizeImageMaskNode')['inputs']['resize_type.multiplier'] == 4.0, ('SeedVR2 也照圖的大小算（8×8 → 最多 4 倍），不是固定 2 倍', node(PS, 'ResizeImageMaskNode')['inputs'])
+        n2 = len(F.STATE['prompts']); ids, _m = E.gen_post(b, 0, 'upscale'); assert job(ids[0])['state'] == 'done' and node(sent(n2, 'SeedVR2Conditioning'), 'ResizeImageMaskNode')['inputs']['resize_type.multiplier'] == 2, '原本的「✨ 放大」按鈕還是 2 倍'
+        F.STATE['info'].pop(N, None); E.comfy_info.pop(N, None); E.info_fresh.discard(N)                   # 沒裝 RTX 的「自動」→ SeedVR2
+        ids, how = E.gen_up4k(b, 0, 'auto'); assert how == 'svr' and job(ids[0])['wf'] == E.UPSCALE_WF, how
+        F.STATE['info'].clear(); F.STATE['info'].update(KEEP); E.comfy_info.clear(); E.info_fresh.clear(); E._upm_t = 0   # 節點定義還原（下面手機那段用原本的假節點）
+        # ⑥ 手機送出：up 收乾淨（怪的值改成自動、長邊有上下限）；分兩步的帶在 mix2 裡；出影片的流程不理；狀態裡有「有哪幾種放大」
+        g = call('/api/gen_run', {'wf': 'GROK 改圖', 'prompt': '放大W', 'imgs': [img], 'n': 1, 'params': {}, 'lane': '', 'up': {'how': 'zzz', 'side': 99999999}}, tok=tok)
+        assert g.get('ok') and '放大到 4K' in g['message'] and json.loads(E.db.one('SELECT chain FROM gen_jobs WHERE id=?', (g['ids'][0],))[0]) == {'kind': 'up', 'up': {'how': 'auto', 'side': 8192}}, g
+        g = call('/api/gen_run', {'wf': '兩張圖合併（INT8 快）', 'prompt': '放大X', 'n': 1, 'slots': [[img], [i2]], 'lane': '', 'masks': {}, 'up': {'how': 'svr'},
+                                  'chain': {'kind': 'mix2', 'wf': '兩張圖合併（INT8 快）', 'prompt': '放大X2', 'imgs': [i3], 'params': {}}}, tok=tok)
+        ch = json.loads(E.db.one('SELECT chain FROM gen_jobs WHERE id=?', (g['ids'][0],))[0]); assert g.get('ok') and ch['kind'] == 'mix2' and ch['up'] == {'how': 'svr', 'side': 3840}, ch
+        g = call('/api/gen_run', {'wf': 'GROK 改圖', 'prompt': '不放大', 'imgs': [img], 'n': 1, 'params': {}, 'lane': ''}, tok=tok); assert g.get('ok') and '放大' not in g['message'] and not E.db.one('SELECT chain FROM gen_jobs WHERE id=?', (g['ids'][0],))[0], g
+        vw = next((w['name'] for w in E.gen_workflows() if w.get('video_out') and not w.get('err') and w.get('n_img') == 1), None)
+        if vw:
+            g = call('/api/gen_run', {'wf': vw, 'prompt': '影片不放大', 'imgs': [img], 'n': 1, 'params': {}, 'lane': '', 'up': {'how': 'auto'}}, tok=tok)
+            if g.get('ok'): assert '放大' not in g['message'] and 'up' not in (E.db.one('SELECT chain FROM gen_jobs WHERE id=?', (g['ids'][0],))[0] or ''), g
+        assert call('/api/gen', tok=tok)['upm'] == {'rtx': False, 'svr': True, 'side': 3840}
+        for _ in range(300):                                                  # 等這一段排的都做完，不要拖到後面的測試
+            if not E.db.one("SELECT 1 FROM gen_jobs WHERE state IN ('wait','run')"): break
+            time.sleep(0.1)
+        print('    ✔ ✨ 做完放大到 4K：NVIDIA RTX／SeedVR2、倍數照圖算、分兩步的最後才放、沒裝節點講清楚、手機送出')
+    finally:
+        E.dl_add = dl0; F.STATE['info'].clear(); F.STATE['info'].update(KEEP); F.STATE['templates'].clear(); F.STATE['templates'].update(KT); E.comfy_info.clear(); E.info_fresh.clear(); E._upm_t = 0
 
 
 def t_hdl(E, call, tok, wp):

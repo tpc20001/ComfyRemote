@@ -750,7 +750,7 @@ const FH=['⚡ FastH3 照片動起來（8 步快）','⚡ FastH3 首尾幀（8 �
 const fhPrep=(st,quiet)=>tplPrep('video_fastvideo_fasth3_i2v',FH,st,quiet,'✔ FastH3 準備好了：生圖頁選「⚡ FastH3 照片動起來」，或產品介紹影片選「⚡ 快速」','FastH3');
 async function tplPrep(tpl,FH,st,quiet,okmsg,lab){const say=t=>{if(st)st.textContent=t};   // V0.4.46 從官方範本做流程、缺的模型排下載；回傳 true＝可以跑了
   try{for(const n of FH)if(!GWFS.some(w=>w.name===n)){say('從 ComfyUI 官方範本做流程中…（ComfyUI 要開著）');const r=await api(U('/api/gen_tpl',{tpl,name:n}),{});if(!r.ok)throw new Error(r.message||'做不了流程（ComfyUI 可能要更新）')}
-    try{const j=await api('/api/gen?full=1');if(j.ok&&j.wfs)GWFS=j.wfs}catch(e){}
+    try{const j=await api('/api/gen?full=1');if(j.ok&&j.wfs)GWFS=j.wfs;if(j.ok&&j.upm)GUPM=j.upm}catch(e){}
     const m=await api(U('/api/models',{wf:FH[0]}));const miss=(m.items||[]).filter(x=>!x.ok&&x.known);
     if(!miss.length){say(okmsg);return true}
     const gb=miss.reduce((a,x)=>a+(x.size||0),0)/1e9;if(!quiet&&!confirm(`${lab} 還缺 ${miss.length} 個模型（約 ${gb.toFixed(1)} GB）：\n${miss.map(x=>x.file).join('\n')}\n\n現在開始下載？`)){say('還缺模型：'+miss.map(x=>x.file).join('、'));return false}
@@ -1132,7 +1132,7 @@ function gMrg(w){const box=$('#gmrg');if(!box)return;if(/^三張圖合併/.test(
     LS.set('gmrg_m',i);g.value=GMRG[i][2];LS.set('gprompt',g.value);gMrg(w);
     const TIP=['想讓臉和背景一個像素都不動：按圖一下面「🖌 只改圖一的哪裡」塗衣服那塊','想讓人一個像素都不動：「🖌 只改圖一的哪裡」塗人物，再按「🔁 反過來：塗的保留」','圖二的姿勢越清楚（全身、正面）越準；可以再補一句「左手插口袋」這種細節','兩個人的照片光線、角度接近，合起來比較自然','商品圖越清楚（去背、正面）越準；有文字的商品用 INT8 品質比較好','圖二只要能看出畫風就好，越有特色越明顯'];
     toast(`${GMRG[i][0]}：${GMRG[i][1]}。💡 ${TIP[i]}`,6000)}}
-function gWfInfo(){const w=gWf();gKindSync();gWq();gBig();gMrg(w);gMode();gVact();gTool();if((w.n_img||0)<=1)gPrev();if(GREF)gRef();const isB=BIG.some(b=>b[0]===w.name)||!!gModeOf(w.name),ad=$('#gadv');if(ad){ad.classList.toggle('flat',!isB);ad.open=!isB||LS.get('gadv_open',false);ad.ontoggle=()=>{if(!ad.classList.contains('flat'))LS.set('gadv_open',ad.open)}}setTimeout(()=>{const wi=$('#gwi');if(wi)wi.classList.toggle('big',isB&&!w.err)},0);const need=!!w.need_img;
+function gWfInfo(){const w=gWf();gKindSync();gUp();gWq();gBig();gMrg(w);gMode();gVact();gTool();if((w.n_img||0)<=1)gPrev();if(GREF)gRef();const isB=BIG.some(b=>b[0]===w.name)||!!gModeOf(w.name),ad=$('#gadv');if(ad){ad.classList.toggle('flat',!isB);ad.open=!isB||LS.get('gadv_open',false);ad.ontoggle=()=>{if(!ad.classList.contains('flat'))LS.set('gadv_open',ad.open)}}setTimeout(()=>{const wi=$('#gwi');if(wi)wi.classList.toggle('big',isB&&!w.err)},0);const need=!!w.need_img;
   const T=x=>x?`<span class="gt">${x}</span>`:'';   // V0.3.76 只留要注意的（影片、多張、找不到提示詞欄位），一般的不顯示
 
   $('#gwi').innerHTML=w.err?`<span style="color:var(--red)">✖ ${esc(w.err)}</span>`:T(need?((w.kinds||[]).includes('video')?`📷 ${(w.kinds||[]).filter(k=>k==='image').length} 張照片＋🎬 ${(w.kinds||[]).filter(k=>k==='video').length} 支影片${w.segmented?' · 分段跑':''}`:(w.n_img||0)>1?`📷 要 ${w.n_img} 張照片`:''):'不用照片')
@@ -1161,6 +1161,16 @@ async function gParams(){const box=$('#gpar');box.innerHTML='<div class="mu">讀
 function gParVal(x){const t=x.dataset.t;if(t==='bool')return x.checked;if(t==='int'||t==='float')return x.value===''?null:+x.value;if(t==='seed')return x.value===''?'':+x.value;return x.value}
 function gParSave(){const O={};const D={};GDEF.forEach(g=>g.items.forEach(it=>D[it.id]=it));
   $$('#gpar [data-p]').forEach(x=>{const it=D[x.dataset.p];const v=gParVal(x);if(it&&v!==null&&String(v)!==String(it.type==='seed'?'':it.value))O[x.dataset.p]=v});LS.set(PK(),O);gParMark()}
+// V0.4.86 ✨ 做完放大到 4K（只有圖片那邊）：勾了 → 圖做好自動接一個放大的工作（長邊放到 3840；原本那張留著）。兩種：⚡ NVIDIA RTX（ComfyUI 有裝那個節點才有；幾秒，不改內容）／✨ SeedVR2（會補細節，慢）
+let GUPM={rtx:false,svr:true,side:3840};
+const gUpOk=()=>{const w=gWf();return GKIND==='img'&&!!w.name&&!gIsVid(w)&&!/放大|去背|補幀/.test(w.name)};
+const gUpHow=()=>LS.get('gup_how','auto')==='svr'||!GUPM.rtx?'svr':'rtx';
+const gUpVal=()=>gUpOk()&&LS.get('gup',false)?{how:LS.get('gup_how','auto')==='auto'?'auto':gUpHow(),side:GUPM.side||3840}:null;
+function gUp(){const box=$('#gup');if(!box)return;if(!gUpOk()){box.innerHTML='';return}
+  const on=!!LS.get('gup',false),eff=gUpHow(),sd=GUPM.side||3840;
+  box.innerHTML=`<label class="row" style="gap:6px;font-size:13px;cursor:pointer;margin:0" title="圖做好之後，自動接著放大（長邊約 ${sd}）。原本那張也會留著"><input type="checkbox" id="gupc" ${on?'checked':''}> ✨ 做完放大到 4K</label>`+(on?`<button class="gpc ${eff==='rtx'?'on':''}" data-gup="rtx" title="NVIDIA RTX：幾秒就好，畫面變銳利乾淨，不會改內容">⚡ NVIDIA RTX<small> ${GUPM.rtx?'幾秒':'沒裝'}</small></button><button class="gpc ${eff==='svr'?'on':''}" data-gup="svr" title="SeedVR2：會自己補細節（皮膚、頭髮、布料），慢很多、比較吃顯示卡記憶體">✨ SeedVR2<small> 補細節、慢</small></button><small style="flex-basis:100%">${eff==='rtx'?'圖做好會自動接著放大（長邊約 '+sd+'），原本那張也留著。NVIDIA RTX 幾秒就好、不會改內容。想省時間：畫質選「⚡ 快」再放大。':GUPM.rtx?'圖做好會自動接著放大（長邊約 '+sd+'），原本那張也留著。SeedVR2 會自己補細節，比較慢、比較吃顯示卡記憶體（第一次要下載模型）。':'這台 ComfyUI 沒裝 NVIDIA RTX 的節點，先用 SeedVR2（會補細節，比較慢；第一次要下載模型）。要裝 RTX：ComfyUI 的 Manager 搜尋「RTX」，裝好重開 ComfyUI。'}</small>`:'');
+  $('#gupc').onchange=e=>{LS.set('gup',e.target.checked);gUp();toast(e.target.checked?'✨ 圖做好會自動放大到 4K':'不自動放大了',1600)};
+  box.querySelectorAll('[data-gup]').forEach(b=>b.onclick=()=>{const k=b.dataset.gup;if(k==='rtx'&&!GUPM.rtx)return toast('這台 ComfyUI 沒裝 NVIDIA RTX 的節點：ComfyUI 的 Manager 搜尋「RTX」，裝好重開 ComfyUI',6000);LS.set('gup_how',k);gUp()})}
 // V0.1.84 畫質三段：⚡ 快（邊長 ×0.75）／標準（流程本來的）／🔍 精細（×1.33）。改的是流程裡的輸出尺寸參數（GROK 輸出邊長、Qwen 2.1 resolution），跟下面參數同一份
 function gQual(){const box=$('#gqual');if(!box)return;if(/影片換人/.test($('#gw').value||'')){box.innerHTML='';return}   // V0.4.73 換人改用 gH3q（長邊），不要再出一條百萬像素的畫質
   let it=null;GDEF.forEach(g=>g.items.forEach(x=>{if(!it&&/\.(scale_to_length|resolution|megapixels)$/.test(x.id)&&(x.type==='int'||x.type==='float'))it=x}));
@@ -1571,6 +1581,7 @@ async function mxGo(){const A=mxOn(),miss=A.filter(k=>!MX[k].img),nm=k=>MXF.find
     const wfOf=ps=>ps.refs.length>1?W3:W2,par=async wn=>{const sv=LS.get('gpar:'+wn,{});return Object.assign({},sv,mxQual(),await mxClean(wn,sv))};
     const body={wf:wfOf(P[0]),prompt:P[0].prompt,neg:'',n:cnt,params:await par(wfOf(P[0])),lane:gLaneCur(),masks:{},slots:[GIMGS.slice()].concat(P[0].refs.map(x=>[x]))};
     if(P[1])body.chain={kind:'mix2',wf:wfOf(P[1]),prompt:P[1].prompt,imgs:P[1].refs,params:await par(wfOf(P[1]))};
+    {const UPV=gUpVal();if(UPV)body.up=UPV}
     const r=await api('/api/gen_run',body);
     toast(r.ok?`✔ ${r.message}（${A.map(nm).join('＋')}）${P[1]?'；第一步做完會自動接第二步':''}，電腦開始跑`:(r.message||'失敗'),r.ok?4000:6000);
     if(r.ok){LS.set('gprompt',$('#gp').value);gJobs();gPl()}
@@ -1606,7 +1617,7 @@ async function gGo(){if(mxOn().length)return mxGo();const w=gWf();if(!w.name)ret
     const KP=(LS.get('gkeep',false)&&w.need_img&&!/H3|minimax/i.test(w.name)&&!/保持.{0,6}臉/.test(p)?GKEEP:'')+(LS.get('vmusic',false)&&/H3/.test(w.name)&&(w.cr||{}).simple?' #music':'');
     let REF='';if(GREF&&w.need_img&&NS<=1&&!/參考圖/.test(p))toast('📎 提示詞沒寫「參考圖」：這次不帶參考圖',3000);if(GREF&&w.need_img&&NS<=1&&/參考圖/.test(p)){if(GREF instanceof File){toast('參考圖上傳中…',30000);let bl;try{bl=await shrink(GREF)}catch(e){return toast('參考圖讀不到',5000)}const r=await api('/api/gen_upload',await bl.arrayBuffer(),true);if(!r.ok)return toast('參考圖上傳失敗：'+(r.message||''),5000);GREF=r.img;LS.set('gref',GREF);gRef()}REF=GREF;LS.set('gref_hist',[REF].concat(LS.get('gref_hist',[]).filter(x=>x!==REF)).slice(0,8))}
     const MKS={};if(w.need_img&&(NS<=1||/^兩張圖合併/.test(w.name)))for(const n of GIMGS){const b=GMASK.get(n);if(!b)continue;if(!b._srv){const r=await api('/api/gen_upload',await b.arrayBuffer(),true);if(!r.ok)return toast('遮罩上傳失敗：'+(r.message||''),5000);b._srv=r.img}MKS[n]=b._srv}
-    const body={cue:GCUE&&Object.keys(MKS).length&&p.startsWith(GCUE.p)?GCUE.cue:'',ref:REF,masks:MKS,wf:w.name,prompt:p,neg:$('#gn').value,imgs:w.need_img?GIMGS:[],n:+$('#gc').value,params:LS.get(PK(),{}),lane:gLaneCur()};if(NS>1)body.slots=[GIMGS].concat(Array.from({length:NS-1},(_,k)=>GSI[k+1]||[]));
+    const body={cue:GCUE&&Object.keys(MKS).length&&p.startsWith(GCUE.p)?GCUE.cue:'',ref:REF,masks:MKS,wf:w.name,prompt:p,neg:$('#gn').value,imgs:w.need_img?GIMGS:[],n:+$('#gc').value,params:LS.get(PK(),{}),lane:gLaneCur()};{const UPV=gUpVal();if(UPV)body.up=UPV}if(NS>1)body.slots=[GIMGS].concat(Array.from({length:NS-1},(_,k)=>GSI[k+1]||[]));
     LS.set('gwf_hist',[w.name].concat(LS.get('gwf_hist',[]).filter(n=>n!==w.name)).slice(0,8));
     const SEQ=LS.get('vseq',false)&&/H3/.test(w.name)&&!/首尾幀/.test(w.name)&&p.includes('\n')?p.split('\n').map(x=>x.trim()).filter(Boolean):null;
     if(SEQ&&SEQ.length>1){body.chain={kind:'seq',wf:w.name,prompts:SEQ.slice(1).map(x=>x+KP),params:LS.get(PK(),{})}}
@@ -1658,7 +1669,7 @@ function gWaitBan(j){const e=$('#gwaitb');if(!e)return;const st=(j.jobs||[]).fil
   if($('#gwR'))$('#gwR').onclick=async()=>{const r=await api('/api/gen_act',{a:'recheck',id:0});toast(r.message||'',4000);gJobs()};
   if($('#gwP'))$('#gwP').onclick=async()=>{const r=await api('/api/bgctl',{a:'pause',k:'gen'}).catch(()=>null);toast(r&&r.ok!==false?'⏸ 生圖暫停了（上面「背景」可以繼續）':'到上面「背景」按暫停',4000);gJobs()}}
 async function gCRestart(){if(!confirm('重開電腦上的 ComfyUI？\n（先關掉、再打開，大約 1～2 分鐘；正在做的會放回排隊，好了自動接著做。只重開，不更新）'))return;const r=await api('/api/gen_act',{a:'crestart',id:0});toast(r.message||'',6000);gJobs()}   // V0.3.72
-async function gJobs(){const fs=LS.get('feedid',null);const j=await api(U('/api/gen',{fs:fs==null?1:fs}));if(j.ok)fbSet(j);if(j.ok&&j.feed){if(fs!=null&&j.feed.items.length){const n0=GIMGS.length;for(const x of j.feed.items)if(!GIMGS.includes(x))GIMGS.push(x);const add=GIMGS.length-n0;if(add){LS.set('gimgs',GIMGS);if(CUR==='gen')gPrev();toast(`📥 下載好 ${add} 張照片，加進生圖了（共 ${GIMGS.length} 張）`,5000)}}LS.set('feedid',j.feed.last)}if(!j.ok||!$('#gj'))return;{const b=$('#gcrs');if(b){b.style.display=j.cexe&&((j.jobs||[]).some(x=>x.state==='run'||x.state==='wait')||j.wait)?'':'none';b.disabled=!!j.crs;b.textContent=j.crs?'🔄 重開中…':'🔄 重開 ComfyUI';b.onclick=gCRestart}}GJ=j.jobs||[];GQS=j.qsum||{n:0,b:{}};GBSEEN=new Set();gWaitBan(j);GOFF=(j.now||Date.now()/1000)-Date.now()/1000;const c=j.comfy||{};
+async function gJobs(){const fs=LS.get('feedid',null);const j=await api(U('/api/gen',{fs:fs==null?1:fs}));if(j.ok)fbSet(j);if(j.ok&&j.upm&&(!!j.upm.rtx!==!!GUPM.rtx||j.upm.side!==GUPM.side)){GUPM=j.upm;if($('#gup'))gUp()}if(j.ok&&j.feed){if(fs!=null&&j.feed.items.length){const n0=GIMGS.length;for(const x of j.feed.items)if(!GIMGS.includes(x))GIMGS.push(x);const add=GIMGS.length-n0;if(add){LS.set('gimgs',GIMGS);if(CUR==='gen')gPrev();toast(`📥 下載好 ${add} 張照片，加進生圖了（共 ${GIMGS.length} 張）`,5000)}}LS.set('feedid',j.feed.last)}if(!j.ok||!$('#gj'))return;{const b=$('#gcrs');if(b){b.style.display=j.cexe&&((j.jobs||[]).some(x=>x.state==='run'||x.state==='wait')||j.wait)?'':'none';b.disabled=!!j.crs;b.textContent=j.crs?'🔄 重開中…':'🔄 重開 ComfyUI';b.onclick=gCRestart}}GJ=j.jobs||[];GQS=j.qsum||{n:0,b:{}};GBSEEN=new Set();gWaitBan(j);GOFF=(j.now||Date.now()/1000)-Date.now()/1000;const c=j.comfy||{};
   const gpu=String(c.gpu||'').replace(/^cuda:\d+\s*/,'').replace(/\s*:\s*cuda\w*$/i,'').replace(/^NVIDIA\s+/,'').replace(/^GeForce\s+/,'');
   $('#gst').innerHTML=c.ok?`<span class="ok"><i></i>ComfyUI ${esc(c.ver||'')}</span>${gpu?`<span title="${esc(c.gpu)}">🎮 ${esc(gpu)}</span>`:''}${c.vram&&c.vram[1]?`<span>VRAM 剩 ${fmtB(c.vram[0])}</span>`:''}`:`<span class="bad"><i></i>連不到 ComfyUI</span>`;
   $('#gerr').innerHTML=(c.ok?'':`<div class="mu" style="color:var(--orange)">電腦上的 ComfyUI 要開著；工作會先排隊，ComfyUI 一開就自動接著跑</div>`)+(j.paused?'<div style="color:var(--orange)">⏸ 生圖在「後台」被暫停了</div>':'');
@@ -1690,7 +1701,7 @@ async function rGen(again){if(again)return gJobs();
   $('#v').innerHTML=`<div id="genv"><div class="gstat" id="gst"></div><div class="gkind" id="gkind"></div><div id="gwaitb"></div><div id="gerr"></div><div id="gnews"></div><div id="gtour"></div><div class="gmode" id="gmode"></div><div class="grcp" id="grcp"></div>
   <section class="gcard"><div class="ghd"><span class="gnum">1</span><b>流程與設定</b><span class="grow"></span><span class="mu" style="font-size:12px">先選要做什麼，下面才會跟著變</span></div>
   <div class="gbig" id="gbig"></div><div class="gvar" id="gvar"></div><div class="gwrow"><select id="gw" class="gsel"></select><select id="gc">${[1,2,3,4,6,8].map(x=>`<option value="${x}">${x} 張</option>`).join('')}</select></div>
-  <div class="gqual" id="gqual"></div><div class="gqual" id="gh3q"></div><div class="gqual" id="glanebar"></div><div class="gqual" id="gdur"></div><div class="gqual" id="gtst"></div><div class="gqual" id="gden"></div><div class="gwq" id="gwq"></div><div id="gwi"></div><div id="gmod"></div><details id="gadv" class="gadv"><summary>⚙ 進階設定 <span class="mu">一般不用動</span></summary><div id="gpar"></div></details></section>
+  <div class="gqual" id="gqual"></div><div class="gqual" id="gup"></div><div class="gqual" id="gh3q"></div><div class="gqual" id="glanebar"></div><div class="gqual" id="gdur"></div><div class="gqual" id="gtst"></div><div class="gqual" id="gden"></div><div class="gwq" id="gwq"></div><div id="gwi"></div><div id="gmod"></div><details id="gadv" class="gadv"><summary>⚙ 進階設定 <span class="mu">一般不用動</span></summary><div id="gpar"></div></details></section>
   <section class="gcard" id="gcard1"><div class="ghd"><span class="gnum">2</span><b id="gc1t">照片</b><span class="grow"></span><span class="mu" id="gcnt"></span></div>
   <div id="gpicks" class="gpicks"><div id="gpick" class="drop"></div></div><input type="file" id="gf" accept="image/*" multiple style="display:none"><input type="file" id="gf2" multiple style="display:none">
   <div class="gsrc" id="gfolder"><button class="gchip" id="gf2b">📁 從資料夾選</button><button class="gchip" id="gfvb">🎞 從影片挑格</button><button class="gchip" id="grcb">🕘 最近用過</button></div><div class="crec" id="grec"></div><div id="gmrec"></div><input type="file" id="gfv" accept="video/*" style="display:none"></section>
@@ -1739,7 +1750,7 @@ async function rGen(again){if(again)return gJobs();
       const x=e.target.closest('[data-rec]');if(!x)return;const n=x.dataset.rec;if(GIMGS.includes(n)){GIMGS=GIMGS.filter(y=>y!==n);x.classList.remove('on')}else{GIMGS.push(n);x.classList.add('on')}LS.set('gimgs',GIMGS);gPrev()}};
   $('#gfvb').onclick=()=>$('#gfv').click();$('#gfv').onchange=()=>{const f=$('#gfv').files[0];$('#gfv').value='';if(f)fpOpen(f)};
   $('#ggo').onclick=gGo;$('#gj').onclick=gClick;$('#gdone').onclick=gClick;gPrev();gNews();
-  const j=await api('/api/gen?full=1');if(!j.ok)return;GWFS=j.wfs||[];GMP=j.mp;const want=LS.get('gwf','')||j.wf;
+  const j=await api('/api/gen?full=1');if(!j.ok)return;GWFS=j.wfs||[];if(j.upm)GUPM=j.upm;GMP=j.mp;const want=LS.get('gwf','')||j.wf;
   GLINE=j.lineup||{};const SPD=j.spd||{};GSPD=SPD;GSTAR=j.stars||{};const opt=w=>`<option value="${esc(w.name)}" ${w.name===want?'selected':''}>${esc(w.name)}${SPD[w.name]?` · 約 ${SPD[w.name]} 秒`:''}</option>`;
   // 分組：改圖／文字生圖／影片／其他（流程多了比較好找）
   const grp=w=>{if(gIsVid(w))return '🎬 影片';if(!w.need_img)return '✏ 文字生圖（不用照片）';if((w.n_img||0)>1)return '🧩 好幾張圖';if(/去背/.test(w.name))return '✂ 去背';return '🎨 改圖'};
@@ -2635,7 +2646,7 @@ function sdBuild(){const P=sdP();if(P)SDK=P.key;
   $('#sdStg').onclick=()=>stOpen();$('#sdFh').onclick=()=>fhPrep($('#sdFhS'));$('#sdIa').onclick=()=>iaOpen();
   (async()=>{try{const c=(await api('/api/settings')).cfg||{};const sd=+c.lucy_side||1280;$$('[data-lus]').forEach(b=>{b.classList.toggle('acc',+b.dataset.lus===sd);b.onclick=async()=>{await api('/api/settings',{lucy_side:+b.dataset.lus});$$('[data-lus]').forEach(x=>x.classList.toggle('acc',x===b));toast('Lucy 畫質：'+b.dataset.lus)}});
     const u=$('#sdLuUp');if(u){u.checked=c.lucy_up!==false;u.onchange=async()=>{await api('/api/settings',{lucy_up:u.checked});toast(u.checked?'做完會自動放大':'不自動放大')}}}catch(e){}})();   // V0.4.57
-  $('#sdLu').onclick=async()=>{const nm='👗 Lucy 只換衣服（測試）',st=$('#sdLuS');try{const j=await api('/api/gen?full=1');if(j.ok&&j.wfs)GWFS=j.wfs}catch(e){}   // V0.4.52
+  $('#sdLu').onclick=async()=>{const nm='👗 Lucy 只換衣服（測試）',st=$('#sdLuS');try{const j=await api('/api/gen?full=1');if(j.ok&&j.wfs)GWFS=j.wfs;if(j.ok&&j.upm)GUPM=j.upm}catch(e){}   // V0.4.52
     if(!GWFS.some(w=>w.name===nm))return st.textContent='還沒有這個流程：電腦上的 ComfyRemote 按 ☁ 更新後重開一次';
     const m=await api(U('/api/models',{wf:nm}));const miss=(m.items||[]).filter(x=>!x.ok&&x.known);
     if(miss.length){const gb=miss.reduce((a,x)=>a+(x.size||0),0)/1e9;if(confirm(`還缺 ${miss.length} 個模型（約 ${gb.toFixed(1)} GB）：\n${miss.map(x=>x.file).join('\n')}\n\n現在開始下載？`)){const d=await api('/api/models',{a:'dl',files:miss.map(x=>x.file)});st.textContent=(d.message||'開始下載')+'：到「⬇ 下載」看進度，下載好再按一次'}return}
@@ -2759,7 +2770,7 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
     排隊：「⏫ 先做這個」插隊；「⏹ 取消這一批」一次取消同一次送出的全部、「⏹ 全部取消」取消所有排隊的（上面「🎨 排隊」浮動視窗也有），會再問正在跑的那張要不要一起停。做的時候卡片會出現即時預覽（ComfyUI 要開預覽，🩺 診斷會提醒）。失敗的會寫「💡 怎麼辦」。</small></div></section>
     <section class="ssec"><h3>🎨 改一張照片（最常用）</h3><div class="srow"><small style="font-size:13.5px;line-height:1.7;color:var(--text)">
     ① 選照片；要裁切或轉正按照片左下角「✂ 裁切」；只想改一小塊（衣服、背景某處）按右下角「🖌 局部」塗那一塊，其他地方保證跟原圖一模一樣。<br>② 打想怎麼改，或點「🪄 常用改法」挑一句（可以疊好幾句）；換衣服、換背景時打開「🔒 保持臉不變」。<br>
-    ③ 點大按鈕選流程：🏆 GROK（效果最好）或 ⚡ Qwen（最快）；拿不定主意就按「🔁 兩個都跑」。「畫質」選 ⚡快／標準／🔍精細。<br>
+    ③ 點大按鈕選流程：🏆 GROK（效果最好）或 ⚡ Qwen（最快）；拿不定主意就按「🔁 兩個都跑」。「畫質」選 ⚡快／標準／🔍精細。勾「✨ 做完放大到 4K」：圖做好自動接著放大（NVIDIA RTX 幾秒，或 SeedVR2 會補細節），想省時間就畫質選 ⚡快 再放大。<br>
     ④ 按開始。「⏳ 製作中」旁邊會寫幾點做完；做好手機會震一下、叮一聲，可以先去做別的事。<br>
     ⑤ 點結果放大：拉桿跟原圖比；兩個流程都做了就按「🆚 跟另一個比」。不滿意按「🏆 用 GROK 做一次」或「✏ 拿這張再改」接著改。</small></div></section>
     <section class="ssec"><h3>🧰 進階改法</h3><div class="srow"><small style="font-size:13.5px;line-height:1.7;color:var(--text)">

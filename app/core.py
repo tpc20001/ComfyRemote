@@ -701,7 +701,8 @@ class Engine:
                             ('gen_preset5b_done', 'wf_GROK_int8.json', 'GROK 改圖（INT8 快）'),
                             ('gen_preset6_done', 'wf_merge_int8.json', '兩張圖合併（INT8 快）'),
                             ('gen_preset7_done', 'wf_merge3_int8.json', '三張圖合併（人物＋衣服＋場景）'),
-                            ('gen_preset8_done', 'wf_lucy.json', '👗 Lucy 只換衣服（測試）')):   # V0.4.52 Lucy Edit 1.1：不用遮罩，只換衣服（要先裝 Lucy-Edit-ComfyUI 擴充）   # V0.2.69 一次換衣服又換場景   # V0.2.36 圖一人物＋圖二衣服／場景／動作，跟 GROK INT8 同一個模型   # 5b：加速 LoRA 換 2511 專用、取樣 euler／simple（舊的覆蓋，備份到 _old）   # 主模型換官方 INT8 ConvRot：RTX 30 沒有 fp8 運算，int8 直接算比較快   # 快速版：拿掉每張都清記憶體的節點（模型、LoRA、步數都一樣）   # 第一次才放，之後不覆蓋
+                            ('gen_preset8_done', 'wf_lucy.json', '👗 Lucy 只換衣服（測試）'),
+                            ('gen_preset9_done', 'wf_rtx_up.json', 'NVIDIA RTX 放大到 4K')):   # V0.4.86 ✨ 做完放大到 4K：NVIDIA RTX Video Super Resolution（要先在 ComfyUI 的 Manager 裝「RTX」那一包節點）   # V0.4.52 Lucy Edit 1.1：不用遮罩，只換衣服（要先裝 Lucy-Edit-ComfyUI 擴充）   # V0.2.69 一次換衣服又換場景   # V0.2.36 圖一人物＋圖二衣服／場景／動作，跟 GROK INT8 同一個模型   # 5b：加速 LoRA 換 2511 專用、取樣 euler／simple（舊的覆蓋，備份到 _old）   # 主模型換官方 INT8 ConvRot：RTX 30 沒有 fp8 運算，int8 直接算比較快   # 快速版：拿掉每張都清記憶體的節點（模型、LoRA、步數都一樣）   # 第一次才放，之後不覆蓋
             pre = HERE / fn
             if not self.cfg.get(key) and pre.exists():
                 dst = wd / f'{nm}.json'
@@ -755,6 +756,10 @@ class Engine:
                  ('image_flux3_klein_distilled_t2i', 'FLUX 3 Klein 文字生圖'), ('image_qwen_image_2_1_background_removal', 'Qwen 2.1 去背'),
                  ('utility_seedvr2_3b_int8_upscale_image', 'SeedVR2 放大 2 倍'), ('utility_video_frame_interpolation', 'FILM 補幀（影片更順）')]
     UPSCALE_WF = 'SeedVR2 放大 2 倍'
+    RTX_UP = 'NVIDIA RTX 放大到 4K'           # V0.4.86 內建流程（app/wf_rtx_up.json）：LoadImage → RTXVideoSuperResolution → SaveImage；倍數送出前照圖的大小算
+    RTX_NODE = 'RTXVideoSuperResolution'
+    RTX_HELP = '這台 ComfyUI 沒有 NVIDIA RTX 的放大節點：在 ComfyUI 的 Manager 搜尋「RTX」，裝「ComfyUI Nvidia VFX Nodes」（以前叫 Nvidia RTX Nodes），重開 ComfyUI；或把放大方式改成 SeedVR2'
+    UP_SIDE = 3840                             # 「4K」＝長邊 3840
     POST = {'upscale': ('SeedVR2 放大 2 倍', 'utility_seedvr2_3b_int8_upscale_image', '✨ 排好放大了（SeedVR2 2 倍）'),
             'interp': ('FILM 補幀（影片更順）', 'utility_video_frame_interpolation', '🎞 排好補幀了（每兩格中間補一格，變順 2 倍）')}
     TPL_CR = {'Qwen 2.1 去背': {'blank_ok': True, 'placeholder': '不用打字，直接按開始就會把背景去掉（輸出透明 PNG）。也可以寫要留下什麼，例如：只留下人'},
@@ -2430,6 +2435,92 @@ class Engine:
         except Exception: pass
         return self.gen_add(wf, '', img, src=src), msg
 
+    def _rtx_ok(self, C=None):
+        """這台 ComfyUI 有沒有 NVIDIA RTX 的放大節點。有連線（C）就當場問（沒有的時候每次都重問：使用者可能剛裝好）；沒連線看上次記得的."""
+        if C is not None and not self.comfy_info.get(self.RTX_NODE): self.info_fresh.discard(self.RTX_NODE)
+        try: return bool(self._obj_info(C)(self.RTX_NODE))
+        except Exception: return bool(self.comfy_info.get(self.RTX_NODE))
+
+    def up_methods(self):
+        """V0.4.86 ✨ 做完放大到 4K：這台有哪幾種放大。rtx＝有裝 NVIDIA RTX 節點（幾秒，不會改內容）；svr＝SeedVR2（官方範本，會補細節，慢）。
+        給手機畫面用：不在這裡連 ComfyUI（不卡畫面），背景每分鐘問一次，回上次記得的."""
+        if time.time() - getattr(self, '_upm_t', 0) > 60:
+            self._upm_t = time.time()
+            def chk():
+                try:
+                    st = self.comfy_status()
+                    if not st['ok']: return
+                    v = comfy.Comfy(st['url']).object_info(self.RTX_NODE)
+                    if bool(v) != bool(self.comfy_info.get(self.RTX_NODE)) or self.RTX_NODE not in self.comfy_info: self.comfy_info[self.RTX_NODE] = v; self._info_dirty = True; self._info_save()
+                    self.info_fresh.add(self.RTX_NODE)
+                except Exception: pass
+            threading.Thread(target=chk, name='UpChk', daemon=True).start()
+        return {'rtx': bool(self.comfy_info.get(self.RTX_NODE)), 'svr': True, 'side': int(self.cfg.get('up4k_side') or self.UP_SIDE)}
+
+    def gen_up4k(self, jid, idx=0, how='auto', side=0, src='電腦', lane=None, C=None, rtx=None):
+        """V0.4.86 ✨ 放大到 4K：拿 #jid 的第 idx 張結果，排一個放大的工作（長邊放到 side，預設 3840；倍數送出前照圖的大小算）。
+        how：'rtx'＝NVIDIA RTX（幾秒，不會改內容）；'svr'＝SeedVR2（會補細節，慢很多）；其他＝有裝 RTX 節點就用它，沒有就 SeedVR2。回傳 (ids, 用了哪一種)."""
+        side = max(1024, min(8192, int(side or self.cfg.get('up4k_side') or self.UP_SIDE)))
+        if how not in ('rtx', 'svr'):
+            if rtx is None and C is None:
+                st = self.comfy_status(); C = comfy.Comfy(st['url']) if st['ok'] else None
+            how = 'rtx' if (self._rtx_ok(C) if rtx is None else rtx) else 'svr'
+        if how == 'rtx':
+            wf = self.RTX_UP
+            if not self.gen_wf_path(wf).exists(): self.cfg.set('gen_preset9_done', False); self.gen_presets()
+        else:
+            wf = self.UPSCALE_WF
+            if not self.gen_wf_path(wf).exists():
+                try: self.gen_from_template(self.POST['upscale'][1], wf)
+                except Exception as ex: raise comfy.ComfyError(f'還沒有「{wf}」流程（{ex}）')
+            try: self.dl_add([m['file'] for m in self.gen_models(wf) if not m['ok'] and m['known']])
+            except Exception: pass
+        img = self.gen_reuse(jid, idx)
+        if lane is None:
+            r = self.db.one('SELECT lane FROM gen_jobs WHERE id=?', (int(jid),)); lane = (r['lane'] if r else '') or ''
+        return self.gen_add(wf, '', img, src=src, chain={'kind': 'upfit', 'side': side}, lane=lane), how
+
+    def _queue_up4k(self, jid, J, U, outs, C=None, hu=''):
+        """V0.4.86 圖做好了 → 自動接著放大到 4K：每一張結果各排一個（影片不放；已經夠大的不放）。算哪台、同一批都跟著原本那個工作."""
+        U = U if isinstance(U, dict) else {}; side = max(1024, min(8192, int(U.get('side') or self.cfg.get('up4k_side') or self.UP_SIDE))); ids = []; rtx = None
+        if hu:                                                                # 這張是幫手那台算的
+            if (J.get('lane') or '') not in ('', 'local'):                    # 指定給幫手的：放大也在那台做 → 看那台有沒有 NVIDIA RTX 的節點
+                try: rtx = bool(C.object_info(self.RTX_NODE))
+                except Exception: rtx = False
+            C = None                                                          # 沒指定（自動借的）：放大的工作照一般規則分 → 看這台的
+        r = self.db.one('SELECT batch, out_w, out_h FROM gen_jobs WHERE id=?', (jid,)); b0 = int((r['batch'] if r else 0) or 0) or jid
+        if r and max(int(r['out_w'] or 0), int(r['out_h'] or 0)) >= side * 0.97:
+            self.log.w(f'生圖：#{jid} 已經有 {r["out_w"]}×{r["out_h"]}，不用再放大'); return ids
+        for i, o in enumerate(outs[:8]):
+            if self.is_video_name(o): continue
+            try:
+                nid, how = self.gen_up4k(jid, i, str(U.get('how') or 'auto'), side, J.get('src') or '電腦', lane=J.get('lane') or '', C=C, rtx=rtx)
+                ids += nid; self.log.w(f'生圖：#{jid} 做好了，接著放大到 4K #{nid[0]}（{"NVIDIA RTX" if how == "rtx" else "SeedVR2"}）')
+            except Exception as ex: self.log.w(f'生圖：#{jid} 排 4K 放大失敗（原本的結果還在）：{ex}')
+        if ids: self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(ids) + 1))})', [b0, jid] + ids)
+        return ids
+
+    def _up_fit(self, prompt, pic, side, get, jid):
+        """V0.4.86 放大到 4K：照這張圖的大小算倍數（長邊放到 side），填進放大節點。NVIDIA RTX 的倍數範圍問 ComfyUI（一般 1～4）；SeedVR2 最多 4 倍。回傳倍數（沒有放大節點回 0）."""
+        w, h = self.img_size(pic); L = max(1, w, h); k = 0; svr = any(v.get('class_type') == 'SeedVR2Conditioning' for v in prompt.values())
+        for v in prompt.values():
+            c = v.get('class_type'); ins = v.get('inputs') or {}
+            if c == self.RTX_NODE:
+                info = get(c) if get else None
+                if get and not info: raise comfy.ComfyError(self.RTX_HELP)
+                lo, hi = 1.0, 4.0
+                try:
+                    opts = ((((info or {}).get('input') or {}).get('required') or {}).get('resize_type') or [None, {}])[1].get('options') or []
+                    sp = ((next(o for o in opts if o.get('key') == 'scale by multiplier').get('inputs') or {}).get('required') or {}).get('scale') or [None, {}]
+                    lo, hi = float(sp[1].get('min', lo)), float(sp[1].get('max', hi))
+                except Exception: pass
+                k = round(max(lo, min(hi, side / L)), 2); ins['resize_type'] = 'scale by multiplier'; ins['resize_type.scale'] = k
+                for x in ('resize_type.width', 'resize_type.height'): ins.pop(x, None)
+            elif svr and c == 'ResizeImageMaskNode' and 'resize_type.multiplier' in ins and not comfy.is_link(ins['resize_type.multiplier']):
+                k = round(max(1.0, min(4.0, side / L)), 2); ins['resize_type.multiplier'] = k
+        if k: self.log.w(f'生圖：#{jid} 放大到 4K：{w}×{h} × {k} → 約 {int(w * k)}×{int(h * k)}')
+        return k
+
     def cmp_stop(self, rid):
         """這次比較還沒跑的全部取消（做好的留著）."""
         n = 0
@@ -3947,6 +4038,13 @@ class Engine:
                 pic = next((x for x in L if not self.is_video_name(x)), None)
                 J['msg'] = '上傳聲音到 ComfyUI…'; an = C.upload('cr_' + str(aud), ap.read_bytes())
                 self._ia2v_fix(prompt, wf, an, self.audio_dur(ap), self.img_size(self.data / 'inputs' / pic) if pic else (1024, 1024), jid)
+            try: upc = json.loads(J.get('chain') or '{}') if J.get('chain') else {}
+            except Exception: upc = {}
+            upside = int(upc.get('side') or 0) if isinstance(upc, dict) and upc.get('kind') == 'upfit' else (int(self.cfg.get('up4k_side') or self.UP_SIDE) if J['wf'] == self.RTX_UP else 0)
+            if upside and vid_local is None and L:                             # V0.4.86 ✨ 放大到 4K：倍數照這張圖的大小算（長邊放到 3840）
+                try: self._up_fit(prompt, self.data / 'inputs' / L[0], upside, get_, jid)
+                except comfy.ComfyError: raise
+                except Exception as ex: self.log.w(f'生圖：#{jid} 4K 倍數算不出來（照流程原本的倍數跑）：{ex}')
             if any(v.get('class_type') == 'SeedVR2Conditioning' for v in prompt.values()) and vid_local is not None:   # V0.4.57 SeedVR2 影片放大
                 try: self._svr_fix(prompt, vid_local, jid)
                 except Exception as ex: self.log.w(f'生圖：#{jid} SeedVR2 調整失敗（照範本跑）：{ex}')
@@ -4017,9 +4115,11 @@ class Engine:
                         self.gen_set_batch([jid] + nid); self.log.w(f'生圖：#{jid} 尾幀做好了，接著排首尾幀影片 #{nid[0]}')
                     if c.get('kind') == 'mix2' and outs and not self.is_video_name(outs[0]) and c.get('wf') and c.get('imgs'):   # V0.4.85 🖼 圖片「要加什麼」勾了三個以上：第一步（例如姿勢＋衣服）好了 → 拿這張當圖1，接著做第二步（例如商品＋場景）
                         first = self.gen_reuse(jid, 0); refs = [str(x) for x in c['imgs'] if x and re.fullmatch(r'[^/\\]+', str(x)) and '..' not in str(x)][:2]
-                        nid = self.gen_add(c['wf'], c.get('prompt') or '', first, '', 1, J.get('src') or '電腦', params=c.get('params') or None, imgs=[first] + refs, lane=J.get('lane') or '')
+                        nid = self.gen_add(c['wf'], c.get('prompt') or '', first, '', 1, J.get('src') or '電腦', params=c.get('params') or None, imgs=[first] + refs, lane=J.get('lane') or '',
+                                           chain={'kind': 'up', 'up': c['up']} if isinstance(c.get('up'), dict) else None)   # V0.4.86 有勾「做完放大到 4K」：最後一步做完才放大
                         b0 = int(J.get('batch') or 0) or jid; self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(nid) + 1))})', [b0, jid] + nid)
                         self.log.w(f'生圖：#{jid} 第一步好了，接著做第二步 #{nid[0]}（{c["wf"]}）')
+                    if c.get('kind') == 'up' and outs: self._queue_up4k(jid, J, c.get('up'), outs, C, hu)   # V0.4.86 ✨ 做完放大到 4K
                     if c.get('kind') == 'morph1' and outs and not self.is_video_name(outs[0]):   # V0.4.44 🔄 產品變形：①手上拿著「收起來」的產品好了 → ②同一張圖把產品換成「展開」的樣子
                         A = self.gen_reuse(jid, 0)
                         nid = self.gen_add(c['mwf'], c.get('p2') or '', A, '', 1, J.get('src') or '電腦', params=c.get('mparams') or None, imgs=[A, c['open']],

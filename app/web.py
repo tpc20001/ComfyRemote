@@ -567,7 +567,7 @@ class WebServer:
     def api_gen(self, req):
         """狀態：ComfyUI 連線、工作清單；full=1 再加流程清單和設定."""
         E = self.E(); out = {'ok': True, 'comfy': E.comfy_status_bg(), 'jobs': E.gen_jobs(int(req.q('n', '20') or 20)), 'info': E.info(), 'paused': E.bg_hold('gen'),
-                             'now': time.time(), 'wait': getattr(E, 'gen_wait', ''), 'wait_t': getattr(E, 'gen_wait_t', 0), 'cexe': E.comfy_can(), 'cauto': bool(E.cfg.get('comfy_autostart')), 'crh': E.cfg.get('comfy_restart_h'), 'crs': bool(getattr(E, '_comfy_rs_busy', False)), 'qsum': E.gen_qsum(), 'cdown': bool(E.comfy_st.get('t') and not E.comfy_st.get('url')), 'feed': E.igdl().feed(int(req.q('fs') or 0)) if req.q('fs') else None}
+                             'now': time.time(), 'wait': getattr(E, 'gen_wait', ''), 'wait_t': getattr(E, 'gen_wait_t', 0), 'cexe': E.comfy_can(), 'cauto': bool(E.cfg.get('comfy_autostart')), 'crh': E.cfg.get('comfy_restart_h'), 'crs': bool(getattr(E, '_comfy_rs_busy', False)), 'qsum': E.gen_qsum(), 'cdown': bool(E.comfy_st.get('t') and not E.comfy_st.get('url')), 'feed': E.igdl().feed(int(req.q('fs') or 0)) if req.q('fs') else None, 'upm': E.up_methods()}   # upm：V0.4.86 ✨ 放大到 4K 有哪幾種（NVIDIA RTX 節點有沒有裝）
         if req.q('full'): out.update(wfs=E.gen_workflows(), wf=E.cfg.get('gen_wf'), mp=E.cfg.get('gen_mp'), spd={k: round(v[0]) for k, v in E._wf_speed().items()}, stars={r[0]: [round(r[1], 1), r[2]] for r in E.db.q('SELECT wf, AVG(vote), COUNT(*) FROM gen_jobs WHERE vote>0 AND deleted=0 GROUP BY wf')}, lineup={n: {'steps': st, 'lic': lic, 'note': note} for n, _t, st, lic, note in E.LINEUP})
         return jresp(out)
 
@@ -616,20 +616,31 @@ class WebServer:
             P = d.get('params') if isinstance(d.get('params'), dict) else None; ids = []
             lane = str(d.get('lane') or '')                                   # V0.4.76 指定算哪台：''自動／'local'這台／幫手網址
             slots = [[str(x) for x in (sl or []) if x] for sl in (d.get('slots') or []) if isinstance(sl, list)]
+            up = d.get('up') if isinstance(d.get('up'), dict) else None       # V0.4.86 ✨ 做完放大到 4K（只有出圖片的流程；出影片的不理）
+            if up and next((w for w in E.gen_workflows() if w['name'] == d.get('wf')), {}).get('video_out'): up = None
+            if up:
+                try: sd = int(up.get('side') or 0)
+                except (TypeError, ValueError): sd = 0
+                up = {'how': up.get('how') if up.get('how') in ('rtx', 'svr') else 'auto', 'side': max(1024, min(8192, sd or E.UP_SIDE))}
+            def chain_of(ch):                                                  # 沒有別的接力：做完就放大；圖片分兩步（mix2）：帶到第二步，最後才放大；其他接力（接影片的）不加
+                ch = ch if isinstance(ch, dict) and ch.get('kind') else None
+                if not up: return ch
+                if ch is None: return {'kind': 'up', 'up': up}
+                return dict(ch, up=up) if ch.get('kind') == 'mix2' else ch
             if slots and all(slots):                                            # 好幾格照片（圖一、圖二…）：每格可以多張 → 每種組合各排一次
                 combos = list(itertools.product(*slots))[:200]
                 MK = d.get('masks') if isinstance(d.get('masks'), dict) else {}            # V0.2.47 合併也可以只改圖一的某一塊（例如只換衣服那塊，臉和背景一個像素都不動）
-                for c in combos: ids += E.gen_add(d.get('wf'), d.get('prompt', ''), c[0], d.get('neg', ''), int(d.get('n') or 1), '手機', params=P, imgs=list(c), mask=str(MK.get(c[0]) or ''), chain=d.get('chain') if isinstance(d.get('chain'), dict) and (len(combos) == 1 or d['chain'].get('kind') == 'mix2') else None, lane=lane)   # V0.4.42 🎤 產品介紹：合併好接著做影片。V0.4.85 mix2（圖片分兩步）每一組都接
+                for c in combos: ids += E.gen_add(d.get('wf'), d.get('prompt', ''), c[0], d.get('neg', ''), int(d.get('n') or 1), '手機', params=P, imgs=list(c), mask=str(MK.get(c[0]) or ''), chain=chain_of(d.get('chain') if isinstance(d.get('chain'), dict) and (len(combos) == 1 or d['chain'].get('kind') == 'mix2') else None), lane=lane)   # V0.4.42 🎤 產品介紹：合併好接著做影片。V0.4.85 mix2（圖片分兩步）每一組都接
                 imgs = combos
             else:
                 imgs = [str(x) for x in d.get('imgs') or [] if x][:200] or [d.get('img', '')]       # 批量：每張照片各排一次，提示詞一樣
                 MK = d.get('masks') if isinstance(d.get('masks'), dict) else {}            # V0.1.90 🖌 每張照片自己的遮罩
-                for im in imgs: ids += E.gen_add(d.get('wf'), d.get('prompt', ''), im, d.get('neg', ''), int(d.get('n') or 1), '手機', params=P, mask=str(MK.get(im) or ''), cue=str(d.get('cue') or ''), ref=str(d.get('ref') or ''), chain=d.get('chain') if isinstance(d.get('chain'), dict) else None, lane=lane)
+                for im in imgs: ids += E.gen_add(d.get('wf'), d.get('prompt', ''), im, d.get('neg', ''), int(d.get('n') or 1), '手機', params=P, mask=str(MK.get(im) or ''), cue=str(d.get('cue') or ''), ref=str(d.get('ref') or ''), chain=chain_of(d.get('chain') if isinstance(d.get('chain'), dict) else None), lane=lane)
             try: jn = int(d.get('join') or 0)
             except (TypeError, ValueError): jn = 0
             E.gen_set_batch(ids + ([jn] if jn > 0 else []))                    # V0.1.92 「🔁 兩個都跑」：兩個流程的工作收成同一批（歷史紀錄放在一起）
             if len(imgs) > 1: E.log.w(f'📱 手機：批量 {len(imgs)} 組照片 → {len(ids)} 個工作')
-            self._gen_refresh(); return jresp({'ok': True, 'ids': ids, 'message': f'排好了 {len(ids)} 張' + (f'（{len(imgs)} 張照片）' if len(imgs) > 1 else '')})
+            self._gen_refresh(); return jresp({'ok': True, 'ids': ids, 'message': f'排好了 {len(ids)} 張' + (f'（{len(imgs)} 張照片）' if len(imgs) > 1 else '') + ('，做好會自動放大到 4K' if up else '')})
         except Exception as ex: return self._gen_err(ex)
 
     def api_cmp(self, req):
