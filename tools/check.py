@@ -1241,6 +1241,34 @@ def t_tpl(E, F):
         time.sleep(0.05)
     assert E.db.one('SELECT state FROM gen_jobs WHERE id=?', (one,))[0] == 'done' and len(F2.STATE['prompts']) == nh2 + 1, '指定幫手 → 一定走那台幫手'
     print('    ✔ 🖥 指定算哪台：指定本機不被借、指定幫手一定走那台')
+    # V0.4.84 「這台（3060）被別的程式佔滿，用這台的 App 把工作丟給幫手（4080）算」要走得通
+    def fin(ids_, n=600):
+        for _ in range(n):
+            if all(E.db.one('SELECT state FROM gen_jobs WHERE id=?', (i,))[0] in ('done', 'fail') for i in ids_): break
+            time.sleep(0.05)
+        return [E.db.one('SELECT state FROM gen_jobs WHERE id=?', (i,))[0] for i in ids_]
+    E.cfg.set('gpu_dispatch', 'off'); nh = len(F2.STATE['prompts']); nb = len(F.STATE['prompts'])   # ① 沒勾「兩台分著跑」
+    (x1,) = E.gen_add(GW, '沒勾分著跑、指定幫手', pic, lane=hu); assert fin([x1]) == ['done'] and len(F2.STATE['prompts']) == nh + 1 and len(F.STATE['prompts']) == nb, '指定幫手：不用勾「兩台分著跑」也要走那台（以前會一直排著不動）'
+    (x2,) = E.gen_add(GW, '沒勾分著跑、自動', pic); assert fin([x2]) == ['done'] and len(F2.STATE['prompts']) == nh + 1 and len(F.STATE['prompts']) == nb + 1, '沒勾分著跑：沒指定的還是這台做，不會自己跑去幫手'
+    E.bg_gov['lo_t'] = time.time() + 3600; E.bg_auto['gen'] = '測試：電腦很忙（CPU 滿載），先讓路'   # ② 這台忙到自動讓路
+    (x3,) = E.gen_add(GW, '這台讓路中、指定幫手', pic, lane=hu); (x4,) = E.gen_add(GW, '這台讓路中、指定這台', pic, lane='local')
+    assert fin([x3]) == ['done'] and len(F2.STATE['prompts']) == nh + 2, '這台忙到讓路：指定幫手的照樣交過去（算的是那台）'
+    assert E.db.one('SELECT state FROM gen_jobs WHERE id=?', (x4,))[0] == 'wait' and len(F.STATE['prompts']) == nb + 1, '這台忙到讓路：這台自己的先等'
+    E.bg_auto.pop('gen', None); E.bg_gov['lo_t'] = 0.0; assert fin([x4]) == ['done'] and len(F.STATE['prompts']) == nb + 2
+    cu = E.cfg.get('comfy_url'); fx = []; fix0 = E._comfy_autofix; E._comfy_autofix = lambda *a, **k: fx.append(1)          # ③ 這台的 ComfyUI 根本沒開
+    E.cfg.set('comfy_url', 'http://127.0.0.1:9'); E.comfy_st.update(t=0, ok_t=0); assert not E.comfy_status(True)['ok']
+    x5 = E.gen_add(GW, '這台 ComfyUI 沒開、指定幫手', pic, n=2, lane=hu); seen = ''
+    for _ in range(600):
+        m_ = [E.db.one('SELECT state, msg FROM gen_jobs WHERE id=?', (i,)) for i in x5]
+        if any(r_[0] == 'wait' and '正在算別的' in (r_[1] or '') for r_ in m_): seen = 'y'
+        if all(r_[0] in ('done', 'fail') for r_ in m_): break
+        time.sleep(0.05)
+    assert [r_[0] for r_ in m_] == ['done', 'done'] and len(F2.STATE['prompts']) == nh + 4, ('這台 ComfyUI 沒開：指定幫手的照樣排得進去、做得完', [tuple(r_) for r_ in m_])
+    assert not fx and not E.gen_wait, ('排隊裡只有指定給幫手的：不可以去開這台的 ComfyUI', len(fx), E.gen_wait)
+    assert seen, '那台在算前一個時，後一個要寫「等…那台正在算別的」'
+    E._comfy_autofix = fix0; E.cfg.set('comfy_url', cu); E.comfy_st.update(t=0, ok_t=0); assert E.comfy_status(True)['ok']
+    E.cfg.set('gpu_dispatch', 'test')
+    print('    ✔ 🖥 這台很忙也丟得過去：不用勾分著跑、這台讓路中照交、這台 ComfyUI 沒開也行（不會去開它）、等的原因看得到')
     # V0.4.77 ⏱ 進度條照實際時間估：gen_estimate 用以前的 run_s 中位數（冷/熱分開）、_prog 有估計就用「已跑／估計」
     WFE = '__eta_test__'; nowt = time.time()
     for s_ in (10.0, 20.0, 30.0): E.db.x("INSERT INTO gen_jobs(t,wf,ekey,state,run_s,cold,out_w,out_h) VALUES(?,?,?,?,?,?,?,?)", (nowt, WFE, 'EK', 'done', s_, 0, 512, 512))
@@ -1260,6 +1288,15 @@ def t_tpl(E, F):
         if all(E.db.one('SELECT state FROM gen_jobs WHERE id=?', (i,))[0] in ('done', 'fail') for i in ids): break
         time.sleep(0.05)
     assert all(E.db.one('SELECT state FROM gen_jobs WHERE id=?', (i,))[0] == 'done' for i in ids) and len(F2.STATE['prompts']) == n2, '幫手關掉：這台自己做完'
+    nb = len(F.STATE['prompts']); (x6,) = E.gen_add(GW, '指定的幫手關了', pic, lane=hu); time.sleep(1.5); r6 = E.db.one('SELECT state, msg FROM gen_jobs WHERE id=?', (x6,))   # V0.4.84 指定的那台沒開：等它，不改成這台做
+    assert r6[0] == 'wait' and '沒開' in (r6[1] or '') and len(F.STATE['prompts']) == nb, ('指定的幫手沒開：等它、寫明原因、這台不頂上', tuple(r6))
+    srv2 = F2.serve(port2); E.helpers_status(force=True)
+    for _ in range(600):
+        if E.db.one('SELECT state FROM gen_jobs WHERE id=?', (x6,))[0] in ('done', 'fail'): break
+        time.sleep(0.05)
+    assert E.db.one('SELECT state FROM gen_jobs WHERE id=?', (x6,))[0] == 'done' and len(F2.STATE['prompts']) == n2 + 1 and len(F.STATE['prompts']) == nb, '那台回來了：自己接著做'
+    srv2.shutdown(); srv2.server_close(); E._hstat.clear()
+    print('    ✔ 🖥 指定的幫手沒開：等它（原因寫在工作上），回來就做，這台不會頂上')
     F.STATE['step_sec'] = old_step; E.helper_del(hu); E.cfg.set('gpu_dispatch', 'off')
     print('    ✔ 🖥 交給幫手算：兩台各做一個、成品抓回這台、幫手沒有的流程不交、幫手關掉這台自己做')
     # V0.4.78 🧪 換人比較區：一次排好幾種換人流程（照片＋影片兩個輸入、排隊一個一個跑）＋冠軍選最高分設成預設

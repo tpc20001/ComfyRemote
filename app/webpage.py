@@ -1154,14 +1154,14 @@ function gH3q(){const box=$('#gh3q');if(!box)return;const wf=$('#gw').value||'';
   (async()=>{try{const c=(await api('/api/settings')).cfg||{};const sd=+c.h3_side||768;$$('#gh3q [data-h3q]').forEach(b=>b.classList.toggle('on',+b.dataset.h3q===sd));const f=$('#gh3fine');if(f){f.checked=!!c.h3_fine;f.onchange=async()=>{try{await api('/api/settings',{h3_fine:f.checked})}catch(x){}toast(f.checked?'精細：關 Turbo、20 步（慢但細節多）':'精細：關（Turbo 4 步，快）',1600)}}}catch(e){}})();
   box.onclick=async e=>{const b=e.target.closest('[data-h3q]');if(!b)return;const v=+b.dataset.h3q;try{await api('/api/settings',{h3_side:v})}catch(x){}$$('#gh3q [data-h3q]').forEach(x=>x.classList.toggle('on',x===b));toast('換人畫質：長邊 '+v,1400)}}
 // V0.4.76 用哪台算：自動／這台（3060）／某台幫手（4080）。只有加了幫手才顯示；手機看得到
-let GLANES=null;
+let GLANES=null,GLT=0;
 async function gLane(){const box=$('#glanebar');if(!box)return;
-  if(GLANES===null){try{const r=await api('/api/helpers');GLANES=(r&&r.helpers)||[]}catch(e){GLANES=[]}}
+  if(GLANES===null||Date.now()-GLT>20000){try{const r=await api('/api/helpers');GLANES=(r&&r.helpers)||[]}catch(e){GLANES=GLANES||[]}GLT=Date.now()}   // V0.4.84 每 20 秒重問一次：選單上看得到那台現在有沒有開
   if(!GLANES.length){box.innerHTML='';return}
   const cur=LS.get('glane','');
-  box.innerHTML=`<span class="mu">用哪台算</span><select id="glane" class="gsel"><option value="">自動（有空的先跑）</option><option value="local">🖥 這台（3060）</option>${GLANES.map(h=>`<option value="${esc(h.url)}">${esc(h.name||h.url)}</option>`).join('')}</select>`;
+  box.innerHTML=`<span class="mu">用哪台算</span><select id="glane" class="gsel"><option value="">自動（有空的先跑）</option><option value="local">🖥 這台（3060）</option>${GLANES.map(h=>`<option value="${esc(h.url)}">${esc(h.name||h.url)}${h.online?'':'（現在沒開）'}</option>`).join('')}</select>`;
   const s=$('#glane');s.value=cur;if(s.value!==cur){s.value='';LS.set('glane','')}   // 存的幫手已經移除 → 回自動
-  s.onchange=()=>{LS.set('glane',s.value);toast('用哪台算：'+s.selectedOptions[0].textContent,1400)}}
+  s.onchange=()=>{LS.set('glane',s.value);const hp=s.value&&s.value!=='local';toast('用哪台算：'+s.selectedOptions[0].textContent+(hp?'。這台再忙也會交過去；那台沒開就等它，不會改成這台算':''),hp?4500:1400)}}
 // V0.2.38 影片長度快選：3／4／6／8 秒（H3 越長越久、越吃記憶體；先用短的試動作）
 function gDur(){const box=$('#gdur');if(!box)return;let it=null;GDEF.forEach(g=>g.items.forEach(x=>{if(!it&&/duration|影片長度/i.test(x.id+' '+x.label)&&!/影片前幾秒/.test(x.label)&&(x.type==='int'||x.type==='float'))it=x}));
   if(!it){box.innerHTML='';return}const O=LS.get(PK(),{}),d=+it.value,cur=it.id in O?+O[it.id]:d;
@@ -2409,7 +2409,7 @@ async function rGpu(again){
       <div class="row" style="gap:6px;flex-wrap:wrap"><input id="hUrl" placeholder="http://100.x.x.x:8188" autocomplete="off" style="flex:1;min-width:170px">
       <input id="hName" placeholder="名稱（例如 4080 幫手）" autocomplete="off" style="flex:1;min-width:120px"><button class="pill acc" id="hAdd">加入</button></div></section>
     <section class="gcard"><label class="row" style="gap:8px;font-size:13.5px;align-items:flex-start;flex-wrap:nowrap"><input type="checkbox" id="hDisp" ${disp?'checked':''} style="margin-top:3px">
-      <span style="flex:1;min-width:0"><b>排隊的工作，兩台分著跑</b><br><span class="mu" style="font-size:12px">打開後：排隊有兩個以上，這台在算第一個時，第二個會交給有空的幫手（它要有那個流程的模型）。照片、影片從這台傳過去，成品抓回這台，歷史紀錄都在這台。同一支影片還是一台算。幫手的顯示卡被別的程式用掉一大半時不會去搶。</span></span></label></section>
+      <span style="flex:1;min-width:0"><b>排隊的工作，兩台分著跑</b><br><span class="mu" style="font-size:12px">打開後：排隊有兩個以上，這台在算第一個時，第二個會交給有空的幫手（它要有那個流程的模型）。照片、影片從這台傳過去，成品抓回這台，歷史紀錄都在這台。同一支影片還是一台算。幫手的顯示卡被別的程式用掉一大半時不會去搶。<br>生圖頁「用哪台算」直接選了幫手的工作不看這個開關：一定交給那台（這台再忙也交；那台沒開就等它）。</span></span></label></section>
     <section class="gcard"><b style="color:var(--strong);font-size:14px">🔎 幫手跑得了哪個流程？</b>
       <p class="mu" style="font-size:12.5px;margin:6px 0">幫手那台要自己有模型才能幫忙。選一個流程，看它還缺什麼。</p>
       <div class="row" style="gap:6px;flex-wrap:wrap"><select id="hWf" style="flex:1;min-width:180px">${(d.wfs||[]).map(n=>`<option ${n===LS.get('hwf','🧑 影片換人（換成照片裡的人）')?'selected':''}>${esc(n)}</option>`).join('')}</select><button class="pill" id="hCan">檢查</button></div>

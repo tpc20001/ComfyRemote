@@ -560,10 +560,11 @@ class Engine:
                     G['lo_t'] = 0.0; G['hi_t'] = G['hi_t'] or now
                     if now - G['hi_t'] >= 12:
                         PR = self.bg_prio()
+                        loc = lambda k_: sum(1 for j in self.gen_active.values() if not j.get('helper')) if k_ == 'gen' else self.bg_running(k_)   # V0.4.84 交給幫手那台算的不佔這台，讓路時不算它
                         for k in reversed(PR):
-                            if k in self.GOV_EXEMPT or self.bg_hold(k) or not self.bg_running(k): continue
-                            if not any(self.bg_running(x) and not self.bg_hold(x) and x not in self.GOV_EXEMPT for x in PR[:PR.index(k)]):
-                                rn = self.bg_running(k)
+                            if k in self.GOV_EXEMPT or self.bg_hold(k) or not loc(k): continue
+                            if not any(loc(x) and not self.bg_hold(x) and x not in self.GOV_EXEMPT for x in PR[:PR.index(k)]):
+                                rn = loc(k)
                                 if rn > 1:
                                     self.bg_slow[k] = rn - 1; G['hi_t'] = now; msg = f'⚖ CPU {cpu:.0f}% 持續 12 秒：{nmf(k)} 降速成同時最多 {rn - 1} 個'
                                     G['log'].append((now, msg)); self.log.w('⏯ 後台：' + msg); break
@@ -2049,29 +2050,69 @@ class Engine:
         except Exception as ex: r['err'] = str(ex)[:200]
         K[key] = r; return r
 
-    def _helper_lane(self):
-        """幫手有空 → 從排隊裡挑一個它跑得了的工作交給它。有交出去回 True."""
-        h = self.helper_pick()
-        if not h: return False
+    def _helper_urls(self):
+        return {str(h.get('url') or '') for h in (self.cfg.get('helpers') or []) if isinstance(h, dict)}
+
+    def _local_wanted(self):
+        """排隊裡有沒有「這台自己要做」的工作（沒指定的、指定這台的、指定的那台已經被移除的）。只剩指定給幫手的 → 這台不用去開 ComfyUI."""
         with self.lock: Q = list(self.gen_q)
-        reserve = None
-        if not any(not j.get('helper') for j in self.gen_active.values()):   # V0.4.76 這台有空：留「一個這台自己跑得了的工作」（自動／指定本機）給它，但不要擋到指定給幫手的那種
-            for jid in Q:
-                r0 = self.db.one('SELECT state, lane FROM gen_jobs WHERE id=?', (jid,))
-                if r0 and r0['state'] in ('wait', 'run') and ((r0['lane'] if 'lane' in r0.keys() else '') or '') in ('', 'local'): reserve = jid; break
+        urls = self._helper_urls()
+        for jid in Q:
+            r = self.db.one('SELECT lane FROM gen_jobs WHERE id=?', (jid,))
+            lane = ((r['lane'] if 'lane' in r.keys() else '') or '') if r else ''
+            if not lane or lane == 'local' or lane not in urls: return True
+        return False
+
+    def _helper_why(self, h, busy):
+        """這台幫手現在為什麼不能接工作（可以接回空字串）."""
+        if not h.get('online'): return '那台沒開或連不到（它上線就會開始）'
+        if h['url'] in busy or h.get('busy') or h.get('pend'): return '那台正在算別的，算完就輪到'
+        if time.time() - self.__dict__.setdefault('_hbad', {}).get(h['url'], 0) < 60: return '那台剛剛斷線，一分鐘內會再試'
+        return ''
+
+    def _helper_give(self, jid, r, h):
+        with self.lock:
+            if jid not in self.gen_q: return False
+            self.gen_q.remove(jid)
+        J = {k: r[k] for k in r.keys()}; J.update(t0=time.time(), msg='準備中…', pct=None, helper=h['url'], helper_name=h.get('name') or '幫手')
+        self.gen_active[jid] = J; self.__dict__.setdefault('_hstat', {}).setdefault(h['url'], {})['busy'] = True
+        threading.Thread(target=self._gen_job, args=(J,), name='GenJobH', daemon=True).start(); return True
+
+    def _helper_lane(self):
+        """排隊裡的工作交給幫手算。有交出去回 True。一台幫手同時只算一個。
+        ① 指定給某台幫手的（用哪台算＝那台）：V0.4.84 不用勾「兩台分著跑」、也不看它的顯存被別的程式用掉多少——那台在線、沒在算別的、模型齊就交；
+           交不出去的原因寫在工作上（那台沒開／在忙／還缺模型）。這台再忙（CPU 滿載在讓路）也照交：算的是那台。
+        ② 沒指定的（自動）：要勾「兩台分著跑」，照 helper_pick 的規矩借；這台有空（而且沒在讓路）時，第一個留給這台。"""
+        if not (self.cfg.get('helpers') or []): return False                  # 沒有加幫手：什麼都不用看
+        with self.lock: Q = list(self.gen_q)
+        if not Q: return False
+        busy = {j.get('helper') for j in self.gen_active.values() if j.get('helper')}
+        H = {h['url']: h for h in self.helpers_status()}; rows = []
         for jid in Q[:13]:
-            if jid == reserve: continue
             r = self.db.one('SELECT * FROM gen_jobs WHERE id=?', (jid,))
-            if not r or r['state'] not in ('wait', 'run'): continue
-            lane = (r['lane'] if 'lane' in r.keys() else '') or ''           # V0.4.76 指定這台（local）→ 幫手不碰；指定別台幫手 → 這台幫手也不碰
-            if lane == 'local' or (lane and lane != h['url']): continue
+            if r and r['state'] in ('wait', 'run'): rows.append((jid, r, (r['lane'] if 'lane' in r.keys() else '') or ''))
+        for jid, r, lane in rows:                                             # ① 指定幫手的
+            h = H.get(lane) if lane and lane != 'local' else None
+            if h is None: continue
+            why = self._helper_why(h, busy)
+            if not why:
+                c = self.helper_can(h, r['wf'])
+                if c['ok']:
+                    if self._helper_give(jid, r, h): return True
+                    continue
+                why = ('還缺模型：' + '、'.join(str(m['file']) for m in c['miss'][:3]) + ('…' if len(c['miss']) > 3 else '') + '（到「🖥 兩台GPU」頁按檢查，可以叫它自己下載）') if c['miss'] \
+                    else ('它的 ComfyUI 沒有這個流程要的節點：' + '、'.join(c['nodes'][:3])) if c['nodes'] else ('問不到它：' + str(c['err'] or '')[:80])
+            msg = f'等{h.get("name") or "幫手"}：{why}'
+            if r['msg'] != msg: self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (msg, jid))
+        h = self.helper_pick()                                               # ② 自動借
+        if not h or h['url'] in busy: return False
+        reserve = None
+        if not any(not j.get('helper') for j in self.gen_active.values()) and not self.bg_hold('gen'):   # V0.4.76 這台有空：留「一個這台自己跑得了的工作」（自動／指定本機）給它。V0.4.84 這台正在讓路就不留了（留了它也不會做）
+            reserve = next((jid for jid, _r, lane in rows if lane in ('', 'local')), None)
+        for jid, r, lane in rows:
+            if jid == reserve or lane: continue                               # 指定這台的幫手不碰；指定幫手的上面處理過了
             if not self.helper_can(h, r['wf'])['ok']: continue
-            with self.lock:
-                if jid not in self.gen_q: continue
-                self.gen_q.remove(jid)
-            J = {k: r[k] for k in r.keys()}; J.update(t0=time.time(), msg='準備中…', pct=None, helper=h['url'], helper_name=h.get('name') or '幫手')
-            self.gen_active[jid] = J; self.__dict__.setdefault('_hstat', {}).setdefault(h['url'], {})['busy'] = True
-            threading.Thread(target=self._gen_job, args=(J,), name='GenJobH', daemon=True).start(); return True
+            if self._helper_give(jid, r, h): return True
         return False
 
     def norm_lane(self, lane):
@@ -3041,8 +3082,8 @@ class Engine:
         for jid in Q:
             r = self.db.one('SELECT wf, msg, lane FROM gen_jobs WHERE id=?', (jid,))
             if r is None: break
-            lane = (r['lane'] if 'lane' in r.keys() else '') or ''           # V0.4.76 指定了某台幫手、而且那台現在上線 → 這台（本機）先別搶，留給它；那台不在線（斷線／關機）才由這台頂上
-            if lane and lane != 'local' and self.lane_online(lane): continue
+            lane = (r['lane'] if 'lane' in r.keys() else '') or ''           # V0.4.76 指定了某台幫手 → 這台（本機）不搶。V0.4.84 那台沒開也不頂上，等它（會指定別台，多半就是這台正忙著別的事；要這台做就選「這台」或「自動」）
+            if lane and lane != 'local' and lane in self._helper_urls(): continue
             if r['wf'] in skip or self._dl_pending(r['wf']):
                 skip.add(r['wf'])
                 if r['msg'] != '等模型下載完': self.db.x("UPDATE gen_jobs SET msg='等模型下載完' WHERE id=?", (jid,))
@@ -3079,11 +3120,11 @@ class Engine:
                                 try: comfy.Comfy(h_['url']).free()
                                 except Exception: pass
                     except Exception as ex: self.log.w(f'生圖：做完清記憶體失敗（不影響）：{ex}')
-                if self.gen_q and not self.bg_hold('gen') and not any(j.get('helper') for j in self.gen_active.values()):   # V0.4.68 🖥 幫手那一道：幫手有空、模型齊 → 排隊裡它跑得了的交給它（這台有空時，第一個還是留給這台）
+                if self.gen_q and not self.bg_pause.get('gen'):               # V0.4.68 🖥 幫手那一道：幫手有空、模型齊 → 排隊裡它跑得了的交給它。V0.4.84 不看「這台很忙自動讓路」（忙的是這台，算的是那台）——只有你按暫停才停
                     try:
                         if self._helper_lane(): continue
                     except Exception: self.log.err('幫手排程')
-                if self.gen_q and not any(not j.get('helper') for j in self.gen_active.values()) and not self.bg_hold('gen') and not getattr(self, 'sd_busy', False):   # V0.4.61 🎤 唱歌分析在用顯示卡也先等   # V0.4.29 ⚡ Stable 在用顯示卡 → Comfy 生圖先等
+                if self.gen_q and not any(not j.get('helper') for j in self.gen_active.values()) and not self.bg_hold('gen') and not getattr(self, 'sd_busy', False) and self._local_wanted():   # V0.4.84 排隊裡只剩指定給幫手的 → 這台不用開 ComfyUI   # V0.4.61 🎤 唱歌分析在用顯示卡也先等   # V0.4.29 ⚡ Stable 在用顯示卡 → Comfy 生圖先等
                     st = self.comfy_status()
                     if not st['ok']:
                         if not self.gen_wait: self.log.w(f'生圖：連不到 ComfyUI，{len(self.gen_q)} 個工作等它開'); self.gen_wait_t = time.time()
@@ -3098,6 +3139,7 @@ class Engine:
                         if r and r['state'] in ('wait', 'run'):
                             J = {k: r[k] for k in r.keys()}; J.update(t0=time.time(), msg='準備中…', pct=None); self.gen_active[jid] = J; self.bg_mark('gen', f'#{jid} {J["prompt"][:40]}')
                             threading.Thread(target=self._gen_job, args=(J,), name='GenJob', daemon=True).start(); continue
+                elif self.gen_wait and self.gen_q and not self._local_wanted(): self.gen_wait = ''   # V0.4.84 剩下的都是指定給幫手的：不用再提醒「這台的 ComfyUI 沒開」
                 time.sleep(0.5)
             except Exception: self.log.err('生圖排程'); time.sleep(5)
 

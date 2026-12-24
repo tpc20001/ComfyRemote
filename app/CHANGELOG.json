@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.84",
+  "date": "2026-12-25",
+  "items": [
+   "🖥 這台（3060）很忙也能把工作丟給幫手（4080）算：「用哪台算」選了幫手的工作，不用勾「兩台分著跑」就會交過去（以前會一直排著不動）；這台 CPU 滿載在自動讓路時也照交；這台的 ComfyUI 沒開也行，而且不會為了這種工作去開它；那台沒開就等它、不再改成這台算，等的原因寫在工作上；選單看得到那台現在有沒有開|Jobs aimed at the helper PC now get there even when this PC is busy: no need to tick 'split the queue' (they used to sit in the queue), still dispatched while this PC yields under high CPU, works with this PC's ComfyUI closed (and no longer launches it for such jobs), waits for the helper if it is off instead of falling back to this PC, with the reason shown on the job; the selector shows whether the helper is on"
+  ]
+ },
+ {
   "version": "0.4.83",
   "date": "2026-12-25",
   "items": [
