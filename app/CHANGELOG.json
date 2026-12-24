@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.82",
+  "date": "2026-12-24",
+  "items": [
+   "LTX 快速草稿：加 LTX2.3 圖生影片官方範本當省顯存草稿，先看構圖對不對再用別的重做（草稿畫質，真機測速度）|Add LTX2.3 i2v as a low-VRAM quick-draft flow"
+  ]
+ },
+ {
   "version": "0.4.81",
   "date": "2026-12-24",
   "items": [

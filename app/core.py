@@ -718,6 +718,7 @@ class Engine:
                  ('video_capybara_v0_1_video_edit', '👗 影片換裝（打字改衣服、顏色、配件）'),   # V0.4.28 獨立功能：影片＋一句話 → 人、動作、背景不變，只改說的那樣（Capybara，核心節點）   # V0.4.23 換蒸餾 INT8 版（步數少、快）            # V0.4.18 照片裡的人（或狗）照影片的動作跳，背景照提示詞
                  ('video_minimax_h3_i2v', 'H3 首尾幀生影片'),
                  ('video_ltx2_3_ia2v', '🗣 照聲音對嘴（LTX-2.3）'),
+                 ('video_ltx2_3_i2v', '⚡ LTX 快速草稿（圖生影片）'),   # V0.4.82 LTX2.3 圖生影片官方範本：最省顯存、先看構圖對不對（草稿畫質），再用別的流程重做
                  ('utility_seedvr2_3b_int8_upscale_video', 'SeedVR2 影片放大（1080p）'),   # V0.4.57 Lucy 做完自動放大（照著做好的影片補細節）   # V0.4.47 照片＋一段聲音 → 對嘴講話的影片（發音照聲音檔，最準；官方範本，核心節點）
                  ('video_fastvideo_fasth3_i2v', '⚡ FastH3 照片動起來（8 步快）'), ('video_fastvideo_fasth3_i2v', '⚡ FastH3 首尾幀（8 步快）'),   # V0.4.46 官方 FastH3（蒸餾 8 步＋VSA 稀疏注意力，不用 LoRA）                  # V0.2.35 兩張圖（開始、結束畫面）＋一句話 → 中間的動作
                  ('image_qwen_image_2_1_turbo_image_edit', 'Qwen 2.1 Turbo 改圖')]   # V0.1.78 實測後只留這個（23.6 秒、效果可以）＋你的 GROK INT8（40 秒、效果最好）
@@ -766,6 +767,7 @@ class Engine:
               '🕺 換掉影片裡的人（保留背景、Wan 14B）': {'blank_ok': True, 'placeholder': '照片放「要換上去的人」、影片放「原本的影片」→ 框出影片裡的人換成照片的人，背景、鏡頭都留著。要先在 ComfyUI 裝遮罩相關的自訂節點（SAM／DWPose 那些），缺哪個會清楚告訴你'},
               'SeedVR2 影片放大（1080p）': {'blank_ok': True, 'placeholder': '不用打字：放一支影片，放大到長邊約 1920（1080p），照著原本的畫面補細節'},
               '🗣 照聲音對嘴（LTX-2.3）': {'placeholder': '照片放要講話的人；聲音檔在 Stable 分頁「🗣 照稿對嘴」放。這裡可以寫動作／場景（英文效果好），例如：a man holding a product, talking to the camera in a meeting room'},
+              '⚡ LTX 快速草稿（圖生影片）': {'placeholder': '放一張照片＋寫動作（英文效果好），例如：she slowly turns and smiles at the camera。⚡ 這是「草稿」：最省顯存、最快，先看構圖／動作對不對，確定了再用別的流程重做出高畫質'},
               'SeedVR2 放大 2 倍': {'blank_ok': True, 'placeholder': '不用打字：照片放大 2 倍、補細節（SeedVR2 3B，1 步）。結果頁每張圖也有「✨ 放大」按鈕'}}
     TPL_SET = {'SeedVR2 放大 2 倍': {('ResizeImageMaskNode', 'resize_type.multiplier'): 2}}   # 範本做好後改的預設值
     VARIANTS = {}

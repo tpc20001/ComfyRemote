@@ -994,6 +994,17 @@ def t_tpl(E, F):
     try: comfy.prepare(comfy.load_workflow((KIT / 'tools' / 'testdata' / 'video_wan2_2_14B_animate.json').read_text(encoding='utf-8')), ['f.png', 'c.mp4'], '', get_info=_I.get); raise AssertionError('14B 缺遮罩自訂節點應該要擋')
     except comfy.ComfyError as ex: assert '自訂節點' in str(ex) or 'Sam' in str(ex) or 'SAM' in str(ex) or 'Mask' in str(ex) or 'DW' in str(ex), ('14B 缺自訂節點要清楚報', str(ex))
     print('    ✔ 🕺 WanAnimate：distilled＋14B 保留背景自帶、兩輸入、缺模型清單、14B 缺自訂節點清楚報')
+    # V0.4.82 ⚡ LTX 快速草稿（圖生影片）：官方範本自帶、純 i2v（不用聲音）、最省顯存先看構圖
+    ltnm = '⚡ LTX 快速草稿（圖生影片）'
+    assert E.gen_from_template('video_ltx2_3_i2v') == ltnm, 'LTX 草稿範本載得到'
+    lw = comfy.load_workflow((KIT / 'tools' / 'testdata' / 'video_ltx2_3_i2v.json').read_text(encoding='utf-8')); lcc = {}
+    for n in lw.get('nodes', []): lcc[n.get('type')] = lcc.get(n.get('type'), 0) + 1
+    assert lcc.get('LoadImage', 0) >= 1 and lcc.get('LoadAudio', 0) == 0, ('草稿是圖生影片、不用聲音', lcc)
+    assert len(comfy.required_models(lw, _I.get)) >= 1, '缺模型清單'
+    lapi, _ = comfy.prepare(comfy.load_workflow((KIT / 'tools' / 'testdata' / 'video_ltx2_3_i2v.json').read_text(encoding='utf-8')), ['face.png'], 'she smiles at the camera', get_info=_I.get)
+    assert lapi and len(lapi) >= 5, ('草稿流程送得出去', len(lapi) if lapi else 0)
+    assert any(w['name'] == ltnm for w in E.gen_workflows()), '草稿流程要在清單'
+    print('    ✔ ⚡ LTX 快速草稿：圖生影片（不用聲音）、範本自帶、送得出去、在流程清單')
     Gh = dict(_I)   # V0.4.71 真機上「放大／長片」那些節點是存在的，但沒開又沒下載模型 → 送出前要先整段拿掉，不然 ComfyUI 驗證會擋（#921）
     Gh['LatentUpscaleModelLoader'] = {'input': {'required': {'model_name': [['別的.safetensors']]}}, 'input_order': {'required': ['model_name']}}
     Gh['MiniMaxH3ContextWindows'] = {'input': {'required': {'model': ['MODEL'], 'context_length': ['INT', {}], 'context_overlap': ['INT', {}], 'fuse_method': [['pyramid']], 'a': ['BOOLEAN', {}], 'b': ['BOOLEAN', {}], 'c': ['INT', {}], 'd': ['INT', {}]}}, 'input_order': {'required': ['model', 'context_length', 'context_overlap', 'fuse_method', 'a', 'b', 'c', 'd']}}
