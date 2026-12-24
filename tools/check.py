@@ -964,6 +964,25 @@ def t_tpl(E, F):
     assert E._side_down(832) == 768 and E._side_down(768) == 640 and E._side_down(640) == 512 and E._side_down(512) == 0, '長邊退階要 832→768→640→512→停'
     assert E._side_down(700) == 640 and E._side_down(500) == 0, '非整階也要退到下一個更小的'
     print('    ✔ 🧑 影片換人爆顯存：長邊自動退一階（832→768→640→512）再試')
+    # V0.4.79 🕺 影片換角色（SCAIL-2）：官方範本自帶進 repo（app/tpl_*.json）→ 假 ComfyUI 沒有也能用自帶的
+    scnm = E.gen_from_template('video_wan21_scail2_character_replacement_int8'); assert scnm == '🕺 影片換角色（換掉影片裡的人）', scnm
+    Ws = next((w for w in E.gen_workflows() if w['name'] == scnm), None); assert Ws and int(Ws.get('n_img') or 0) == 2 and Ws['video_out'], Ws   # 兩張輸入（照片＋影片）、出影片
+    sw = E.gen_wf_load(scnm); si = []
+    def _scw(w):
+        for n in w.get('nodes') or []:
+            if n.get('type') == 'PrimitiveInt' and isinstance(n.get('widgets_values'), list) and n['widgets_values']: si.append((str(n.get('title') or ''), n['widgets_values'][0]))
+        for g in (w.get('definitions', {}) or {}).get('subgraphs') or []: _scw(g)
+    _scw(sw)
+    ws = [v for t, v in si if 'Width' in t]; hs = [v for t, v in si if 'Height' in t]
+    assert ws and all(v == 512 for v in ws) and hs and all(v == 896 for v in hs), ('預設直式 512×896（寬高在子圖裡也要改到）', ws, hs)
+    swf = comfy.load_workflow(json.dumps(sw)); cc = {}
+    for n in swf.get('nodes', []): cc[n.get('type')] = cc.get(n.get('type'), 0) + 1
+    assert cc.get('LoadImage', 0) >= 1 and cc.get('LoadVideo', 0) >= 1 and cc.get('WanSCAILToVideo', 0) >= 2, ('兩張輸入＋分段接龍底子（≥2 段）', cc)
+    files = [m[2] for m in comfy.required_models(swf, _I.get)]
+    assert any('SCAIL' in f for f in files) and any('sam3' in f.lower() for f in files), ('缺模型清單要有 SCAIL／SAM3（一鍵下載）', files[:6])
+    try: comfy.prepare(comfy.load_workflow(json.dumps(sw)), ['face.png', 'clip.mp4'], '', get_info=_I.get); raise AssertionError('沒裝 SAM3 自訂節點應該要擋')
+    except comfy.ComfyError as ex: assert 'SAM3' in str(ex) or '自訂節點' in str(ex), ('缺自訂節點要清楚報要裝哪個', str(ex))
+    print('    ✔ 🕺 影片換角色（SCAIL）：範本自帶、直式512×896、兩輸入、分段接龍、缺模型清單、缺 SAM3 清楚報')
     Gh = dict(_I)   # V0.4.71 真機上「放大／長片」那些節點是存在的，但沒開又沒下載模型 → 送出前要先整段拿掉，不然 ComfyUI 驗證會擋（#921）
     Gh['LatentUpscaleModelLoader'] = {'input': {'required': {'model_name': [['別的.safetensors']]}}, 'input_order': {'required': ['model_name']}}
     Gh['MiniMaxH3ContextWindows'] = {'input': {'required': {'model': ['MODEL'], 'context_length': ['INT', {}], 'context_overlap': ['INT', {}], 'fuse_method': [['pyramid']], 'a': ['BOOLEAN', {}], 'b': ['BOOLEAN', {}], 'c': ['INT', {}], 'd': ['INT', {}]}}, 'input_order': {'required': ['model', 'context_length', 'context_overlap', 'fuse_method', 'a', 'b', 'c', 'd']}}

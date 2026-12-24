@@ -804,7 +804,9 @@ class Engine:
         wf = comfy.load_workflow(json.dumps(raw))
         if tpl.startswith(('image_', 'utility_')): wf = self._img_defaults(wf, tpl)
         if tpl.startswith('video_wan21_scail2'):   # V0.4.23 跳舞影片多半是直的：預設 512×896（範本是橫的 896×512）
-            for n in wf.get('nodes') or []:
+            scn = list(wf.get('nodes') or [])                                 # V0.4.79 新版範本把寬高放進子圖 → 連子圖裡的 PrimitiveInt 一起改
+            for g in (wf.get('definitions', {}) or {}).get('subgraphs') or []: scn += list(g.get('nodes') or [])
+            for n in scn:
                 t = str(n.get('title') or ''); wv = n.get('widgets_values')
                 if n.get('type') == 'PrimitiveInt' and isinstance(wv, list) and wv:
                     if 'Width' in t: wv[0] = 512

@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.80",
+  "date": "2026-12-24",
+  "items": [
+   "影片換角色(SCAIL)官方範本自帶進程式：直式512×896、兩輸入、缺模型清單、缺SAM3清楚報|Bundle SCAIL template: portrait 512x896, 2 inputs, model list, clear SAM3-missing msg"
+  ]
+ },
+ {
   "version": "0.4.79",
   "date": "2026-12-24",
   "items": [
