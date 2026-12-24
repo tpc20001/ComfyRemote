@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.79",
+  "date": "2026-12-24",
+  "items": [
+   "🖥 4080 遠端下載：手機／3060 按一下，叫 4080 自己連外網下載它缺的模型（配一支 helper.py 放 4080 上跑）；兩台GPU 頁可看下載進度、附啟動檔和密語。照片影片不經過它|Remote model download: tell the 4080 helper to fetch missing models itself"
+  ]
+ },
+ {
   "version": "0.4.78",
   "date": "2026-12-24",
   "items": [

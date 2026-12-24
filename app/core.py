@@ -71,6 +71,7 @@ DEFAULTS = {
     'people_refs': 3,                            # 人物庫：H3 參考生影片每個人帶幾張照片                     # 換流程時先叫 ComfyUI 清掉上一個流程的模型（記憶體不夠的電腦很重要）                          # 生圖／下載模型進行中：不讓電腦睡眠（螢幕可以關）
     'helpers': [],                               # V0.4.65 🖥 幫手：別台電腦上的 ComfyUI（例如 4080）
     'gpu_dispatch': 'off',                       # off＝只用本機；test＝比較測試時兩台分著跑
+    'helper_key': '',                            # V0.4.79 幫手小程式連進來用的通關密語（第一次自動產生）
 }
 
 
@@ -1827,6 +1828,61 @@ class Engine:
         H = [h for h in (self.cfg.get('helpers') or []) if isinstance(h, dict) and h.get('url') != str(url or '')]
         self.cfg.set('helpers', H); self.__dict__.setdefault('_hstat', {}).pop(str(url or ''), None)
         return self.helpers_status()
+
+    def helper_key(self):
+        """幫手小程式連回 3060 要用的通關密語（沒有就產生一個，存起來）。V0.4.79"""
+        k = str(self.cfg.get('helper_key') or '').strip()
+        if not k:
+            import secrets as _sc; k = _sc.token_hex(16); self.cfg.set('helper_key', k)
+        return k
+
+    def helper_dl(self, url, files):
+        """叫某台幫手下載這些模型檔。files=[{url,folder,name,size}]。排進那台幫手的下載佇列，等它來拿。回新工作 id。V0.4.79
+        照片／影片一律不經過這裡，這只是叫 4080 自己連外網把模型抓到它自己硬碟。"""
+        url = str(url or ''); files = [f for f in (files or []) if isinstance(f, dict) and f.get('url') and f.get('folder') and f.get('name')]
+        if not files: raise comfy.ComfyError('沒有可下載的（這些模型 CR 不知道網址，請在 4080 的 ComfyUI 範本頁按「全部下載」）')
+        Q = self.__dict__.setdefault('_hjobs', {}).setdefault(url, [])
+        jid = f'{int(time.time())}{len(Q)}'
+        Q.append({'id': jid, 'kind': 'download', 'files': [{'url': f['url'], 'folder': f['folder'], 'name': f['name'], 'size': int(f.get('size') or 0)} for f in files],
+                  'state': 'wait', 'done': 0, 'total': len(files), 'now': '', 'pct': 0, 'err': '', 't': time.time()})
+        return {'id': jid, 'n': len(files)}
+
+    def helper_jobs(self, url):
+        """某台幫手的下載佇列現況（給畫面看）。只留最近 10 筆。"""
+        Q = (self.__dict__.get('_hjobs') or {}).get(str(url or '')) or []
+        return [{k: j.get(k) for k in ('id', 'state', 'done', 'total', 'now', 'pct', 'err')} for j in Q[-10:]]
+
+    def hwork_take(self, key):
+        """幫手小程式來拿工作（它會一直來問）。對密語，給它一個還沒做的下載工作。V0.4.79"""
+        if not key or key != self.helper_key(): raise comfy.ComfyError('密語不對')
+        for url, Q in (self.__dict__.get('_hjobs') or {}).items():
+            for j in Q:
+                if j['state'] == 'wait':
+                    j['state'] = 'run'; j['t'] = time.time()
+                    return {'id': j['id'], 'from': url, 'kind': 'download', 'files': j['files']}
+        return {}
+
+    def hwork_report(self, key, jid, data):
+        """幫手回報某個下載工作的進度／完成／失敗。"""
+        if not key or key != self.helper_key(): raise comfy.ComfyError('密語不對')
+        data = data or {}
+        for Q in (self.__dict__.get('_hjobs') or {}).values():
+            for j in Q:
+                if j['id'] == str(jid):
+                    for f in ('done', 'total', 'now', 'pct', 'err'):
+                        if f in data: j[f] = data[f]
+                    j['state'] = 'fail' if data.get('err') else ('done' if data.get('state') == 'done' else 'run')
+                    j['t'] = time.time(); return {'ok': True}
+        return {'ok': False}
+
+    def helper_missing_src(self, h, wf):
+        """某台幫手缺的模型裡，CR 知道下載網址的挑出來（給「叫 4080 下載」用）。回 (可下載 files, 不知道網址的檔名)。"""
+        can = self.helper_can(h, wf, force=True); ok, unknown = [], []
+        for m in can.get('miss') or []:
+            src = self.model_src(m['file'])
+            if src and src.get('url'): ok.append({'url': src['url'], 'folder': src.get('folder') or m.get('folder') or '', 'name': m['file'], 'size': src.get('size') or m.get('size') or 0})
+            else: unknown.append(m['file'])
+        return ok, unknown
 
     def _helper_poll(self, url):
         """問一台幫手的 ComfyUI：在不在、顯示卡、剩多少記憶體、在不在忙。只讀狀態，不送工作、不留東西."""

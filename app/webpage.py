@@ -2375,6 +2375,7 @@ function gpuCard(m){const on=m.online,v=m.vram,r=m.ram;
     ${m.me?'':`<button class="pill" data-hdel="${esc(m.url)}" style="font-size:12px">移除</button>`}</div>
     <div style="margin:4px 0 2px;font-size:13px">${st}</div>
     ${on?`<div class="mu" style="font-size:12.5px">${esc(m.gpu||'')}${m.ver?'　ComfyUI '+esc(m.ver):''}</div>${vbar}${ram}`:`<div class="mu" style="font-size:12px">${esc(m.err||m.url||'')}</div>`}
+    ${(m.jobs||[]).slice(-1).map(j=>j.state==='done'?`<div class="mu" style="font-size:12px;margin-top:4px;color:#45d483">⬇ 模型下載完成 ${j.total}/${j.total}</div>`:`<div class="mu" style="font-size:12px;margin-top:4px">⬇ 下載模型 ${j.done||0}/${j.total||0}${j.now?'　'+esc(j.now):''}${j.err?' <b style="color:#ff6b6b">'+esc(j.err)+'</b>':''}<div style="height:6px;border-radius:4px;background:#2a2f3a;margin-top:3px;overflow:hidden"><div style="height:100%;width:${j.pct||0}%;background:#45d483"></div></div></div>`).join('')}
   </section>`}
 async function rGpu(again){
   const typing=document.activeElement&&['hUrl','hName'].includes(document.activeElement.id);
@@ -2398,7 +2399,15 @@ async function rGpu(again){
       <p class="mu" style="font-size:12.5px;margin:6px 0">幫手那台要自己有模型才能幫忙。選一個流程，看它還缺什麼。</p>
       <div class="row" style="gap:6px;flex-wrap:wrap"><select id="hWf" style="flex:1;min-width:180px">${(d.wfs||[]).map(n=>`<option ${n===LS.get('hwf','🧑 影片換人（換成照片裡的人）')?'selected':''}>${esc(n)}</option>`).join('')}</select><button class="pill" id="hCan">檢查</button></div>
       <div id="hCanR" style="font-size:12.5px;margin-top:8px"></div></section>
-    <section class="gcard"><b style="color:var(--strong);font-size:14px">幫手那台的啟動檔</b>
+    <section class="gcard"><b style="color:var(--strong);font-size:14px">⬇ 遠端下載小程式（讓 3060／手機叫 4080 自己下載模型）</b>
+      <p class="mu" style="font-size:12.5px;margin:6px 0">在 4080 的 ComfyUI 資料夾放一個 <code>helper.py</code>（檔案在這支程式的 tools 裡），再存一個 <code>run_dl_helper.bat</code>，內容如下，開著它就能從手機這邊按「⬇ 叫 4080 下載」。</p>
+      <pre id="hDlBat" style="white-space:pre-wrap;word-break:break-all;font-size:11.5px;background:#0b0e13;border:1px solid #2a2f3a;border-radius:8px;padding:8px;margin:0">@echo off
+cd /d "%~dp0"
+.\\python_embeded\\python.exe -s helper.py --cr http://<把這裡換成你連手機App的3060位址>:8561 --key ${d.key||''}
+pause</pre>
+      <button class="pill" id="hDlC" style="margin-top:6px">📋 複製</button>
+      <p class="mu" style="font-size:12px;margin:8px 0 0">密語（通關用）：<code>${d.key||''}</code>。網址換成你平常連手機 App 的那個 3060 位址。這支只下載模型，照片／影片不經過它。它還沒在真機上跑過，第一次開不順跟我說。</p></section>
+    <section class="gcard"><b style="color:var(--strong);font-size:14px">幫手那台的啟動檔（算圖用）</b>
       <p class="mu" style="font-size:12.5px;margin:6px 0">在幫手那台的 ComfyUI 資料夾（有 run_nvidia_gpu.bat 的那層）新增一個 <code>run_helper.bat</code>，內容如下，之後都點它開：</p>
       <pre id="hBat" style="white-space:pre-wrap;word-break:break-all;font-size:11.5px;background:#0b0e13;border:1px solid #2a2f3a;border-radius:8px;padding:8px;margin:0">@echo off
 cd /d "%~dp0"
@@ -2420,8 +2429,11 @@ pause</pre>
       if(c.err)return `<div><b style="color:#ff6b6b">✖ ${esc(c.name||'幫手')}：${esc(c.err)}</b></div>`;
       const tot=(c.miss||[]).reduce((a,m)=>a+(+m.size||0),0);
       return `<div><b style="color:#ffb454">${esc(c.name||'幫手')} 還缺：</b>${(c.nodes||[]).length?`<div class="mu">節點（ComfyUI 太舊或沒裝擴充）：${c.nodes.map(esc).join('、')}</div>`:''}
-        ${(c.miss||[]).length?`<ul class="mu" style="margin:4px 0;padding-left:18px;line-height:1.6">${c.miss.map(m=>`<li>${esc(m.file)} <span style="opacity:.7">→ models/${esc(m.folder||'')}${m.size?'　'+fmtB(m.size):''}</span></li>`).join('')}</ul><div class="mu">共 ${c.miss.length} 個${tot?'、約 '+fmtB(tot):''}。在幫手那台的 ComfyUI 網頁：左邊「範本」→ 開同一個範本 → 右邊「缺少的模型」→ 全部下載。下載完再按一次檢查。</div>`:''}</div>`}).join('')};
+        ${(c.miss||[]).length?`<ul class="mu" style="margin:4px 0;padding-left:18px;line-height:1.6">${c.miss.map(m=>`<li>${esc(m.file)} <span style="opacity:.7">→ models/${esc(m.folder||'')}${m.size?'　'+fmtB(m.size):''}</span></li>`).join('')}</ul><div class="mu">共 ${c.miss.length} 個${tot?'、約 '+fmtB(tot):''}。</div>
+        ${c.hasurl?`<button class="pill acc" data-hdl="${esc(c.url)}" style="margin-top:6px;font-size:12px">⬇ 叫 ${esc(c.name||'幫手')} 自己下載這些（要先在下面開好「遠端下載小程式」）</button>`:`<div class="mu" style="font-size:12px">CR 不知道這些的網址，請在 4080 的 ComfyUI 範本頁按「全部下載」。</div>`}`:''}</div>`}).join('');
+    $$('[data-hdl]').forEach(b=>b.onclick=async()=>{b.disabled=true;const r=await api('/api/helpers',{a:'dl',url:b.dataset.hdl,wf});toast(r.ok===false?(r.message||'失敗'):`排了 ${r.queued} 個，去上面那張卡看進度`,6000);rGpu(true)})};
   $('#hBatC').onclick=async()=>{try{await navigator.clipboard.writeText($('#hBat').textContent);toast('複製好了')}catch(e){toast('複製不了，請長按選取')}};
+  $('#hDlC').onclick=async()=>{try{await navigator.clipboard.writeText($('#hDlBat').textContent);toast('複製好了')}catch(e){toast('複製不了，請長按選取')}};
   $('#hDisp').onchange=async e=>{const r=await api('/api/helpers',{a:'dispatch',mode:e.target.checked?'test':'off'});toast(r.dispatch==='test'?'排隊的工作會分給有空的幫手':'只用本機')};
   clearTimeout(GPU_T);GPU_T=setTimeout(()=>rGpu(true),6000);
 }

@@ -346,6 +346,7 @@ class WebServer:
                 hd = {'Set-Cookie': f'app_t={h}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict'}
             return jresp({'ok': True, 'ver': self.version, 'name': self.brand.get('name'), 'authed': a, 'pin_set': bool(self.E().cfg.get('web_pin_hash'))}, headers=hd)
         if p == '/api/login' and req.method == 'POST': return self.login(req)
+        if p == '/api/hwork': return self.api_hwork(req)   # V0.4.79 幫手小程式用自己的密語認證，不走 PIN
         if not p.startswith('/api/'): return Resp(404, b'not found', 'text/plain')
         if not self.authed(req): return jresp({'ok': False, 'message': '要先輸入 PIN', 'login': True}, 401)
         name = p[5:].split('/')[0]; fn = getattr(self, 'api_' + name.replace('-', '_'), None)
@@ -373,13 +374,21 @@ class WebServer:
                 if a == 'add': return jresp({'ok': True, 'helpers': E.helper_add(d.get('url'), d.get('name'), d.get('pc'))})
                 if a == 'del': return jresp({'ok': True, 'helpers': E.helper_del(d.get('url'))})
                 if a == 'dispatch': E.cfg.set('gpu_dispatch', 'test' if str(d.get('mode')) == 'test' else 'off'); return jresp({'ok': True, 'dispatch': E.cfg.get('gpu_dispatch')})
+                if a == 'dl':                                             # V0.4.79 叫某台幫手自己連外網下載它缺的模型
+                    url = str(d.get('url') or ''); h = next((x for x in E.helpers_status() if x['url'] == url), None)
+                    if not h: return jresp({'ok': False, 'message': '找不到這台幫手'}, 404)
+                    files, unknown = E.helper_missing_src(h, str(d.get('wf') or ''))
+                    if not files: return jresp({'ok': False, 'message': 'CR 不知道這些模型的網址，請在 4080 的 ComfyUI 範本頁按「全部下載」：' + '、'.join(unknown[:6])})
+                    r = E.helper_dl(url, files); return jresp({'ok': True, 'queued': r['n'], 'unknown': unknown})
             except Exception as ex: return self._gen_err(ex)
             return jresp({'ok': True})
         if req.q('can'):                                                      # 幫手跑不跑得了這個流程（缺哪些模型／節點）
             wf = str(req.q('can')); out = []
             for h in E.helpers_status():
                 if not h.get('online'): out.append({'name': h.get('name'), 'url': h['url'], 'ok': False, 'err': '連不到', 'miss': [], 'nodes': []}); continue
-                r = E.helper_can(h, wf, force=True); out.append({'name': h.get('name'), 'url': h['url'], 'ok': r['ok'], 'err': r['err'], 'miss': r['miss'], 'nodes': r['nodes']})
+                r = E.helper_can(h, wf, force=True)
+                hasurl = any(E.model_src(m['file']) for m in (r['miss'] or []))
+                out.append({'name': h.get('name'), 'url': h['url'], 'ok': r['ok'], 'err': r['err'], 'miss': r['miss'], 'nodes': r['nodes'], 'hasurl': hasurl})
             return jresp({'ok': True, 'wf': wf, 'can': out})
         cs = E.comfy_status_bg(); pm = None
         try: pm = E.pc_mark()
@@ -389,7 +398,16 @@ class WebServer:
         hs = E.helpers_status(); hj = {j.get('helper'): i for i, j in E.gen_active.items() if j.get('helper')}
         for h in hs:
             if h['url'] in hj: h['busy'] = True; h['job'] = hj[h['url']]
-        return jresp({'ok': True, 'me': me, 'helpers': hs, 'dispatch': E.cfg.get('gpu_dispatch') or 'off', 'wfs': [w['name'] for w in E.gen_workflows() if not w.get('err')]})
+            h['jobs'] = E.helper_jobs(h['url'])                                 # V0.4.79 這台幫手的下載佇列
+        return jresp({'ok': True, 'me': me, 'helpers': hs, 'dispatch': E.cfg.get('gpu_dispatch') or 'off', 'key': E.helper_key(), 'wfs': [w['name'] for w in E.gen_workflows() if not w.get('err')]})
+
+    def api_hwork(self, req):   # V0.4.79 幫手小程式（4080 上跑的 helper.py）來拿下載工作、回報進度。用通關密語認證，不走 PIN
+        E = self.E()
+        try:
+            if req.method == 'POST':
+                d = req.json() or {}; return jresp(E.hwork_report(d.get('key'), d.get('id'), d.get('data') or d))
+            return jresp(E.hwork_take(req.q('key')))
+        except Exception as ex: return jresp({'ok': False, 'message': str(ex)}, 403)
 
     def api_cdisk(self, req):   # V0.4.53 💾 ComfyUI 模型佔硬碟多少（只看模型資料夾裡的檔案大小）
         return jresp(dict(self.E().comfy_disk(bool(req.q('force'))), ok=True))

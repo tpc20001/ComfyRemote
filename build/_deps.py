@@ -3,7 +3,7 @@
 import asyncio, base64, bisect, collections, concurrent.futures, csv, ctypes, ctypes.wintypes, dataclasses, datetime  # noqa
 import email, functools, glob, gzip, hashlib, heapq, http.client, importlib, io, itertools, json  # noqa
 import logging, math, os, pathlib, queue, random, re, shutil, sqlite3, ssl, statistics, string  # noqa
-import struct, subprocess, sys, tempfile, textwrap, threading, time, traceback, typing, unicodedata  # noqa
+import struct, subprocess, sys, tempfile, textwrap, threading, time, traceback, typing, unicodedata, secrets  # noqa
 import urllib.parse, urllib.request, uuid, weakref, zipfile, zlib, py_compile, ast, xml.etree.ElementTree  # noqa
 import html, html.parser, http.cookiejar, http.cookies, platform, copy, binascii, socket, urllib.error, shlex  # noqa  (V0.3.88 IG 用到 html)
 from PySide6 import QtCore, QtGui, QtWidgets, QtMultimedia, QtMultimediaWidgets, QtNetwork, QtSvg  # noqa

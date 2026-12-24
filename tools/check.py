@@ -992,6 +992,19 @@ def t_tpl(E, F):
     assert E.helper_del('http://127.0.0.1:9') == [] and E.cfg.get('helpers') == []
     E.cfg.set('gpu_dispatch', 'off')
     print('    ✔ 🖥 兩台 GPU：加／刪幫手、離線不卡、離線不借')
+    # V0.4.79 ⬇ 遠端下載：叫幫手自己連外網下載模型（密語＋佇列，不用真的下載）
+    kk = E.helper_key(); assert kk and E.helper_key() == kk and len(kk) >= 16
+    hu9 = 'http://127.0.0.1:9'
+    rr = E.helper_dl(hu9, [{'url': 'https://huggingface.co/a/b.safetensors', 'folder': 'vae', 'name': 'b.safetensors', 'size': 100}]); assert rr['n'] == 1
+    try: E.hwork_take('wrong'); raise AssertionError('密語不對要擋')
+    except comfy.ComfyError: pass
+    jb = E.hwork_take(kk); assert jb.get('kind') == 'download' and jb['files'][0]['name'] == 'b.safetensors', jb
+    assert E.helper_jobs(hu9) and E.helper_jobs(hu9)[-1]['state'] == 'run'
+    E.hwork_report(kk, jb['id'], {'done': 1, 'total': 1, 'now': 'b', 'pct': 100, 'state': 'done'})
+    assert E.helper_jobs(hu9)[-1]['state'] == 'done'
+    try: E.helper_dl(hu9, []); raise AssertionError('沒可下載要擋')
+    except comfy.ComfyError: pass
+    print('    ✔ ⬇ 遠端下載：密語認證、排佇列、幫手拿工作、回報完成')
     # V0.4.68 🖥 真的交給幫手算：第二台假的 ComfyUI 當 4080。排兩個 → 這台一個、幫手一個；成品都抓回這台；幫手沒有的流程不會交過去；幫手關掉 → 這台自己做完
     import importlib.util
     sp = importlib.util.spec_from_file_location('fake_comfy_h', KIT / 'tools' / 'fake_comfy.py'); F2 = importlib.util.module_from_spec(sp); sp.loader.exec_module(F2)
