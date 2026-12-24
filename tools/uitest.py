@@ -1,5 +1,6 @@
 """真的開瀏覽器（手機大小、無頭 Chrome）把「🎨 Comfy」頁跑一次：tools/check.py 只檢查 JavaScript 文法，頁面一執行就錯（變數沒定義、順序不對）它抓不到。
 要有 Chrome 和 playwright（pip）；沒有就略過。python tools/uitest.py [截圖要存的資料夾]
+V0.4.87：🚦 效能調度的公版按鈕（大小顏色照公版、四種狀態）、設定頁貼網址和金鑰、金鑰不留在手機。
 V0.4.86：✨ 做完放大到 4K 的勾（沒裝／有裝 NVIDIA RTX 節點、送出帶著、真的接一個放大的工作、影片那邊沒有）。
 V0.4.85：圖片／影片兩個分頁各記各的（流程、照片、用哪台算）、「要加什麼」勾選（一個／兩個／四個分兩步／都不勾）、3D 人偶和衣服庫放進格子、整頁沒有任何 JS 錯誤。"""
 import sys, os, json, time, tempfile, shutil, types, urllib.request, urllib.error, pathlib
@@ -129,7 +130,42 @@ def run(out=''):
             pg.click('#gmode [data-gm="merge"]'); pg.wait_for_timeout(700); x = info(); assert x['kind'] == 'img' and x['mx'] == 'none' and '兩張圖合併' in x['wf'] and x['chips'][:2] == [True, True], ('舊的兩張圖合併', x)
             pg.click('#gmode [data-gm="edit"]'); pg.wait_for_timeout(700); ev("()=>{MX.pose.on=true;mxSave();gMx()}"); pg.click('#greset'); pg.wait_for_timeout(500)
             assert ev("()=>MXF.every(([k])=>!MX[k].on&&!MX[k].img)"), '全部重來：勾的也清掉'
-            shot(pg, '7_end.png'); br.close()
+            shot(pg, '7_end.png')
+            # V0.4.87 🚦 效能調度（公版 v3）：右上角的公版按鈕（大小、顏色照公版）、還沒設定時按下去到設定頁、貼網址和金鑰、測試、只看／調度中／連不到／清掉
+            import dsplink, sched_client as SC, fake_central as FC, hashlib, hmac
+            KEY = '9f8e7d6c' * 6; VK = hmac.new(KEY.encode(), b'sched-view', hashlib.sha256).hexdigest()[:40]; cp = port + 7; CU = f'http://127.0.0.1:{cp}'; csrv, CST = FC.serve(cp, KEY)
+            dsp = lambda: ev("""()=>{const b=$('#dsp'),c=getComputedStyle(b),d=getComputedStyle(b.querySelector('i'));return {m:b.dataset.m,tip:b.title,href:b.getAttribute('href')||'',w:c.width,h:c.height,r:c.borderRadius,dw:d.width,dh:d.height,dot:d.backgroundColor,
+                before:($('#hslv').previousElementSibling||{}).id,txt:b.textContent.trim(),ls:JSON.stringify(Object.entries(localStorage))}}""")
+            col = {'off': 'rgb(107, 114, 128)', 'view': 'rgb(156, 163, 175)', 'central': 'rgb(34, 197, 94)', 'fallback': 'rgb(239, 68, 68)'}
+            tick = lambda: (ev("()=>dspTick()"), pg.wait_for_timeout(350))
+            x = dsp(); assert (x['m'], x['tip'], x['href'], x['w'], x['h'], x['r'], x['dw'], x['dh'], x['dot'], x['before'], x['txt']) == ('off', SC.BTN['tip']['off'], '', '28px', '28px', '8px', '8px', '8px', col['off'], 'dsp', '🚦'), ('公版按鈕：28×28、圓角 8、小圓點 8、放在 Lv 的位置', x)
+            pg.click('#dsp'); pg.wait_for_selector('#dsU', timeout=5000); pg.wait_for_timeout(300); assert SC.BTN['tip']['off'] in pg.inner_text('#sbody') and ev("()=>S.scat") == 'dsp', '還沒設定：按下去到設定頁的「效能調度」'
+            shot(pg, '8_dsp_off.png')
+            pg.fill('#dsU', 'ftp://bad'); pg.click('#dsS'); pg.wait_for_timeout(500); assert '網址格式不對' in pg.inner_text('#dsR')
+            pg.fill('#dsU', f'http://127.0.0.1:9\n{CU}'); pg.fill('#dsK', 'abc'); pg.click('#dsS'); pg.wait_for_timeout(500); assert '金鑰格式不對' in pg.inner_text('#dsR')
+            pg.click('#dsX'); pg.wait_for_timeout(1500); t = pg.inner_text('#dsR'); assert f'✔ 通了：{CU}' in t and '✖ 不通：http://127.0.0.1:9' in t, t
+            pg.fill('#dsK', KEY); pg.select_option('#dsM', '3060'); pg.click('#dsS'); pg.wait_for_timeout(900)
+            assert E.cfg.get('dsp_key') == KEY and E.cfg.get('dsp_urls') == ['http://127.0.0.1:9', CU] and ev("()=>$('#dsK').value") == '' and '已經設定' in ev("()=>$('#dsK').placeholder"), '存好：金鑰那格清空、只寫「已經設定」'
+            for _ in range(60):
+                tick()
+                if dsp()['m'] == 'view': break
+            x = dsp(); assert (x['m'], x['tip'], x['dot'], x['href']) == ('view', SC.BTN['tip']['view'], col['view'], f'{CU}/view#v={VK}') and ev("()=>$('#dsp').target") == '_blank', ('只看', x)
+            assert KEY not in x['ls'] and VK not in x['ls'] and KEY not in pg.content(), '金鑰和帶金鑰的網址不可以存在手機裡、也不會出現在頁面上'
+            ev("()=>drawSetCat()"); pg.wait_for_timeout(700); t = pg.inner_text('#sbody'); assert SC.BTN['tip']['view'] in t and '這台是 3060' in t and '生圖：閒著' in t and '生圖（4080）：閒著' in t and '下載模型：閒著' in t and 'gen_image' not in t, t
+            shot(pg, '9_dsp_view.png')
+            CST['enabled'] = True
+            for _ in range(60):
+                tick()
+                if dsp()['m'] == 'central': break
+            x = dsp(); assert (x['m'], x['tip'], x['dot']) == ('central', SC.BTN['tip']['central'], col['central']), ('調度中', x)
+            dead0 = SC.DEAD; SC.DEAD = 1.0; csrv.shutdown(); csrv.server_close()
+            for _ in range(60):
+                tick()
+                if dsp()['m'] == 'fallback': break
+            x = dsp(); SC.DEAD = dead0; assert x['m'] == 'fallback' and x['tip'].startswith(SC.BTN['tip']['fallback']) and x['dot'] == col['fallback'], ('連不到中央', x)
+            ev("()=>drawSetCat()"); pg.wait_for_timeout(600); shot(pg, '10_dsp_fallback.png'); pg.click('#dsC'); pg.wait_for_timeout(900); tick()
+            x = dsp(); assert x['m'] == 'off' and x['href'] == '' and E.cfg.get('dsp_key') == '' and E.cfg.get('dsp_urls') == [], ('全部清掉', x)
+            dsplink.stop(); br.close()
         assert not errs, ('頁面有 JS 錯誤', errs[:5])
     finally:
         try: S.close(); E.shutdown(); srv.shutdown(); srv.server_close()

@@ -73,6 +73,7 @@ DEFAULTS = {
     'helpers': [],                               # V0.4.65 🖥 幫手：別台電腦上的 ComfyUI（例如 4080）
     'gpu_dispatch': 'off',                       # off＝只用本機；test＝比較測試時兩台分著跑
     'helper_key': '',                            # V0.4.79 幫手小程式連進來用的通關密語（第一次自動產生）
+    'dsp_urls': [], 'dsp_key': '', 'dsp_machine': '',   # V0.4.87 🚦 效能調度（公版 v3）：中央網址（可以好幾個）、金鑰（只存在這台，不傳回手機、不進備份）、這台是哪一台（空白＝自動認）
 }
 
 
@@ -162,6 +163,7 @@ class Log:
 class Settings:
     """Data/settings.json。get 沒有的就用 DEFAULTS；set 馬上存檔（先寫 .tmp 再換掉，不會寫到一半壞掉），每次改都記 LOG."""
     QUIET = {'perf_pos', 'side_w'}
+    SECRET = {'dsp_key', 'helper_key', 'hf_token', 'web_tokens', 'web_pin_hash', 'web_pin_salt'}   # V0.4.87 金鑰、登入碼、密語：改了只記「改了」，內容不進紀錄檔（LOG 資料夾有時候會整包傳給別人看）
 
     def __init__(self, path):
         self.path = Path(path); self.lock = threading.Lock(); self.d = dict(DEFAULTS); self.log = None
@@ -177,7 +179,8 @@ class Settings:
     def set(self, k, v):
         old = self.d.get(k, DEFAULTS.get(k))
         if old == v: return
-        if self.log and k not in self.QUIET:
+        if self.log and k in self.SECRET: self.log.w(f'設定：{k}　改了（{"清掉" if not v else "有設定"}；內容不記進紀錄）')
+        elif self.log and k not in self.QUIET:
             sv = lambda x: (json.dumps(x, ensure_ascii=False) if not isinstance(x, str) else repr(x))[:300]
             self.log.w(f'設定：{k}　{sv(old)} → {sv(v)}')
         with self.lock:
@@ -3197,6 +3200,26 @@ class Engine:
             except ValueError: return None
         self._pick_wf = pick[1]; return pick[0]
 
+    # ---- 🚦 效能調度（公版 v3，V0.4.87）：照中央的。dsplink 每次現拿（熱更新後用新的）；它出任何錯都不影響工作
+    def _dsp_gate(self, J, C=None, again=False):
+        try:
+            import dsplink
+            return dsplink.gate(self, J, C, again)
+        except InterruptedError: raise                                      # 等的時候使用者按了取消
+        except Exception: self.log.err('效能調度：開始前問中央'); return 0.0
+
+    def _dsp_rest(self, J, sec):
+        try:
+            import dsplink
+            return dsplink.rest(self, J, sec)
+        except Exception: return 0.0
+
+    def _dsp_leave(self, J, worked=0.0):
+        try:
+            import dsplink
+            dsplink.leave(self, J, worked)
+        except Exception: pass
+
     def _gen_boss(self):
         while self.alive():
             try:
@@ -3789,6 +3812,8 @@ class Engine:
         for k in range(nseg or 80):
             J['seg'] = k + 1; p = json.loads(json.dumps(prompt0)); p[anim]['inputs']['video_frame_offset'] = off
             if prev: p['9900'] = {'class_type': 'LoadImage', 'inputs': {'image': prev}}; p[anim]['inputs']['continue_motion'] = ['9900', 0]
+            if k: self._dsp_rest(J, time.time() - tseg); self._dsp_gate(J, C, again=True)   # V0.4.87 🚦 每一段之間：照中央給的份量歇一下、再看一次可不可以接著算
+            tseg = time.time()
             try: H, cached, okc, t_sub = self._run_one(C, url, p, J, t, jid, t0)
             except comfy.ComfyError as ex:
                 if k and 'nothing left to read' in str(ex): break                # 不知道總格數時：讀到影片尾巴就停
@@ -3945,6 +3970,7 @@ class Engine:
                 if not st['ok']: st = self.comfy_status(force=True)
                 if not st['ok']: raise comfy.ComfyDown(st['err'] or '連不到 ComfyUI')       # 還沒送出：放回排隊等 ComfyUI，不算失敗
             C = comfy.Comfy(st['url']); wf = self.gen_wf_load(J['wf'])
+            self._dsp_gate(J, C)                                             # V0.4.87 🚦 效能調度：有接上中央、而且總開關開著 → 先問可不可以算（別的軟體要整張顯示卡時在這裡等）；沒接上就直接過
             if '影片換人' in (J['wf'] or '') and self.cfg.get('h3_fine'):   # V0.4.74 精細：關掉 Turbo → 用 Full 20 步（慢、細節多）。預設關（Turbo 4 步）
                 off = 0
                 for n in (wf.get('nodes') or []):
@@ -4097,7 +4123,7 @@ class Engine:
                     if not ow: ow, oh = comfy.img_size(data)
                     outs.append(f'outputs/{od.name}/{p.name}')
             if not outs: raise comfy.ComfyError('跑完了但沒有輸出（流程裡有 SaveImage／SaveVideo 嗎？）')
-            t_end = time.time(); ts = J.get('t_start') or t_sub or t0; run_s = max(0.0, t_end - ts)
+            t_end = time.time(); ts = J.get('t_start') or t_sub or t0; run_s = max(0.0, t_end - ts); J['_run_s'] = run_s
             cold = (1 if any(k not in cached for k in loaders) else 0) if okc and J.get('t_start') else -1
             dur = time.time() - t0; kind = '段影片' if J.get('nseg') or J.get('seg') else '張'
             self.db.x("UPDATE gen_jobs SET state='done', msg=?, outs=?, dur=?, t1=?, run_s=?, t_start=?, cold=?, out_w=?, out_h=? WHERE id=?",
@@ -4246,6 +4272,7 @@ class Engine:
                 except Exception: pass
         finally:
             self.gen_active.pop(jid, None)
+            self._dsp_leave(J, J.get('_run_s') or 0)                         # V0.4.87 🚦 跟中央講這個做完了（後面還有就接著等，沒有就讓給別人）
             if self.gen_q: self.log.w(f'生圖：#{jid} 結束，接著做排隊的 {len(self.gen_q)} 個')
             self._joblog_stop(jl, J)
 

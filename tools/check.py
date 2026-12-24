@@ -696,6 +696,7 @@ def t_gen():
     assert E.db.one("SELECT COUNT(*) FROM gen_jobs WHERE prompt='MXP2' AND state='done'")[0] == 2, [tuple(r) for r in E.db.q("SELECT id, state, msg, prompt FROM gen_jobs ORDER BY id DESC LIMIT 6")]
     print('    ✔ 🖼 手機送出「要加什麼」：兩張人物照各自做完兩步')
     t_up4k(E, F, img, call, tok)
+    t_dsp(E, F, img, call, tok)
     t_hdl(E, call, tok, wp)
     S.close(); E.shutdown(); shutil.rmtree(d, ignore_errors=True)
 
@@ -799,6 +800,109 @@ def t_up4k(E, F, img, call, tok):
         print('    ✔ ✨ 做完放大到 4K：NVIDIA RTX／SeedVR2、倍數照圖算、分兩步的最後才放、沒裝節點講清楚、手機送出')
     finally:
         E.dl_add = dl0; F.STATE['info'].clear(); F.STATE['info'].update(KEEP); F.STATE['templates'].clear(); F.STATE['templates'].update(KT); E.comfy_info.clear(); E.info_fresh.clear(); E._upm_t = 0
+
+
+def t_dsp(E, F, img, call, tok):
+    """🚦 效能調度（公版 v3，V0.4.87）：公版客戶端一字不差；設定只進不出；沒設定／只看／連不到 → 照原本的跑；
+    照中央的 → 送給 ComfyUI 之前先等放行、叫卸模型就卸、等的時候可以取消；所有動作都回報（含丟給幫手那台的）；說明不含檔名；金鑰不進紀錄."""
+    import dsplink, sched_client as SC, fake_central as FC, hashlib, hmac
+    assert hashlib.sha256((APP / 'sched_client.py').read_bytes()).hexdigest() == '35091591cc2600996c080ec89fea012f0e0cfae2f5289902d9816e7087b21c9a' and (SC.SPEC, SC.REV) == (3, 2), \
+        '公版客戶端要跟 TikLive 倉庫的 app/sched_client.py 一字不差（TikLive 出新版：整個檔照抄過來，再改這裡的指紋）'
+    KEY = '0a1b2c3d' * 6; port = 24500 + os.getpid() % 400; U = f'http://127.0.0.1:{port}'; srv, ST = FC.serve(port, KEY); dead0 = SC.DEAD; H0 = E.cfg.get('helpers'); E.cfg.set('helpers', [])
+    ss0 = F.STATE['step_sec']; F.STATE['step_sec'] = 0.35                         # 每個工作算久一點（約 2 秒）：公版客戶端最快半秒報一次，太快做完會來不及報到「正在做」
+    until = lambda fn, sec=10.0: next((True for _ in range(int(sec * 10)) if fn() or time.sleep(0.1)), False)
+    job = lambda i: E.db.one('SELECT * FROM gen_jobs WHERE id=?', (i,))
+    done = lambda i, sec=30.0: until(lambda: job(i)['state'] in ('done', 'fail', 'stop'), sec)
+    act = lambda rep, i: next((a for a in rep.get('actions') or [] if a['id'] == i), None)
+    last = lambda: ST['reports'][-1] if ST['reports'] else {}
+    seen = lambda i, st, n0=0: any((act(r, i) or {}).get('state') == st for r in ST['reports'][n0:])
+    try:
+        # ① 還沒設定：按鈕是「還沒設定」、沒登入拿不到、工作照原本的跑
+        b = call('/api/dispatch/btn', tok=tok); assert b == {'mode': 'off', 'tip': SC.BTN['tip']['off'], 'dot': '#6b7280', 'url': '', 'icon': '🚦'}, b
+        assert call('/api/dispatch/btn').get('login') and call('/api/dispatch').get('login'), '沒登入不可以拿（裡面有只能看的金鑰）'
+        I = call('/api/dispatch', tok=tok); assert I['ok'] and I['mode'] == 'off' and not I['key_set'] and I['urls'] == [] and (I['spec'], I['rev']) == (3, 2), I
+        (j0,) = E.gen_add('GROK 改圖', 'dsp0', img); assert done(j0) and job(j0)['state'] == 'done'
+        # ② 設定：格式不對的不收；金鑰只進不出
+        for bad, word in (({'urls': 'ftp://a.b:1'}, '網址格式不對'), ({'urls': U + '/view#v=abc'}, '網址格式不對'), ({'urls': [U] * 1 + [f'http://h{i}:1' for i in range(6)]}, '最多'), ({'key': 'not-a-key'}, '金鑰格式不對'), ({'key': KEY[:20]}, '金鑰格式不對')):
+            r = call('/api/dispatch', dict(bad, op='set'), tok=tok); assert not r['ok'] and word in r['message'], (bad, r)
+        assert call('/api/dispatch', {'op': 'zzz'}, tok=tok).get('ok') is False
+        r = call('/api/dispatch', {'op': 'set', 'urls': f'http://127.0.0.1:9/\n {U}/ ', 'key': f'  {KEY}\n', 'machine': '3060'}, tok=tok)
+        assert r['ok'] and r['urls'] == ['http://127.0.0.1:9', U] and r['key_set'] and r['machine'] == '3060' and r['machine_set'] == '3060', r
+        assert E.cfg.get('dsp_key') == KEY and KEY not in json.dumps(r) and KEY not in json.dumps(call('/api/dispatch', tok=tok)) and KEY not in json.dumps(call('/api/settings', tok=tok)), '金鑰不可以傳回手機'
+        t1 = call('/api/dispatch', {'op': 'test', 'url': U}, tok=tok); t2 = call('/api/dispatch', {'op': 'test', 'url': 'http://127.0.0.1:9'}, tok=tok); t3 = call('/api/dispatch', {'op': 'test', 'url': 'http://a.b/x?y=1'}, tok=tok)
+        assert t1['ok'] and t1['any'] and t2['ok'] and not t2['any'] and not t3['ok'], (t1, t2, t3)
+        # ③ 只看（中央的總開關關著）：回報所有動作、行為跟沒接一樣；第一個網址不通會自己換下一個
+        assert until(lambda: dsplink.btn()['mode'] == 'view'), dsplink.info()
+        D = dsplink._S['D']; R = last(); VK = hmac.new(KEY.encode(), b'sched-view', hashlib.sha256).hexdigest()[:40]
+        assert (R['v'], R['from'], R['app'], R['obey'], R['ui']) == (2, '3060', 'ComfyRemote', False, 1) and R['ver'].startswith('V') and D.url == U, R
+        assert [(a['id'], a['kind'], a.get('exclusive', False), a['state']) for a in R['actions']] == [('gen_image', 'compute', True, 'idle'), ('gen_video', 'compute', True, 'idle'), ('upscale', 'compute', True, 'idle'), ('dl_model', 'cpu', False, 'idle')], R['actions']
+        assert all('machine' not in a for a in R['actions']) and [a['label'] for a in R['actions']] == ['生圖', '生影片', '放大／修復', '下載模型']
+        b = call('/api/dispatch/btn', tok=tok); assert b['mode'] == 'view' and b['tip'] == SC.BTN['tip']['view'] and b['dot'] == '#9ca3af' and b['url'] == f'{U}/view#v={VK}' and KEY not in b['url'], b
+        assert call('/api/dispatch/btn?griddeck=1', tok=tok)['url'] == f'{U}/view?griddeck=1#v={VK}'
+        n0 = len(ST['reports']); (j1,) = E.gen_add('GROK 改圖', 'dsp1', img); assert done(j1) and job(j1)['state'] == 'done'
+        assert until(lambda: seen('gen_image', 'run', n0) and act(last(), 'gen_image')['state'] == 'idle'), ('做的時候報「正在做」，做完報「閒著」', [act(r, 'gen_image')['state'] for r in ST['reports'][n0:]])
+        # ④ 照中央的：別人要整張顯示卡 → 不送給 ComfyUI、在原地等、叫卸模型就卸；放行了才做
+        ST['enabled'] = True; ST['go']['gen_image'] = False; ST['unload']['gen_image'] = True
+        assert until(lambda: dsplink.btn()['mode'] == 'central') and dsplink.btn()['tip'] == SC.BTN['tip']['central'] and dsplink.btn()['dot'] == '#22c55e'
+        n0 = len(ST['reports']); p0 = len(F.STATE['prompts']); f0 = F.STATE.get('free', 0); (j2,) = E.gen_add('GROK 改圖', 'dsp2', img)
+        assert until(lambda: (E.gen_active.get(j2) or {}).get('dsp') == 'wait' and seen('gen_image', 'wait', n0)); time.sleep(2.6)
+        J = E.gen_active.get(j2) or {}; W = next(act(r, 'gen_image') for r in ST['reports'][::-1] if (act(r, 'gen_image') or {}).get('state') == 'wait')
+        assert J.get('dsp') == 'wait' and len(F.STATE['prompts']) == p0 and job(j2)['state'] == 'run' and '等效能調度放行' in J.get('msg', '') and W['exclusive'] and last()['obey'] is True, (J.get('msg'), W, len(F.STATE['prompts']) - p0)
+        assert F.STATE.get('free', 0) == f0 + 1 and '等效能調度放行' in next(x for x in E.gen_jobs() if x['id'] == j2)['msg'], '中央叫卸模型：叫 ComfyUI 卸一次（不是每秒卸）；手機卡片看得到在等什麼'
+        ST['go']['gen_image'] = True; ST['unload']['gen_image'] = False
+        assert done(j2) and job(j2)['state'] == 'done' and len(F.STATE['prompts']) == p0 + 1 and seen('gen_image', 'run', n0), tuple(job(j2))
+        # 等的時候按取消：馬上停、沒有送出去
+        ST['go']['gen_image'] = False; p0 = len(F.STATE['prompts']); (j3,) = E.gen_add('GROK 改圖', 'dsp3', img)
+        assert until(lambda: (E.gen_active.get(j3) or {}).get('dsp') == 'wait'); E.gen_cancel(j3)
+        assert done(j3, 5) and job(j3)['state'] == 'stop' and len(F.STATE['prompts']) == p0 and until(lambda: act(last(), 'gen_image')['state'] == 'idle', 6), tuple(job(j3))
+        # 連著兩個：中間不會報「閒著」（不然顯示卡會被分走又馬上要回來）；照份量歇一下用的是上一個算了多久
+        ST['go']['gen_image'] = True; ST['share']['gen_image'] = 50; P = []; pace0 = D.pace; D.pace = lambda a, w, **k: P.append((a, round(w, 2))) or 0.0
+        n0 = len(ST['reports']); a1, a2 = E.gen_add('GROK 改圖', 'dsp4', img, n=2); assert done(a1) and done(a2) and job(a2)['state'] == 'done'
+        assert until(lambda: act(last(), 'gen_image')['state'] == 'idle', 12); D.pace = pace0
+        S = [act(r, 'gen_image')['state'] for r in ST['reports'][n0:]]; i1 = S.index('run'); i2 = len(S) - 1 - S[::-1].index('run')
+        assert 'idle' not in S[i1:i2 + 1] and P and P[0][0] == 'gen_image' and P[0][1] > 0, ('兩個中間不可以報閒著', S, P)
+        # ⑤ 中央不見了（連不到 20 秒；測試縮成 1.5 秒）：等著的工作自己放行、照原本的跑；中央回來自動接回去
+        SC.DEAD = 1.5; ST['go']['gen_image'] = False; ST['share'].clear(); p0 = len(F.STATE['prompts']); (j5,) = E.gen_add('GROK 改圖', 'dsp5', img)
+        assert until(lambda: (E.gen_active.get(j5) or {}).get('dsp') == 'wait'); srv.shutdown(); srv.server_close()
+        assert done(j5, 20) and job(j5)['state'] == 'done' and len(F.STATE['prompts']) == p0 + 1, ('中央不見了不可以卡住', tuple(job(j5)))
+        b = dsplink.btn(); assert b['mode'] == 'fallback' and b['tip'].startswith(SC.BTN['tip']['fallback']) and b['dot'] == '#ef4444', b
+        (j6,) = E.gen_add('GROK 改圖', 'dsp6', img); assert done(j6) and job(j6)['state'] == 'done'
+        srv, ST2 = FC.serve(port, KEY); ST2['enabled'] = True; assert until(lambda: dsplink.btn()['mode'] == 'central', 40), '中央回來要自動接回去'
+        SC.DEAD = dead0; ST = ST2
+        # 金鑰不對：不照中央的（照原本的跑），字會說怎麼辦
+        D.configure(key='f' * 48); assert until(lambda: ST['n401'] > 0 and '金鑰不對' in D.why, 12), D.why
+        D.configure(key=KEY); assert until(lambda: dsplink.btn()['mode'] == 'central', 12)
+        # ⑥ 丟給幫手那台算的：另外一組動作（id 後面加機器代號、machine 寫那台）；兩台幫手同一種顯示卡不會撞名
+        E.cfg.set('helpers', [{'url': 'http://127.0.0.1:9', 'name': '幫手', 'gpu': 'NVIDIA GeForce RTX 4080 Laptop GPU'}, {'url': 'http://127.0.0.1:10', 'name': '二號', 'gpu': 'NVIDIA GeForce RTX 4080'}, {'url': 'http://127.0.0.1:11', 'name': '三號', 'gpu': ''}])
+        E.gen_active[-5] = {'id': -5, 'wf': 'GROK 改圖', 'helper': 'http://127.0.0.1:9', 'dsp': 'run', 'dsp_a': 'gen_image', 'pct': 40, 't_start': time.time() - 10, 'seg': 2, 'nseg': 5, 'ntot': 0, 'prompt': '秘密的提示詞 secret_prompt.png', 'img': 'C:\\Users\\me\\photo_secret.jpg'}
+        A = {a['id']: a for a in dsplink.actions()}; E.gen_active.pop(-5, None)
+        assert list(A) == ['gen_image', 'gen_video', 'upscale'] + [f'{b_}_{c}' for c in ('4080', '4080b', 'helper') for b_ in ('gen_image', 'gen_video', 'upscale')] + ['dl_model'], list(A)
+        g = A['gen_image_4080']; assert g['machine'] == '4080' and g['label'] == '生圖（4080）' and g['state'] == 'run' and g['exclusive'] and g['note'].startswith('第 2/5 段') and 0 <= g['eta_s'] <= 3600 and A['gen_image']['state'] == 'idle' and A['gen_image_4080b']['machine'] == '4080b', g
+        E.cfg.set('helpers', [])
+        # ⑦ 說明只有數字類的（照中央的規矩篩一次，要原封不動通過）；回報裡沒有提示詞、檔名、路徑、金鑰
+        txt = lambda v, n: re.sub(r'[^\w\u3000-\u9fff %./+×\-()（）·、:：]', '', str(v))[:n].strip()
+        def note_ok(v):
+            s = txt(v, 24); return bool(s) and s == str(v) and '@' not in v and '\\' not in v and v.count('/') <= 1 and not re.search(r'[A-Za-z_]{5,}|\.[A-Za-z0-9]{2,4}$', s)
+        allrep = json.dumps(ST['reports'] + ST2['reports'] + [list(A.values())], ensure_ascii=False)
+        assert all(note_ok(a['note']) for a in A.values() if a.get('note')) and all(note_ok(a['note']) for r in ST['reports'] for a in r['actions'] if a.get('note'))
+        assert not any(w in allrep for w in ('dsp1', 'dsp2', 'secret', '.png', '.jpg', 'Users', KEY, VK)), '回報裡不可以有提示詞、檔名、路徑、金鑰'
+        logs = '\n'.join(p.read_text(encoding='utf-8', errors='ignore') for p in (E.root / 'LOG').glob('*.txt')) + '\n'.join(map(str, E.log.tail))
+        assert KEY not in logs and VK not in logs and '#v=' not in logs and '🚦 效能調度' in logs and '設定：dsp_key　改了' in logs, ('金鑰、只能看的金鑰、公版畫面的網址都不可以進紀錄', [l[:160] for l in logs.splitlines() if KEY in l or VK in l or '#v=' in l][:3])
+        assert not any(t and t in logs for t in (E.cfg.get('web_tokens') or [])) and (not E.cfg.get('helper_key') or E.cfg.get('helper_key') not in logs), '手機登入碼、幫手密語的內容也不進紀錄'
+        # ⑧ 公版客戶端載不進來（很舊的 EXE）：整套照原本的跑、設定頁說原因；清掉設定 → 回到「還沒設定」、不再回報
+        sc0, dsplink.SC = dsplink.SC, None
+        try: b = dsplink.btn(); assert b['mode'] == 'off' and '模組' in b['tip'] and not dsplink.set_conf({'urls': U})['ok']
+        finally: dsplink.SC = sc0
+        r = call('/api/dispatch', {'op': 'set', 'urls': [], 'key': '', 'machine': ''}, tok=tok); assert r['ok'] and r['mode'] == 'off' and not r['key_set'] and E.cfg.get('dsp_key') == '', r
+        n9 = len(ST['reports']); (j9,) = E.gen_add('GROK 改圖', 'dsp9', img); assert done(j9) and job(j9)['state'] == 'done'; time.sleep(2.5); assert len(ST['reports']) == n9, '清掉設定之後不可以再回報'
+        print('    ✔ 🚦 效能調度：公版客戶端照抄、設定只進不出、只看／連不到照原本的跑、照中央的會等放行＋卸模型＋可取消、幫手那台另外一組、回報沒有檔名金鑰')
+    finally:
+        SC.DEAD = dead0; F.STATE['step_sec'] = ss0
+        try: srv.shutdown(); srv.server_close()
+        except Exception: pass
+        dsplink.stop(); dsplink._S['ctx'].clear(); dsplink._S['linger'].clear(); dsplink._S['worked'].clear(); dsplink._S.pop('auto_m', None)
+        for k in ('dsp_urls', 'dsp_key', 'dsp_machine'): E.cfg.set(k, [] if k == 'dsp_urls' else '')
+        E.cfg.set('helpers', H0 or [])
 
 
 def t_hdl(E, call, tok, wp):

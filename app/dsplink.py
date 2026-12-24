@@ -1,0 +1,365 @@
+"""🚦 效能調度（Dispatch）：ComfyRemote 接上 1060 TikLive 的調度中心（公版 v3，V0.4.87）.
+
+- app/sched_client.py 是 TikLive 的公版客戶端，一字不差照抄（不要改；要改請 TikLive 改，三套一起換）。
+- 這個檔只做 ComfyRemote 自己的部分：
+  ・整套只有一個 Dispatch（放在 builtins：熱更新不會多開；每次熱更新把舊的停掉、照新程式重建一個）
+  ・回報這套所有的動作（沒在跑的報 idle）：生圖／生影片／放大修復——這台算的一組、丟給幫手那台算的各一組——加上下載模型
+  ・每個生圖工作送給 ComfyUI 之前先問中央（wait_go）；分段影片每一段之間再看一次（go）；被叫停就在原地等，叫卸模型就卸
+  ・中央沒設定、連不到、或總開關關著 → 全部照原本的方式跑，絕不卡住
+- 金鑰只存在這台的設定檔（dsp_key）：不寫進紀錄、不傳回手機、不進備份檔。帶 #v= 的公版畫面網址當場算、不存。
+- 舊的握手（hslink／app_handshake）留著當保底，這一版不動：等這套在調度 App 最下面變成 ✔，再發「拿掉舊的 Lv 畫面」那一版。
+沒有 Qt。
+"""
+import builtins
+import json
+import re
+import threading
+import time
+
+try:
+    import sched_client as SC
+    _ERR = ''
+except Exception as _ex:                                                        # 很舊的 EXE 少了它要的模組：整套照原本的方式跑，設定頁會寫原因
+    SC = None; _ERR = f'{type(_ex).__name__}: {_ex}'[:120]
+
+APP = 'ComfyRemote'
+_S = builtins.__dict__.setdefault('_ak_dsplink', {'D': None, 'ctx': {}, 'linger': {}, 'worked': {}, 'kinds': {}, 'gen': 0})
+_S.setdefault('lk', threading.Lock())
+BASE = (('gen_image', '生圖'), ('gen_video', '生影片'), ('upscale', '放大／修復'))   # 動作的 id 定了就不要改（公版 7.2）。丟給幫手那台算的：id 後面加 _機器代號（例如 gen_video_4080）、machine 寫那台
+URL_RE = r'https?://[\w.\-]{1,120}(:\d{1,5})?'
+KEY_RE = r'[0-9a-f]{32,64}'
+MACHS = ('1060', '3060', '4080')
+LINGER = 8.0                                                                    # 同一台後面還有工作：兩個工作中間這幾秒照樣報「等著」，中央才不會以為做完了、把顯示卡分給別人又馬上要回來
+
+
+def _E(): return _S['ctx'].get('eng')
+
+
+def _off(tip=''):
+    B = SC.BTN if SC is not None else {'icon': '🚦', 'dot': {'off': '#6b7280'}, 'tip': {'off': '效能調度：還沒設定中央網址和金鑰'}}
+    return {'mode': 'off', 'tip': tip or B['tip']['off'], 'dot': B['dot']['off'], 'url': '', 'icon': B['icon']}
+
+
+def _urls(E):
+    L = E.cfg.get('dsp_urls') or []
+    return [str(u).strip().rstrip('/') for u in (L if isinstance(L, list) else []) if re.fullmatch(URL_RE + '/?', str(u or '').strip())][:6]
+
+
+def _machine(E):
+    """這台是哪一台：設定裡選了就照選的；沒選問公版客戶端（看顯示卡、電腦名稱），整個程式只問一次（要開 nvidia-smi，可能幾秒）."""
+    m = str(E.cfg.get('dsp_machine') or '')
+    if m in MACHS: return m
+    if 'auto_m' not in _S:
+        try: _S['auto_m'] = str(SC.which_machine() or '') if SC is not None else ''
+        except Exception: _S['auto_m'] = ''
+    return _S['auto_m']
+
+
+# ---------- 那個唯一的 Dispatch ----------
+def bind(**kw):
+    """開程式、熱更新都叫這個（eng＝引擎、ver＝版本）：把 Dispatch（重）建起來。在背景做，不卡畫面."""
+    _S['ctx'].update({k: v for k, v in kw.items() if v is not None})
+    _S['gen'] = int(_S.get('gen') or 0) + 1
+    threading.Thread(target=_build, args=(_S['gen'],), name='DispatchBind', daemon=True).start()
+
+
+def _build(g=None):
+    E = _E()
+    if SC is None or E is None: return None
+    try:
+        mach = _machine(E)                                                      # 在鎖外面問（可能要幾秒）
+        with _S['lk']:
+            if g is not None and g != _S.get('gen'): return _S.get('D')         # 又被叫了一次：讓新的那次做
+            old = _S.get('D')
+            d = SC.Dispatch(app=APP, ver='V' + str(_S['ctx'].get('ver') or ''), urls=_urls(E), key=str(E.cfg.get('dsp_key') or ''), actions=actions,
+                            machine=mach or '-', sys_fn=sys_fn, old_ui_removed=False)   # old_ui_removed=False：舊的 Lv 畫面這一版還在（回報 ui=1）
+            if not mach: d.machine = ''                                         # 認不出是哪一台：不啟用，設定頁請使用者選
+            if old is not None:
+                try: old.stop()
+                except Exception: pass
+            _S['D'] = d; d.start()
+        return d
+    except Exception as ex:
+        try: E.log.w(f'🚦 效能調度：啟動失敗（照原本的方式跑）：{type(ex).__name__}: {ex}')
+        except Exception: pass
+        return None
+
+
+def stop():
+    d = _S.get('D'); _S['D'] = None
+    if d is not None:
+        try: d.stop()
+        except Exception: pass
+
+
+def btn(compact=False):
+    """「🚦」按鈕要的東西（公版）：{'mode','tip','dot','url','icon'}。url 帶著只能看的金鑰：當場算，不要存、不要寫進紀錄."""
+    d = _S.get('D')
+    if SC is None: return _off(f'效能調度：這個版本的程式少了需要的模組（{_ERR}），照原本的方式跑')
+    if d is None: return _off()
+    try: return d.btn(bool(compact))
+    except Exception: return _off()
+
+
+def view_url(compact=False):
+    d = _S.get('D')
+    try: return d.view_url(bool(compact)) if d is not None else ''
+    except Exception: return ''
+
+
+def info():
+    """設定頁用：現在的狀態和設定。金鑰只回「有沒有設定」."""
+    E = _E(); d = _S.get('D'); b = btn()
+    o = {'ok': True, 'have': SC is not None, 'err': _ERR, 'mode': b['mode'], 'tip': b['tip'], 'dot': b['dot'], 'spec': getattr(SC, 'SPEC', 0), 'rev': getattr(SC, 'REV', 0),
+         'urls': _urls(E) if E is not None else [], 'key_set': bool(E is not None and re.fullmatch(KEY_RE, str(E.cfg.get('dsp_key') or ''))),
+         'machine_set': (str(E.cfg.get('dsp_machine') or '') if E is not None else ''), 'machine_auto': str(_S.get('auto_m') or ''), 'machine': '', 'url_now': '', 'peers': [], 'acts': []}
+    if d is not None:
+        try:
+            o.update(machine=d.machine, url_now=d.url if d.linked() else '', peers=list(d.peers), why=str(d.why or '')[:120])
+            lab = {a['id']: a['label'] for a in actions()}                       # 畫面上寫中文名字（生圖、生影片…），不寫 id
+            o['acts'] = [{'id': k, 'label': lab.get(k, k), 'state': v} for k, v in list((d.mine or {}).items())]
+            if d.mode() == 'central': o['cpu_share'] = d.cpu_share()
+        except Exception: pass
+    return o
+
+
+def set_conf(d):
+    """使用者在設定頁改了中央網址／金鑰／這台是哪一台。金鑰空字串＝清掉；沒帶 key＝不動."""
+    E = _E()
+    if E is None: return {'ok': False, 'message': '程式還沒準備好'}
+    if SC is None: return {'ok': False, 'message': f'這個版本的程式少了需要的模組（{_ERR}）'}
+    if 'urls' in d:
+        raw = d.get('urls'); L = raw if isinstance(raw, list) else re.split(r'[\s,，、;；]+', str(raw or ''))
+        L = list(dict.fromkeys(str(u).strip().rstrip('/') for u in L if str(u).strip()))
+        bad = [u for u in L if not re.fullmatch(URL_RE, u)]
+        if bad: return {'ok': False, 'message': '網址格式不對：' + bad[0][:60] + '（要像 http://127.0.0.1:9061 這樣，後面不要再加別的）'}
+        if len(L) > 6: return {'ok': False, 'message': '網址最多 6 個'}
+        E.cfg.set('dsp_urls', L)
+    if d.get('key') is not None:
+        k = re.sub(r'\s+', '', str(d.get('key') or ''))
+        if k and not re.fullmatch(KEY_RE, k): return {'ok': False, 'message': '金鑰格式不對：到 1060 的調度 App 最下面按「🔑」，把整串複製過來（不是公版畫面的網址）'}
+        E.cfg.set('dsp_key', k)
+    if 'machine' in d:
+        m = str(d.get('machine') or ''); E.cfg.set('dsp_machine', m if m in MACHS else '')
+    mach = _machine(E); D = _S.get('D')
+    try: E.log.w(f'🚦 效能調度：設定改了（中央網址 {len(_urls(E))} 個、金鑰{"有" if E.cfg.get("dsp_key") else "沒有"}、這台是 {mach or "還認不出來"}）')
+    except Exception: pass
+    if D is None: _build()
+    else:
+        D.configure(urls=_urls(E), key=str(E.cfg.get('dsp_key') or ''), machine=mach or None)
+        if not mach: D.machine = ''
+    return {'ok': True, **info()}
+
+
+def test(url=None):
+    """設定頁的「測試連線」：每個網址通不通（問中央的 /api/sched/ping，不用金鑰）。只測格式對的網址."""
+    E = _E()
+    if SC is None: return {'ok': False, 'message': f'這個版本的程式少了需要的模組（{_ERR}）'}
+    L = [str(url).strip().rstrip('/')] if url else (_urls(E) if E is not None else [])
+    L = [u for u in L if re.fullmatch(URL_RE, u)][:6]
+    if not L: return {'ok': False, 'message': '還沒填中央網址（或格式不對）'}
+    R = []
+    for u in L:
+        try: R.append({'url': u, 'ok': bool(SC.Dispatch.ping(None, u))})
+        except Exception: R.append({'url': u, 'ok': False})
+    return {'ok': True, 'results': R, 'any': any(x['ok'] for x in R)}
+
+
+# ---------- 回報：這套所有的動作 ----------
+def _helpers(E, d=None):
+    """[(幫手網址, 機器代號)]：代號從顯示卡名稱來（RTX 4080 → 4080），認不出來叫 helper；不會跟這台、也不會彼此重複."""
+    me = (d.machine if d is not None else '') or ''; out = []; used = {me}
+    for h in (E.cfg.get('helpers') or []):
+        if not isinstance(h, dict) or not h.get('url'): continue
+        m = re.search(r'(?:RTX|GTX)\s*(\d{4})', str(h.get('gpu') or ''), re.I); c = m.group(1) if m else 'helper'
+        while c in used: c += 'b'
+        used.add(c); out.append((str(h['url']), c))
+    return out
+
+
+def _lane(E, J, d):
+    """這個工作在哪一台算 → (id 後面加的字, 機器代號)：這台 ('', '3060')；幫手 ('_4080', '4080')."""
+    hu = J.get('helper')
+    if not hu: return '', (d.machine if d is not None else '') or ''
+    c = dict(_helpers(E, d)).get(str(hu)) or 'helper'
+    return '_' + c, c
+
+
+def _kind(E, name):
+    """流程 → 哪一種動作：放大修復／生影片／生圖（一個流程只查一次）."""
+    name = str(name or ''); K = _S.setdefault('kinds', {}); k = K.get(name)
+    if k: return k
+    if re.search(r'放大|修復|補幀|SeedVR|RTX|upscal', name, re.I): k = 'upscale'
+    else:
+        vid = bool(re.search(r'影片|H3|video|動起來|對嘴|LTX|Wan|SCAIL|Lucy', name, re.I))
+        try:
+            W = next((w for w in E.gen_workflows() if w['name'] == name), None)
+            if W is not None: vid = bool(W.get('video_out')) or 'video' in (W.get('kinds') or [])
+        except Exception: pass
+        k = 'gen_video' if vid else 'gen_image'
+    if len(K) > 500: K.clear()
+    K[name] = k; return k
+
+
+def _queued(E, d):
+    """排隊裡每一台各有幾個（指定幫手的算那台；其他算這台）."""
+    out = {}
+    try:
+        Q = list(E.gen_q)[:200]
+        if not Q: return out
+        me = (d.machine if d is not None else '') or ''; H = dict(_helpers(E, d))
+        for r in E.db.q(f'SELECT lane FROM gen_jobs WHERE id IN ({",".join("?" * len(Q))})', Q):
+            m = H.get(str((r['lane'] if 'lane' in r.keys() else '') or ''), me); out[m] = out.get(m, 0) + 1
+    except Exception: pass
+    return out
+
+
+def _prog(E, J, now):
+    """正在算的這個：整體進度（%）和大概還要幾秒（給中央判斷「快做完的讓它做完」）."""
+    try:
+        try: P = json.loads(J.get('params') or '{}') if isinstance(J.get('params'), str) else (J.get('params') or {})
+        except Exception: P = {}
+        try: est = E.gen_estimate(J.get('wf'), J.get('ekey'), J.get('mkey'), P, J.get('in_w'), J.get('in_h'))
+        except Exception: est = None
+        p = E._prog(dict(J, est=est), now).get('prog'); ts = float(J.get('t_start') or 0); sec = (est or {}).get('sec'); eta = None
+        if ts and sec: eta = max(0.0, float(sec) - (now - ts))
+        elif ts and p and float(p) >= 5: eta = (now - ts) * (100 - float(p)) / float(p)
+        return (None if p is None else int(max(0, min(100, round(float(p)))))), (None if eta is None else int(max(0, min(3600, eta))))
+    except Exception: return None, None
+
+
+def _dl_row(E):
+    o = {'id': 'dl_model', 'label': '下載模型', 'kind': 'cpu', 'state': 'idle'}
+    try:
+        R = [v for v in list(E.dl.values()) if v.get('state') == 'run']
+        if R:
+            o['state'] = 'run'; sz = sum(float(v.get('size') or 0) for v in R); got = sum(float(v.get('got') or 0) for v in R)
+            if sz > 0: o['prog'] = int(max(0, min(100, got * 100 / sz)))
+            o['note'] = f'{len(R)} 個檔'
+    except Exception: pass
+    return o
+
+
+def actions():
+    """這套「所有」的動作（公版客戶端每 5 秒、或狀態一變就來拿一次）。沒在跑的報 idle。
+    一台電腦同時只會有一個 ComfyRemote 的動作不是 idle（ComfyUI 一次算一個）。note 只放數字類的：不放檔名、提示詞、路徑."""
+    E = _E(); d = _S.get('D'); out = []
+    if E is None: return out
+    try:
+        me = (d.machine if d is not None else '') or ''; now = time.time(); cur = {}
+        for J in list(E.gen_active.values()):
+            _suf, m = _lane(E, J, d); cur[m] = (J.get('dsp_a') or _kind(E, J.get('wf')), 'run' if J.get('dsp') == 'run' else 'wait', J)
+        for m, (base, until) in list(_S['linger'].items()):
+            if until <= now: _S['linger'].pop(m, None)
+            elif m not in cur: cur[m] = (base, 'wait', None)
+        if getattr(E, 'sd_busy', False) and me not in cur: cur[me] = ('gen_image', 'run', None)   # ⚡ Stable 分頁（stable-diffusion.cpp）正在用這台的顯示卡：照實報（這一版它還不會先問中央）
+        Q = _queued(E, d)
+
+        def row(base, label, m, suf):
+            o = {'id': base + suf, 'label': label + (f'（{m}）' if suf else ''), 'kind': 'compute', 'exclusive': True, 'state': 'idle'}
+            if suf: o['machine'] = m
+            c = cur.get(m)
+            if c and c[0] == base:
+                o['state'] = c[1]; J = c[2]; nt = []
+                if J is not None and c[1] == 'run':
+                    p, eta = _prog(E, J, now)
+                    if p is not None: o['prog'] = p
+                    if eta is not None: o['eta_s'] = eta
+                    if J.get('seg') and J.get('nseg'): nt.append(f"第 {int(J['seg'])}/{int(J['nseg'])} 段")
+                if Q.get(m): nt.append(f'排隊 {Q[m]}')
+                if nt: o['note'] = ' '.join(nt)[:24]
+            return o
+        for base, label in BASE: out.append(row(base, label, me, ''))
+        for _u, code in _helpers(E, d):
+            for base, label in BASE: out.append(row(base, label, code, '_' + code))
+        out.append(_dl_row(E))
+    except Exception as ex:
+        if time.time() - float(_S.get('act_err_t') or 0) > 60:
+            _S['act_err_t'] = time.time()
+            try: E.log.w(f'🚦 效能調度：整理動作清單出錯（這次少報）：{type(ex).__name__}: {ex}')
+            except Exception: pass
+    return out
+
+
+def sys_fn():
+    """這台的用量（給調度 App 畫面看）：CPU、記憶體、顯示卡 %、顯示記憶體 [用掉, 總共] GB."""
+    E = _E(); P = getattr(E, 'perf', None)
+    if P is None: return None
+    try:
+        o = {'cpu': round(float(P.cpu or 0)), 'ram': round(float(P.ram or 0)), 'disk': []}; g = P.gpu
+        if g:
+            o['gpu'] = round(float(g.get('util') or 0))
+            if g.get('mem_t'): o['vram'] = [round(float(g.get('mem') or 0) / 1024, 1), round(float(g['mem_t']) / 1024, 1)]
+        return o
+    except Exception: return None
+
+
+# ---------- 照中央的：生圖的工作開始前、分段影片每一段之間 ----------
+def _why(d):
+    try:
+        b = (d.r or {}).get('boost')
+        if b and b.get('app') and b.get('app') != APP: return f"⚡ {str(b['app'])[:16]} 絕對優先中"
+    except Exception: pass
+    return '別的軟體在用這台的顯示卡'
+
+
+def gate(E, J, C=None, again=False):
+    """一個生圖工作送給 ComfyUI 之前（again＝分段影片的下一段之前）問中央可不可以算。回等了幾秒。
+    中央沒在管（沒設定／連不到／總開關關著）→ 馬上回，照原本的方式跑。使用者取消 → 丟 InterruptedError（走原本取消的路）."""
+    d = _S.get('D'); suf, m = _lane(E, J, d); base = J.get('dsp_a') or _kind(E, J.get('wf')); aid = base + suf
+    J['dsp_a'] = base; J['dsp_m'] = m; _S['linger'].pop(m, None); w = _S['worked'].pop(m, 0)
+    if d is None or d.mode() != 'central':
+        J['dsp'] = 'run'
+        if d is not None: d.poke()
+        return 0.0
+    if again and d.go(aid): return 0.0                                          # 下一段：中央沒叫停就接著算
+    t0 = time.time(); J['dsp'] = 'wait'; keep = J.get('msg'); S = {'free': False, 't': 0.0}; jid = J.get('id')
+    if w and not again:                                                         # 上一個工作算了多久：照中央給的份量先歇一下（最多 5 秒；份量 100 就不歇）
+        J['msg'] = '🚦 照效能調度給的份量歇一下…'
+        try: d.pace(aid, float(w))
+        except Exception: pass
+
+    def chk():                                                                  # wait_go 每 0.2 秒來問一次「取消了嗎」：順便更新畫面上的字、照中央說的把模型從顯示卡卸掉
+        now = time.time()
+        if now - S['t'] >= 1.0:
+            S['t'] = now; s = int(now - t0)
+            if s >= 2: J['msg'] = f'🚦 等效能調度放行（{_why(d)}，等了 {s} 秒）'
+            if not S['free'] and C is not None and d.unload(aid):
+                S['free'] = True
+                try: C.free(); E.log.w(f'🚦 效能調度：#{jid} 中央請這邊先放掉顯示卡記憶體，已經叫 ComfyUI 把模型卸掉')
+                except Exception: pass
+        return bool(J.get('cancel')) or bool(getattr(E, 'stop_all', False))
+    ok = d.wait_go(aid, cancel=chk)
+    if not ok:
+        J['dsp'] = 'idle'; d.poke(); raise InterruptedError
+    J['dsp'] = 'run'; J['msg'] = keep or '準備中…'; d.poke(); waited = time.time() - t0
+    if waited >= 2:
+        try: E.log.w(f'🚦 效能調度：#{jid} 等了 {waited:.0f} 秒才輪到（{aid}）')
+        except Exception: pass
+    return waited
+
+
+def rest(E, J, worked_s):
+    """分段影片做完一段：照中央給的份量歇一下（最多 5 秒；份量 100、或中央沒在管就不歇）。回歇了幾秒."""
+    d = _S.get('D')
+    if d is None or d.mode() != 'central' or not J.get('dsp_a'): return 0.0
+    suf, _m = _lane(E, J, d)
+    try: return d.pace(J['dsp_a'] + suf, float(worked_s))
+    except Exception: return 0.0
+
+
+def leave(E, J, worked=0.0):
+    """這個工作結束了（做完、失敗、取消都算；要在它從「正在做」拿掉之後叫）。
+    同一台後面還有要做的 → 接下來幾秒照樣報「等著」；沒有 → 報閒著。馬上跟中央講，別人才能馬上接著用."""
+    d = _S.get('D'); m = J.get('dsp_m'); base = J.get('dsp_a')
+    if base is None or m is None: return
+    J['dsp'] = 'idle'
+    try:
+        more = bool(_queued(E, d).get(m))
+        if more and J.get('helper') is None and E.bg_hold('gen'): more = False  # 這台的生圖暫停／讓路中：排隊的不會馬上做，不要佔著
+        if more:
+            _S['linger'][m] = (base, time.time() + LINGER)
+            if worked and worked > 0: _S['worked'][m] = float(worked)
+        else: _S['linger'].pop(m, None); _S['worked'].pop(m, None)
+    except Exception: pass
+    if d is not None: d.poke()

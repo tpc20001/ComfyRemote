@@ -17,13 +17,14 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QMenu, QSystemTrayIcon, QFormLayout, QGroupBox,
                                QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QStyledItemDelegate, QStyle, QSlider, QInputDialog)
 
-APP_VERSION = '0.4.86'
+APP_VERSION = '0.4.87'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import core  # noqa: E402
 import web  # noqa: E402
 import cloudupd  # noqa: E402
 import hslink  # noqa: E402
+import dsplink  # noqa: E402
 import buddy  # noqa: E402
 from core import fmt_t, fmt_b, BRAND  # noqa: E402
 
@@ -1757,6 +1758,24 @@ def list_backups(limit=12):
     return out
 
 
+def make_dispatch_button(D, open_settings):
+    """V0.4.87 🚦 公版按鈕（桌面版）：照抄 TikLive「效能調度公版 v3」第 4 節，不要改。小圓點用按鈕底下那一條顏色代替，顏色一樣."""
+    from PySide6.QtWidgets import QToolButton
+    from PySide6.QtCore import QTimer, QUrl
+    from PySide6.QtGui import QDesktopServices
+    b = QToolButton(); b.setText('🚦'); b.setFixedSize(28, 28); b.setAutoRaise(True)
+    def tick():
+        x = D.btn()
+        b.setToolTip(x['tip'])
+        b.setStyleSheet(f"QToolButton{{border:1px solid #374151;border-bottom:3px solid {x['dot']};border-radius:8px;background:#111827;font-size:16px}}")
+    def click():
+        u = D.view_url()
+        if u: QDesktopServices.openUrl(QUrl(u))
+        else: open_settings()
+    b.clicked.connect(click); t = QTimer(b); t.timeout.connect(tick); t.start(5000); tick()
+    return b
+
+
 def backup_pkg(path):
     """把一個備份資料夾當成更新包（給 hot_update 用）."""
     b = Path(path); files = {}
@@ -2245,10 +2264,11 @@ class Main(QMainWindow):
         zl = QLabel('介面大小'); zl.setObjectName('muted')
         self.b_bgst = QPushButton(''); self.b_bgst.setObjectName('pill'); self.b_bgst.setToolTip('後台：暫停中／讓路中的項目（點一下到「後台狀態」）'); self.b_bgst.hide()
         self.b_bgst.clicked.connect(lambda: self.nav.setCurrentRow(1))
+        self.b_dsp = make_dispatch_button(dsplink, lambda: QDesktopServices.openUrl(QUrl(f'http://127.0.0.1:{int(ENG.cfg.get("web_port") or BRAND["web_port"])}/?pc=1&dsp=1')))   # V0.4.87 🚦 效能調度（公版 v3）：放在 Lv 的位置；還沒設定時按下去開設定頁
         self.b_hs = QPushButton('🤝 Lv'); self.b_hs.setObjectName('pill'); self.b_hs.setToolTip('🤝 跟 SortCut、GoPro Fusion 360 分電腦效能（Lv 1～10、誰參與、分配）')   # V0.3.40
         self.b_hs.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(f'http://127.0.0.1:{int(ENG.cfg.get("web_port") or BRAND["web_port"])}/?pc=1&hs=1')))
         self._hs_t = QTimer(self); self._hs_t.timeout.connect(self._hs_paint); self._hs_t.start(5000)
-        for w_ in (self.b_hs, self.b_bgst, self.b_theme, zl, self.b_zm, self.zoom_l, self.b_zp): sb.addPermanentWidget(w_)
+        for w_ in (self.b_dsp, self.b_hs, self.b_bgst, self.b_theme, zl, self.b_zm, self.zoom_l, self.b_zp): sb.addPermanentWidget(w_)
         self.b_theme.clicked.connect(lambda: self.set_theme('light' if THEME_MODE['mode'] == 'dark' else 'dark'))
         self.b_zm.clicked.connect(lambda: self.set_zoom(THEME_MODE['zoom'] - 10)); self.b_zp.clicked.connect(lambda: self.set_zoom(THEME_MODE['zoom'] + 10))
         self.pf = None
@@ -2372,6 +2392,8 @@ class Main(QMainWindow):
         except Exception: pass
         try: hslink.bind(eng=ENG, ver=APP_VERSION, port=int(ENG.cfg.get('web_port') or BRAND['web_port']))   # V0.3.40 🤝 跟 SortCut／FusionStitch 握手
         except Exception: ENG.log.err('握手：啟動')
+        try: dsplink.bind(eng=ENG, ver=APP_VERSION)                              # V0.4.87 🚦 效能調度：接上 1060 的調度中心（沒設定就什麼都不做）。熱更新也會走到這裡：舊的停掉、照新程式重建
+        except Exception: ENG.log.err('效能調度：啟動')
         try: cloudupd.shell_ok_later(ROOT, BRAND['id'] + '.exe'); cloudupd.loop_start()
         except Exception: ENG.log.err('雲端更新：啟動')
 
@@ -2545,6 +2567,8 @@ class Main(QMainWindow):
         except Exception: pass
         mark_clean_exit()
         try: hslink.stop()
+        except Exception: pass
+        try: dsplink.stop()
         except Exception: pass
         try: buddy.stop(user_quit=getattr(self, '_user_quit', False))         # 使用者自己按「結束」才算，別的程式就不會幫我打開
         except Exception: pass

@@ -365,6 +365,13 @@ body.pc .gtiles{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
 .pdL{display:flex;flex-direction:column;gap:6px}.pdI{border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--card);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:pointer}.pdI b{color:var(--strong)}.pdI .mu{font-size:12.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #pkOv{position:fixed;inset:0;z-index:2147482500;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:14px}#pkOv .pkW{width:min(560px,100%);background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px;max-height:90vh}
 #pkOv input,#pkOv textarea{width:100%;box-sizing:border-box;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);padding:10px;font-size:15px}#pkOv textarea{min-height:40vh}#pkOv .pkB{display:flex;gap:8px;flex-wrap:wrap}#pkOv .pkB .btn{flex:1;min-width:90px}
+/* V0.4.87 🚦 效能調度：公版按鈕（照抄 TikLive「效能調度公版 v3」第 4 節，不要改） */
+.dsp{position:relative;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;border:1px solid #374151;background:#111827;font-size:16px;line-height:1;text-decoration:none;cursor:pointer}
+.dsp i{position:absolute;right:-2px;bottom:-2px;width:8px;height:8px;border-radius:50%;border:1.5px solid #0b0f14;background:#6b7280}
+.dsp[data-m=central] i{background:#22c55e}.dsp[data-m=view] i{background:#9ca3af}.dsp[data-m=fallback] i{background:#ef4444}
+#dsp{margin-right:8px;vertical-align:middle;flex:0 0 auto}   /* 這一行是 ComfyRemote 自己的：跟旁邊的 Lv 隔開一點 */
+@media (max-width:460px){#sysFab{right:109px}#dsp{margin-right:5px}}   /* 手機：上面那排浮動鈕往左讓出 🚦 的位置（不然 🚦 被蓋住、按不到） */
+@media (max-width:400px) and (min-width:386px){.logo{font-size:13px}#sysFab{gap:3px}}   /* 390 上下寬的手機：名字小一號，才不會跟浮動鈕疊在一起 */
 /* V0.3.40 🤝 握手 Lv */
 .hslv{font-size:12px;font-weight:800;border:1px solid var(--line);background:var(--card);color:var(--strong);border-radius:9px;padding:2px 8px;margin-right:6px;white-space:nowrap}.hslv.boost{border-color:var(--green);color:var(--green)}.hslv.yield{border-color:var(--orange);color:var(--orange)}
 #hsOv{position:fixed;inset:0;z-index:2147482000;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;padding:max(14px,env(safe-area-inset-top)) 10px 14px;overflow:auto}
@@ -441,7 +448,7 @@ body.pc .gtiles{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
 .mxsum{font-size:13px;line-height:1.65;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04)}
 .mxd{margin-top:6px}.mxd pre{white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.6;background:#0b0e13;border:1px solid var(--line2);border-radius:8px;padding:8px;margin:6px 0}
 </style></head><body><button id="totop" title="回到最上面" onclick="scrollTo({top:0,behavior:'smooth'})">⬆</button>
-<header><div class="bar"><div class="logo"><i></i>__NAME__</div><div class="rt"><button class="hslv" id="hslv" title="🤝 跟 SortCut、GoPro Fusion 360 分電腦效能">Lv–</button><span class="ver" id="ver" title="程式版本">V__VER__</span></div></div>
+<header><div class="bar"><div class="logo"><i></i>__NAME__</div><div class="rt"><a id="dsp" class="dsp" data-m="off" title="" target="_blank" rel="noopener">🚦<i></i></a><button class="hslv" id="hslv" title="🤝 跟 SortCut、GoPro Fusion 360 分電腦效能">Lv–</button><span class="ver" id="ver" title="程式版本">V__VER__</span></div></div>
 <nav id="tabs"></nav></header>
 <main id="v"></main>
 <div class="toast" id="toast"></div>
@@ -2407,7 +2414,7 @@ async function qLoad(host){let j;try{j=await api('/api/gen?n=30')}catch(e){retur
   host.scrollTop=keep}
 
 // ================= ⚙ 設定（照 TikLive）：上面「設定／流程／更新包」；設定裡左邊分類（可搜尋）、右邊內容
-const CATS=[['電腦',[['diag','🩺','診斷','一頁看完哪裡要處理','診斷 檢查 問題 健康 金鑰 硬碟 下載'],['perf','📊','電腦效能','CPU、記憶體、顯示卡、溫度','效能 cpu gpu vram 溫度 記憶體 顯示卡'],['hs','🤝','效能分配（Lv）','跟 SortCut、GoPro 分電腦','握手 lv 效能 分配 讓路 sortcut gopro fusion tiklive'],['cloud','☁','雲端更新','檢查新版、自動更新','雲端 更新 github 版本 自動'],['comfy','🎨','ComfyUI','網址、開關、重開、照片大小、逾時','comfyui 網址 埠 照片 縮小 像素 逾時 超時 失敗 重開 直接啟動 金鑰 hugging'],['nodes','🧩','裝節點','一鍵安裝 ComfyUI 節點（3D 人偶等）','節點 安裝 裝節點 promptchain dwpose 姿勢 人偶 custom nodes'],['dl','⬇','下載與 IG 登入','分享進來、IG 登入、cookies','下載 ig instagram cookie sessionid yt-dlp youtube tiktok 分享 登入'],['tik','🔗','TikLive 連動','喚醒 3060、互相守護、交辦','交辦 tiklive 喚醒 1060 3060 守護 重開 handoff'],['mdl','💾','模型檔','佔多少空間、刪沒用到的','模型 硬碟 空間 刪除 safetensors'],
+const CATS=[['電腦',[['diag','🩺','診斷','一頁看完哪裡要處理','診斷 檢查 問題 健康 金鑰 硬碟 下載'],['perf','📊','電腦效能','CPU、記憶體、顯示卡、溫度','效能 cpu gpu vram 溫度 記憶體 顯示卡'],['hs','🤝','效能分配（Lv）','跟 SortCut、GoPro 分電腦','握手 lv 效能 分配 讓路 sortcut gopro fusion tiklive'],['dsp','🚦','效能調度','接上 1060 的調度中心','調度 dispatch 中央 金鑰 效能 1060 tiklive 紅綠燈 顯示卡 優先'],['cloud','☁','雲端更新','檢查新版、自動更新','雲端 更新 github 版本 自動'],['comfy','🎨','ComfyUI','網址、開關、重開、照片大小、逾時','comfyui 網址 埠 照片 縮小 像素 逾時 超時 失敗 重開 直接啟動 金鑰 hugging'],['nodes','🧩','裝節點','一鍵安裝 ComfyUI 節點（3D 人偶等）','節點 安裝 裝節點 promptchain dwpose 姿勢 人偶 custom nodes'],['dl','⬇','下載與 IG 登入','分享進來、IG 登入、cookies','下載 ig instagram cookie sessionid yt-dlp youtube tiktok 分享 登入'],['tik','🔗','TikLive 連動','喚醒 3060、互相守護、交辦','交辦 tiklive 喚醒 1060 3060 守護 重開 handoff'],['mdl','💾','模型檔','佔多少空間、刪沒用到的','模型 硬碟 空間 刪除 safetensors'],
   ['bg','🖥','後台狀態','暫停、取消、自動讓路','後台 背景 暫停 繼續 取消 讓路 cpu 排隊'],['log','📜','LOG','程式紀錄、錯誤','log 紀錄 錯誤 error']]],
  ['這支手機（只影響這個瀏覽器）',[['look','🎨','外觀與通知','深色／淺色、做好時震動／叮一聲','外觀 深色 淺色 主題 網頁版 手機版 通知 震動 聲音'],['login','🔒','登入','登出這支手機','登入 登出 pin 密碼']]],
  ['其他',[['bak','🗂','備份與還原','設定、骨架庫、配方存成一個檔','備份 還原 匯出 匯入 搬家 換手機 backup'],['lab','🧪','實驗工作區','還在試的功能','實驗 lab'],['help','📖','使用說明','怎麼改圖、兩個流程怎麼選、比較','說明 教學 怎麼用 比較 模型 改圖 裁切 畫質 通知'],['about','ℹ','關於','版本、更新紀錄','關於 版本 更新紀錄 changelog']]]];
@@ -2727,7 +2734,7 @@ async function rIg(again){if(again)return;
   $("#igb").onclick=()=>send($("#igt").value);$("#igp").onclick=async()=>{try{const v=await navigator.clipboard.readText();$("#igt").value=v;send(v);}catch(e){show(false,"瀏覽器不允許讀剪貼簿，請長按格子手動貼上");}};
   tkdMount($("#igd"),"ig");}
 /* TKD-END */
-async function rSet(again){if(again){if(S.stab==='set'&&(S.scat==='perf'||S.scat==='bg')&&$('#sbody'))drawSetCat(true);return}
+async function rSet(again){if(again){if(S.stab==='set'&&(S.scat==='perf'||S.scat==='bg'||S.scat==='dsp')&&$('#sbody'))drawSetCat(true);return}
   $('#v').innerHTML=`<div class="stabs"><button data-p="set">設定</button><button data-p="wf">流程</button><button data-p="ppl">人物庫</button><button data-p="upd">更新包</button></div><div id="spane"></div>`;
   $$('.stabs button').forEach(b=>{b.classList.toggle('on',b.dataset.p===S.stab);b.onclick=()=>{S.stab=b.dataset.p;LS.set('stab',S.stab);rSet()}});
   if(S.stab==='wf')return wfPane();if(S.stab==='upd')return updPane();if(S.stab==='ppl')return pplPane();
@@ -2740,6 +2747,7 @@ const segH=(k,cur,opts)=>`<div class="seg" data-sk="${k}">${opts.map(([v,n])=>`<
 async function setVal(k,v){const r=await api('/api/settings',{[k]:v});toast(r.ok&&(r.changed||[]).includes(k)?'✔ 已儲存':'沒存到')}
 async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.scat;sb.onclick=null;
   if(c==='perf'){await pfLoad(sb);return}
+  if(c==='dsp'){if(!again)await dspDraw(sb);else{const I=await api('/api/dispatch'),t=$('#dsT');if(t&&I&&I.tip){t.textContent=I.tip;const d=t.previousElementSibling;if(d)d.style.background=I.dot}}return}   // V0.4.87 🚦 效能調度（公版 v3）：定時只更新最上面那一行狀態（不要把正在打的字洗掉）
   if(c==='hs'){await hsGet();const I=HSI||{};sb.innerHTML=`<h2 class="stt">🤝 效能分配（Lv）</h2><div class="snote">${I.ok?`這邊 Lv${I.lv}${I.cap!=null?'，現在分到 '+Math.round(I.cap)+'%':''}。${esc(I.why||'')}`:'握手還沒開始'}</div><div class="snote">同一台電腦的 ComfyRemote、SortCut、GoPro Fusion 360 互相讓：ComfyRemote 在生圖時最優先，平常另外兩個照比例分，永遠留一點給你用電腦。設定三個程式共用。</div><button class="btn" id="hsGo" style="margin-top:10px">打開 Lv 畫面（勾誰參與、調分配、Lv 1～10）</button>`;$('#hsGo').onclick=hsOpen;return}   // V0.3.60
   if(c==='cloud'){S.scat='diag';LS.set('scat','diag');S.stab='upd';LS.set('stab','upd');rSet();return}   // V0.4.00 修：記住的分類是「雲端更新」時，按「設定」會一直被丟回「更新包」
   if(c==='bg'){if(!again)sb.innerHTML='<div class="empty">讀取中…</div>';sb.onclick=bgsClick;await bgsLoad(sb);return}
@@ -3021,6 +3029,26 @@ function pdDraw(){const box=$('#gpl');if(!box)return;const op=LS.get('gpl_o',fal
     if(r.i===0&&r.v.trim())d.title=r.v.trim();else if(r.i===1){const r2=await pkAsk(`編輯「${d.title}」（段落之間空一行）`,d.text,[['💾 存','g'],['取消']],true);if(r2.i!==0||!r2.v.trim())return;d.text=r2.v.trim();d.t=Date.now()/1000}
     else if(r.i===2&&i>0){PKT.docs.splice(i,1);PKT.docs.splice(i-1,0,d)}else if(r.i===3){if(!confirm(`刪掉範本「${d.title}」？`))return;PKT.docs.splice(i,1)}else return;
     pkSave();pdDraw()})}
+/* V0.4.87 🚦 效能調度（公版 v3）：右上角的公版按鈕。長相、顏色、滑過去的字都照 TikLive 的公版；每 5 秒問自己的後端（要帶登入碼，所以用 api()）；網址只在這一刻用，不存起來 */
+async function dspTick(){try{const j=await api('/api/dispatch/btn'),b=document.getElementById('dsp');if(!b||!j||!j.mode)return;b.dataset.m=j.mode;b.title=j.tip;if(j.url)b.href=j.url;else b.removeAttribute('href')}catch(e){}}
+function dspSet(){S.stab='set';S.scat='dsp';LS.set('stab','set');LS.set('scat','dsp');CUR='set';LS.set('tab','set');tabs();show()}
+function dspInit(){const b=$('#dsp');if(!b||b._on)return;b._on=1;b.onclick=e=>{if(!b.getAttribute('href')){e.preventDefault();dspSet()}};dspTick();setInterval(()=>{if(!document.hidden)dspTick()},5000)}
+async function dspDraw(sb,msg){const I=await api('/api/dispatch');if(S.scat!=='dsp'||!$('#sbody'))return;const ST={idle:'閒著',wait:'等著',run:'正在做'},KP=(($('#dsU')||{}).value),auto=I.machine_auto||'';
+  sb.innerHTML=`<h2 class="stt">🚦 效能調度</h2>
+  <div class="snote" style="font-size:13.5px"><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${esc(I.dot||'#6b7280')};margin-right:6px"></i><b id="dsT">${esc(I.tip||'')}</b></div>
+  <div class="snote">三台電腦、四套軟體（TikLive、SortCut、ComfyRemote、FusionStitch）誰先用顯示卡，統一由 1060 的「調度 App」決定。這裡只負責<b>接上去</b>，可以調的地方只有調度 App。沒填、連不到、或調度的總開關關著的時候，ComfyRemote 照原本的方式跑，不會卡住。</div>
+  <section class="ssec" style="margin-top:12px">
+   <div class="srow"><b>中央網址</b><textarea id="dsU" class="gsel" rows="3" style="width:100%;height:auto;font-family:inherit" placeholder="一行一個，例如&#10;http://127.0.0.1:9061" spellcheck="false">${esc(KP!=null&&msg?KP:(I.urls||[]).join('\n'))}</textarea><small>到 1060 的調度 App 最下面按「🔑」，把上面寫的網址複製過來。可以貼好幾個（一行一個），會照順序試。<button class="pill" id="dsL" style="margin-left:6px">這台就是 1060</button></small></div>
+   <div class="srow"><b>金鑰</b><input id="dsK" class="gsel" type="password" autocomplete="off" style="width:100%" placeholder="${I.key_set?'已經設定了（不換就留空）':'貼上金鑰'}"><small>一樣在調度 App 的「🔑」複製，貼一次就好。只存在這台電腦：不會顯示出來、不會傳到手機、不會放進備份檔。不要貼到聊天或試算表。</small></div>
+   <div class="srow"><b>這台是哪一台</b><select id="dsM" class="gsel"><option value="">自動${auto?'（認得出來：'+esc(auto)+'）':'（認不出來，請選）'}</option>${['1060','3060','4080'].map(m=>`<option value="${m}" ${I.machine_set===m?'selected':''}>${m}</option>`).join('')}</select><small>ComfyRemote 裝在哪一台就選哪一台（一般是 3060）。丟給 4080 算的工作，會自己跟中央說是 4080 在算。</small></div>
+   <div class="srow"><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="dsS">儲存</button><button class="btn s" id="dsX">測試連線</button>${I.key_set||(I.urls||[]).length?'<button class="btn s" id="dsC">全部清掉</button>':''}</div><div id="dsR" class="mu" style="margin-top:8px;line-height:1.7">${msg||''}</div></div>
+  </section>
+  ${I.mode!=='off'?`<section class="ssec"><div class="srow"><b>現在跟中央說的</b><div class="mu" style="line-height:1.8">這台是 <b>${esc(I.machine||'？')}</b>${I.url_now?'，連上了':'，還沒連上'}${(I.peers||[]).length?'；同一台也接上的：'+esc(I.peers.join('、')):''}${I.cpu_share!=null?'；中央給這套的 CPU '+I.cpu_share+'%':''}<br>${(I.acts||[]).map(a=>`${esc(a.label||a.id)}：${ST[a.state]||esc(a.state)}`).join('　')||'（還沒回報）'}</div><small>公版客戶端第 ${I.spec} 版（修訂 ${I.rev}）。舊的「🤝 Lv」這一版還留著；等這套在調度 App 最下面變成 ✔，下一版才會拿掉。</small></div></section>`:''}`;
+  const out=t=>{const r=$('#dsR');if(r)r.innerHTML=t};
+  $('#dsL').onclick=e=>{e.preventDefault();$('#dsU').value='http://127.0.0.1:9061';$('#dsM').value='1060'};
+  $('#dsS').onclick=async()=>{const body={op:'set',urls:$('#dsU').value,machine:$('#dsM').value},k=$('#dsK').value.trim();if(k)body.key=k;const r=await api('/api/dispatch',body);if(!r.ok)return out('✖ '+esc(r.message||'存不了'));toast('🚦 存好了',2000);dspTick();dspDraw(sb,r.mode==='off'?'還差：'+(!(r.urls||[]).length?'中央網址 ':'')+(!r.key_set?'金鑰 ':'')+(!r.machine?'這台是哪一台':''):'存好了，幾秒後看上面的狀態（綠＝照中央的、灰＝只看、紅＝連不到）')};
+  $('#dsX').onclick=async()=>{out('測試中…');const L=$('#dsU').value.split(/[\s,，、;；]+/).filter(Boolean);if(!L.length)return out('先填中央網址');const R=[];for(const u of L.slice(0,6)){const r=await api('/api/dispatch',{op:'test',url:u});R.push((r.ok&&r.any?'✔ 通了：':'✖ 不通：')+esc(u)+(r.ok?'':'（'+esc(r.message||'')+'）'))}out(R.join('<br>')+'<br><span class="mu">（這只測網址通不通；金鑰對不對要存好之後看上面的狀態）</span>')};
+  if($('#dsC'))$('#dsC').onclick=async()=>{if(!confirm('清掉中央網址和金鑰？\n清掉之後 ComfyRemote 照原本的方式跑。'))return;const r=await api('/api/dispatch',{op:'set',urls:[],key:'',machine:''});toast(r.ok?'清掉了':(r.message||'失敗'),2500);dspTick();dspDraw(sb)}}
 /* V0.3.40 🤝 右上角 Lv：跟 SortCut、GoPro Fusion 360（FusionStitch）分電腦效能（共用規則第 3 版） */
 let HSI=null;
 async function hsGet(){try{HSI=await api('/api/hs')}catch(e){HSI=null}const b=$('#hslv');if(b&&HSI&&HSI.ok){b.innerHTML='Lv'+HSI.lv+(HSI.cap!=null?`<span class="pct"> · ${Math.round(HSI.cap)}%</span>`:'');b.className='hslv'+(HSI.mode==='lead'&&HSI.apps.find(a=>a.app===HSI.me&&a.want>=2)?' boost':HSI.mode==='yield'?' yield':'')}return HSI}
@@ -3164,7 +3192,7 @@ async function wakeGo(k){if(WAKE)return;k=k||'wake';const r=await w60('/api/pc/h
     if(!w.awake){const j=await w60('/api/pc/helper/live');if(j&&j.set===false){w.msg='1060 還沒設定幫手電腦：TikLive → 工具 → 🤝 幫手電腦'}else if(j&&j.awake){w.awake=true;w.msg='3060 醒了，等 ComfyRemote 起來…'}else w.msg=(j&&j.net)?j.message:'還在睡…（開機大約 30 秒～2 分鐘）';return}
     try{const h=await (await fetch('/api/hello',{headers:{'x-app-token':TOK}})).json();if(h&&h.ver){clearInterval(w.iv);clearInterval(tk);WAKE=null;toast('✔ 3060 醒了');boot()}}catch(e){}},5000)}
 async function boot(){let h={};try{const ac=new AbortController();setTimeout(()=>ac.abort(),9000);const r=await fetch('/api/hello',{headers:{'x-app-token':TOK},signal:ac.signal});if(r.status>=500)return offline('crdown');h=await r.json()}catch(e){return offline()}
-  $('#ver').textContent='V'+h.ver;if(!h.authed)return showLogin();const PS=LS.get('pshare',null);if(PS){LS.set('pshare',null);if(Date.now()-PS.at<600000){CUR='gen';LS.set('tab','gen')}else PS.t=''}tabs();show();if(PS&&PS.t)setTimeout(()=>igShare(PS.t),300);sysFabInit();hsInit();if(new URLSearchParams(location.search).get('hs'))setTimeout(hsOpen,500);setTimeout(cuGet,3000);setInterval(()=>{if(!document.hidden)cuGet()},600000)}
+  $('#ver').textContent='V'+h.ver;if(!h.authed)return showLogin();const PS=LS.get('pshare',null);if(PS){LS.set('pshare',null);if(Date.now()-PS.at<600000){CUR='gen';LS.set('tab','gen')}else PS.t=''}tabs();show();if(PS&&PS.t)setTimeout(()=>igShare(PS.t),300);sysFabInit();hsInit();dspInit();if(new URLSearchParams(location.search).get('hs'))setTimeout(hsOpen,500);if(new URLSearchParams(location.search).get('dsp'))setTimeout(dspSet,400);setTimeout(cuGet,3000);setInterval(()=>{if(!document.hidden)cuGet()},600000)}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 boot();
 </script></body></html>

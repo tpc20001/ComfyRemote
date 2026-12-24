@@ -854,6 +854,20 @@ class WebServer:
         if req.method != 'POST': return jresp(hslink.info())
         return jresp(hslink.set_(req.json() or {}))
 
+    def api_dispatch(self, req):
+        """V0.4.87 🚦 效能調度（公版 v3）。GET /api/dispatch/btn＝公版按鈕要的東西（mode、tip、dot、url；url 帶只能看的金鑰，當場算、不存）；
+        GET /api/dispatch＝設定頁看狀態；POST op=set 改中央網址／金鑰／這台是哪一台、op=test 測試連線。金鑰只進不出."""
+        import dsplink
+        if dsplink._E() is None:                                               # 沒有桌面視窗（測試）時
+            dsplink._S['ctx'].update(eng=self.E(), ver=self.version); dsplink._build()
+        sub = req.path[len('/api/dispatch'):].strip('/')
+        if sub == 'btn': return jresp(dsplink.btn(bool(req.q('griddeck'))))
+        if req.method != 'POST': return jresp(dsplink.info())
+        d = req.json() or {}; op = str(d.get('op') or 'set')
+        if op == 'test': return jresp(dsplink.test(d.get('url')))
+        if op == 'set': return jresp(dsplink.set_conf({k: d[k] for k in ('urls', 'key', 'machine') if k in d}))
+        return jresp({'ok': False, 'message': '不認得的動作'}, 400)
+
     # ---- V0.3.36 ☁ 雲端更新（GitHub Releases）：看狀態／檢查／更新／略過／取消
     def api_cloud(self, req):
         import cloudupd

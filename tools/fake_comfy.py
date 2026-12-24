@@ -108,6 +108,7 @@ class H(BaseHTTPRequestHandler):
             if STATE['running']: STATE['interrupt'].add(STATE['running'])
             return self._j({})
         if u.path == '/queue': return self._j({})
+        if u.path == '/free': STATE['free'] = STATE.get('free', 0) + 1; return self._j({})   # V0.4.87 叫 ComfyUI 把模型從記憶體卸掉（數次數）
         self._j({'error': 'nf'}, 404)
 
 

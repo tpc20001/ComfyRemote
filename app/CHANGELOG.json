@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.87",
+  "date": "2026-12-25",
+  "items": [
+   "🚦 效能調度（照 TikLive 的公版 v3）第一步：ComfyRemote 可以接上 1060 的調度中心了。到 設定 → 🚦 效能調度，貼上調度 App 最下面「🔑」裡的網址和金鑰，按「測試連線」再儲存。右上角多一顆 🚦：綠＝照中央的、灰＝只看、紅＝連不到、深灰＝還沒設定；按下去開中央的公版畫面（只能看，要調整只能在調度 App）。接上之後：生圖、生影片、放大、下載模型都會回報給中央（丟給 4080 算的算在 4080）；調度的總開關開著時，每個工作送給 ComfyUI 之前先等中央放行——別的軟體要整張顯示卡時在原地等、把模型從顯示卡卸掉，等的時候可以取消。沒設定、連不到、或總開關關著，跟以前完全一樣，不會卡住。舊的 🤝 Lv 這一版還留著（等調度 App 最下面 ComfyRemote 那一格變成 ✔，下一版才拿掉）。另外：紀錄檔不再記下金鑰、手機登入碼、幫手密語的內容（以前改的時候會整串記下來）|Dispatch (TikLive shared spec v3), step 1: ComfyRemote can now join the central scheduler on the 1060. Settings > Dispatch: paste the URL and key from the dispatch app, test, save. A traffic-light button in the header shows the state (green following central, grey view-only, red unreachable, dark grey not set) and opens the shared read-only view. Once joined, image, video, upscale and model-download actions are reported (jobs sent to the 4080 count on the 4080); when the master switch is on, each job waits for the central go-ahead before it is sent to ComfyUI, unloads models when asked, and can be cancelled while waiting. Not set, unreachable or switch off behaves exactly as before. The old Lv screen stays for this version. Also: log files no longer record the contents of keys, login tokens or the helper passphrase"
+  ]
+ },
+ {
   "version": "0.4.86",
   "date": "2026-12-25",
   "items": [
