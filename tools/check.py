@@ -698,6 +698,7 @@ def t_gen():
     t_up4k(E, F, img, call, tok)
     t_dsp(E, F, img, call, tok)
     t_arch(E, F, call, tok)
+    t_need(E, F, call, tok, wp)
     t_hdl(E, call, tok, wp)
     S.close(); E.shutdown(); shutil.rmtree(d, ignore_errors=True)
 
@@ -769,8 +770,13 @@ def t_up4k(E, F, img, call, tok):
         for k in {n['type'] for n in tpl['nodes']} | {n['type'] for g in tpl['definitions']['subgraphs'] for n in g['nodes']}:
             if k in OI: F.STATE['info'][k] = OI[k]; E.comfy_info.pop(k, None); E.info_fresh.discard(k)
         E.dl_add = lambda files: DL.append(list(files)); outs_b = json.loads(rb['outs']); J0 = {'src': '電腦', 'lane': ''}
-        ids, how = E.gen_up4k(b, 0, 'svr'); x = job(ids[0])                    # 模型還沒有：排下載、這次先失敗（跟原本的「✨ 放大」按鈕一樣）
-        assert how == 'svr' and x['wf'] == E.UPSCALE_WF and x['state'] == 'fail' and '還缺模型' in x['msg'] and DL and any('seedvr2' in f for f in DL[0]), (tuple(x), DL)
+        ids, how = E.gen_up4k(b, 0, 'svr'); x = None                           # 模型還沒有：排下載，工作留在排隊等（V0.4.89 以前會先失敗、要自己再按一次；現在抓完自己做）
+        for _ in range(100):
+            x = E.db.one('SELECT * FROM gen_jobs WHERE id=?', (ids[0],))
+            if '還缺' in (x['msg'] or '') or x['state'] != 'wait': break
+            time.sleep(0.1)
+        assert how == 'svr' and x['wf'] == E.UPSCALE_WF and x['state'] == 'wait' and '還缺 2 個模型' in x['msg'] and DL and any('seedvr2' in f for f in DL[0]), (tuple(x), DL)
+        assert E.gen_cancel(ids[0]); time.sleep(1.3); assert not E.need, '工作取消了：缺模型那一筆要收掉'
         for cls, key, fn in (('UNETLoader', 'unet_name', 'seedvr2_3b_int8_convrot.safetensors'), ('VAELoader', 'vae_name', 'seedvr2_ema_vae_fp16.safetensors')):   # 模型下載好了
             I = json.loads(json.dumps(OI[cls])); sp = I['input']['required'][key]
             if isinstance(sp[0], list): sp[0] = [fn]
@@ -975,6 +981,140 @@ def t_arch(E, F, call, tok):
         for x in 'ab': (wd / f'封存測{x}.json').unlink()
         for k_ in [k_ for k_, v in E.dl.items() if '_a.' in k_ or 'both' in k_]: E.dl.pop(k_)
         F.STATE.pop('folders', None); F.STATE['info'].clear(); F.STATE['info'].update(K); E.comfy_info.clear(); E.info_fresh.clear(); E.cfg.set('arch', {}); E.cfg.set('helpers', H0 or []); E._hj().clear(); E._hj_save(); E.__dict__.pop('_hseen', None)
+
+
+def t_need(E, F, call, tok, wp):
+    """⬇ 缺模型自己下載（V0.4.89）＋🗑 模型頁每一台各一顆刪除。照手機真的會走的路測（/api/gen_run、/api/gen、/api/models、/api/mdl）：
+    這台：排了工作才發現缺 → 主頁那張卡倒數 → 按「先不要」就不抓、第二組只排隊 → 按下載只抓一次 → 抓完兩個工作自己做完；什麼都不按也會自己抓。
+    幫手：一樣的路（叫它的小程式抓）；小程式沒開會講。不知道去哪下載的：講明白，不假裝在下載。
+    模型頁：兩台都列、哪一台有才有那一台的刪除；排隊中的工作要用的不給刪；刪掉後再排工作 → 自己重新下載。"""
+    import importlib.util, types, comfy, threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    md = pathlib.Path(tempfile.mkdtemp()); hm = pathlib.Path(tempfile.mkdtemp()); K = dict(F.STATE['info']); wd = E.data / 'workflows'; FD = ('vae', 'diffusion_models')
+    for d in FD: (md / d).mkdir(); (hm / d).mkdir()
+    (md / 'vae' / 'have_v.safetensors').write_bytes(b'0' * 500); (hm / 'vae' / 'have_v.safetensors').write_bytes(b'0' * 500)
+    I = json.load(open(KIT / 'tools' / 'testdata' / 'object_info.json', encoding='utf-8'))
+    for c in ('UNETLoader', 'VAELoader', 'VAEDecode', 'SaveImage'): F.STATE['info'][c] = I[c]
+    WF = {'缺測a': 'need_a.safetensors', '缺測h': 'need_h.safetensors', '缺測u': 'need_u.safetensors'}
+    for n, u in WF.items():
+        (wd / f'{n}.json').write_text(json.dumps({'1': {'class_type': 'UNETLoader', 'inputs': {'unet_name': u, 'weight_dtype': 'default'}}, '2': {'class_type': 'VAELoader', 'inputs': {'vae_name': 'have_v.safetensors'}},
+            '3': {'class_type': 'VAEDecode', 'inputs': {'samples': ['1', 0], 'vae': ['2', 0]}}, '4': {'class_type': 'SaveImage', 'inputs': {'images': ['3', 0], 'filename_prefix': 'x'}}}), encoding='utf-8')
+    blob = os.urandom(300000); hits = {}; slow = {'on': False}
+    class FH(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            hits[self.path] = hits.get(self.path, 0) + 1; self.send_response(200); self.send_header('Content-Length', str(len(blob))); self.end_headers()
+            for k in range(0, len(blob), 30000):
+                while slow['on']: time.sleep(0.05)
+                try: self.wfile.write(blob[k:k + 30000]); self.wfile.flush()
+                except OSError: return
+    fsrv = ThreadingHTTPServer(('127.0.0.1', 0), FH); fsrv.daemon_threads = True; base = f'http://127.0.0.1:{fsrv.server_address[1]}'; threading.Thread(target=fsrv.serve_forever, daemon=True).start()
+    sp = importlib.util.spec_from_file_location('fake_comfy_h9', KIT / 'tools' / 'fake_comfy.py'); F3 = importlib.util.module_from_spec(sp); sp.loader.exec_module(F3)
+    p3 = 25000 + os.getpid() % 1000; F3.serve(p3); F3.STATE['step_sec'] = 0.05; F3.STATE['info'] = {c: I[c] for c in ('UNETLoader', 'VAELoader', 'VAEDecode', 'SaveImage')}; F3.STATE['mdirs'] = {d: str(hm / d) for d in FD}; hu = f'http://127.0.0.1:{p3}'
+    X0 = E.cfg.get('model_src_x'); H0 = E.cfg.get('helpers'); st0 = F.STATE['step_sec']
+    E.cfg.set('model_src_x', dict(X0 or {}, **{'need_a.safetensors': ['diffusion_models', base + '/need_a.safetensors', len(blob)], 'need_h.safetensors': ['diffusion_models', 'https://example.invalid/need_h.safetensors', 4000]}))
+    E.comfy_info.clear(); E.info_fresh.clear(); E.wf_cache.clear(); E.cfg.set('helpers', []); E.cfg.set('need_hold', []); E.need.clear(); E._hj().clear(); E.__dict__.pop('_hseen', None); E.__dict__.pop('_hcan', None); E.__dict__.pop('_needc', None)
+    F.STATE['folders'] = {d: [[str(md / d)], []] for d in FD}; F.STATE['mdirs'] = {d: str(md / d) for d in FD}; F.STATE['step_sec'] = 0.05; E.NEED_WAIT = 1.5
+    run = lambda wf, lane: call('/api/gen_run', {'wf': wf, 'prompt': 'x', 'lane': lane}, tok=tok)['ids'][0]
+    row = lambda j: E.db.one('SELECT state, msg FROM gen_jobs WHERE id=?', (j,))
+    need = lambda m, wf: next((x for x in call('/api/gen', tok=tok).get('need') or [] if x['m'] == m and x['wf'] == wf), None)
+    def until(f, sec=25, why=''):
+        t = time.time()
+        while time.time() - t < sec:
+            v = f()
+            if v: return v
+            time.sleep(0.1)
+        raise AssertionError('等不到：' + why)
+    act = lambda m, wf, op: call('/api/models', {'a': 'need', 'm': m, 'wf': wf, 'op': op}, tok=tok)
+    na = md / 'diffusion_models' / 'need_a.safetensors'
+    try:
+        # ---- 這台：倒數 → 先不要 → 第二組只排隊 → 按下載只抓一次 → 抓完自己做
+        j1 = run('缺測a', 'local'); n = until(lambda: need('', '缺測a'), why='主頁要出「還缺模型」')
+        assert n['state'] == 'count' and 0 < n['left'] <= 1.5 and [f['name'] for f in n['files']] == ['need_a.safetensors'] and n['size'] == len(blob) and not n['unknown'], n
+        assert row(j1)['state'] == 'wait' and '還缺 1 個模型' in row(j1)['msg'], tuple(row(j1))
+        r = act('', '缺測a', 'hold'); assert r['ok'], r
+        time.sleep(2.6); n = need('', '缺測a'); assert n['state'] == 'hold' and not hits and not na.exists() and E.cfg.get('need_hold') == [['', '缺測a']], ('按了先不要：不可以自己抓', n, hits)
+        assert row(j1)['state'] == 'wait' and '還沒下載' in row(j1)['msg'], tuple(row(j1))
+        j2 = run('缺測a', 'local'); time.sleep(2.2); assert need('', '缺測a')['state'] == 'hold' and len(call('/api/gen', tok=tok)['need']) == 1 and not hits, '第二組：只排隊，不重新倒數、不下載'
+        slow['on'] = True; r = act('', '缺測a', 'go'); assert r['ok'] and '抓完會自己開始' in r['message'], r
+        n = until(lambda: (lambda x: x if x and x['state'] == 'dl' and x['pct'] is not None else None)(need('', '缺測a')), why='下載中要有進度'); assert not E.cfg.get('need_hold')
+        until(lambda: '等模型下載完' in row(j1)['msg'] and '等模型下載完' in row(j2)['msg'], why='兩個工作都寫等模型下載完')
+        r = act('', '缺測a', 'go'); assert r['ok'] and hits == {'/need_a.safetensors': 1} and len([k for k in E.dl if 'need_a' in k]) == 1, ('再按一次：不重複抓', hits)
+        slow['on'] = False; until(lambda: row(j1)['state'] == 'done' and row(j2)['state'] == 'done', 40, '抓完兩個工作要自己做完')
+        assert na.read_bytes() == blob and hits == {'/need_a.safetensors': 1} and not need('', '缺測a') and not E.need, (hits, E.need)
+        # ---- 模型頁：刪這台的 → 再排工作，什麼都不按也會自己抓回來、自己做完
+        f = next(x for x in call('/api/mdl', tok=tok)['files'] if x['name'] == 'need_a.safetensors'); assert f['on'] == [''] and f['used'] == ['缺測a'] and f['known'], f
+        E.bg_set_pause('gen', True, '測試'); j3 = run('缺測a', 'local')
+        r = call('/api/mdl', {'a': 'del', 'm': '', 'name': f['name'], 'kind': f['kind'], 'path': f['path']}, tok=tok); assert not r['ok'] and '排隊中' in r['message'] and f'#{j3}' in r['message'] and na.exists(), ('排隊中的工作要用：不給刪', r)
+        assert call('/api/gen_act', {'a': 'cancel', 'id': j3}, tok=tok)['ok']; E.bg_set_pause('gen', False, '測試')
+        r = call('/api/mdl', {'a': 'del', 'm': '', 'name': f['name'], 'kind': f['kind'], 'path': f['path']}, tok=tok); assert r['ok'] and '省下' in r['message'] and not na.exists(), r
+        E.cfg.set('arch', {'缺測a': {'m': [''], 'hide': False, 't': 1}})        # 假裝這台封存過它
+        j4 = run('缺測a', 'local'); n = until(lambda: need('', '缺測a'), why='刪掉後再排：又要出現'); assert n['state'] == 'count', n
+        until(lambda: row(j4)['state'] == 'done', 40, '什麼都不按：自己抓、自己做完'); assert na.exists() and hits == {'/need_a.safetensors': 2}, hits
+        assert '缺測a' not in E._arch(), '封存過的又抓回來：這台不算封存了（不然之後會把共用的模型當成沒人用）'
+        # ---- 倒數完「自己開始」的下載：工作取消了就跟著停（不白抓）；你按「下載」的，工作取消了也照抓
+        dn = lambda: E.dl.get('need_a.safetensors') or {}; isdl = lambda: (need('', '缺測a') or {}).get('state') == 'dl'
+        assert call('/api/mdl', {'a': 'del', 'm': '', 'name': f['name'], 'kind': f['kind'], 'path': f['path']}, tok=tok)['ok'] and not na.exists()
+        slow['on'] = True; j6 = run('缺測a', 'local'); until(isdl, why='自己開始抓'); until(lambda: dn().get('state') == 'run', why='真的在抓')
+        assert call('/api/gen_act', {'a': 'cancel', 'id': j6}, tok=tok)['ok']; until(lambda: dn().get('cancel') or dn().get('state') == 'stop', why='工作取消了：自己開始的下載也要停')
+        slow['on'] = False; until(lambda: dn().get('state') == 'stop', why='停好'); assert not na.exists() and not E.need
+        slow['on'] = True; j7 = run('缺測a', 'local'); until(lambda: need('', '缺測a'), why='再排一次'); assert act('', '缺測a', 'go')['ok']; until(isdl, why='按了下載'); until(lambda: dn().get('state') == 'run', why='真的在抓')
+        assert call('/api/gen_act', {'a': 'cancel', 'id': j7}, tok=tok)['ok']; time.sleep(2.3); assert dn().get('state') == 'run' and not dn().get('cancel') and not E.need, ('你按下載的：工作取消了也照抓', dn())
+        slow['on'] = False; until(lambda: na.exists() and dn().get('state') == 'done', why='抓完')
+        # ---- 不知道去哪下載的：這台照舊算失敗、話講清楚（不會卡在排隊裡）
+        j5 = run('缺測u', 'local'); until(lambda: row(j5)['state'] == 'fail', why='不知道網址的要失敗'); assert '不知道去哪下載' in row(j5)['msg'] and 'need_u.safetensors' in row(j5)['msg'] and not E.need, tuple(row(j5))
+        # ---- 幫手那台：一樣的路。小程式沒開 → 講；第二組不重複排；小程式抓完 → 兩個工作自己交給它做完
+        E.helper_add(hu, '幫手'); assert next(h for h in E.helpers_status(force=True) if h['url'] == hu)['online']
+        r = call('/api/models?wf=' + urllib.parse.quote('缺測h') + '&m=' + urllib.parse.quote(hu), tok=tok); assert r['m'] == hu and [(x['file'], x['known'], x['live']) for x in r['items']] == [('need_h.safetensors', True, False)] and r['on'] is False, ('開始前那張卡：看的是那一台', r)
+        h1 = run('缺測h', hu); n = until(lambda: need(hu, '缺測h'), why='幫手缺模型也要出現'); assert n['state'] in ('count', 'dl') and [f['name'] for f in n['files']] == ['need_h.safetensors'], n
+        n = until(lambda: (lambda x: x if x and x['state'] == 'dl' else None)(need(hu, '缺測h')), why='倒數完自己叫幫手下載'); assert n['on'] is False, n
+        until(lambda: '下載小程式沒開' in row(h1)['msg'], why='小程式沒開要講'); assert row(h1)['msg'].startswith('等幫手：'), row(h1)['msg']
+        h2 = run('缺測h', hu); time.sleep(2.5); DJ = [j for j in E._hj()[hu] if j['kind'] == 'download']; assert len(DJ) == 1 and len(DJ[0]['files']) == 1, ('第二組：不重複排下載', E._hj()[hu])
+        k = E.helper_key(); s16 = E.helper_src()['sha'][:16]; sp = importlib.util.spec_from_file_location('hp89', KIT / 'tools' / 'helper.py'); HP = importlib.util.module_from_spec(sp); sp.loader.exec_module(HP); HP.log = lambda *a: None
+        J = E.hwork_take(k, hv=HP.VER, hs=s16); assert J['kind'] == 'download' and J['files'][0]['name'] == 'need_h.safetensors' and J['files'][0]['folder'] == 'diffusion_models', J
+        E.hwork_report(k, J['id'], {'done': 0, 'total': 1, 'now': 'need_h 50%', 'pct': 50}); n = until(lambda: (lambda x: x if x and x['pct'] == 50 else None)(need(hu, '缺測h')), why='幫手的進度'); assert n['on'] and 'need_h' in n['now'], n
+        until(lambda: '等模型下載完（50%）' in row(h1)['msg'], why='工作上寫進度')
+        (hm / 'diffusion_models' / 'need_h.safetensors').write_bytes(b'1' * 4000); E.hwork_report(k, J['id'], {'state': 'done', 'done': 1, 'total': 1, 'pct': 100})
+        until(lambda: row(h1)['state'] == 'done' and row(h2)['state'] == 'done', 40, '幫手抓完：兩個工作自己做完'); assert not E.need and len([j for j in E._hj()[hu] if j['kind'] == 'download']) == 1
+        # ---- 沒指定哪台（自動）＋勾了「兩台分著跑」：有模型的那台有空就接；這台不會為了它下載，也不會卡著沒人做
+        E.cfg.set('gpu_dispatch', 'test'); a1 = run('缺測h', ''); until(lambda: row(a1)['state'] == 'done', 40, '自動：交給有模型的那台做完')
+        assert not E.need and not [k_ for k_ in E.dl if 'need_h' in k_] and not (md / 'diffusion_models' / 'need_h.safetensors').exists(), '這台不用為了它下載'; E.cfg.set('gpu_dispatch', 'off')
+        # ---- 模型頁：兩台都列；哪一台有才有那一台的刪除；幫手的交給小程式刪，排好的那一格改寫「排好要刪了」
+        M = call('/api/mdl', tok=tok); FL = {x['name']: x for x in M['files']}; assert [m['id'] for m in M['ms']] == ['', hu] and M['hs'][0]['online'] and M['hs'][0]['n'] == 2, (M['ms'], M['hs'])
+        assert FL['need_a.safetensors']['on'] == [''] and FL['need_h.safetensors']['on'] == [hu] and FL['need_h.safetensors']['size'] == 4000 and FL['have_v.safetensors']['on'] == ['', hu], {n_: x['on'] for n_, x in FL.items()}
+        E.bg_set_pause('gen', True, '測試'); h3 = run('缺測h', hu); dq = lambda m, nm, kd: call('/api/mdl', {'a': 'del', 'm': m, 'name': nm, 'kind': kd}, tok=tok)
+        r = dq(hu, 'need_h.safetensors', 'diffusion_models'); assert not r['ok'] and '排隊中' in r['message'], ('幫手那台排隊中的工作要用：不給刪', r)
+        assert call('/api/gen_act', {'a': 'cancel', 'id': h3}, tok=tok)['ok']; E.bg_set_pause('gen', False, '測試')
+        r = dq(hu, 'need_h.safetensors', 'diffusion_models'); assert r['ok'] and '排好了' in r['message'], r
+        assert next(x for x in call('/api/mdl', tok=tok)['files'] if x['name'] == 'need_h.safetensors')['pend'] == [hu]
+        J = E.hwork_take(k, hv=HP.VER, hs=s16); assert J['kind'] == 'delete' and J['files'] == [{'folder': 'diffusion_models', 'name': 'need_h.safetensors', 'size': 0}], J
+        HP.api = lambda cr, p_, data=None, **kw: E.hwork_report(data['key'], data['id'], data['data']); HP.do_delete(types.SimpleNamespace(cr='x', key=k), str(hm), J)
+        assert not (hm / 'diffusion_models' / 'need_h.safetensors').exists() and (hm / 'vae' / 'have_v.safetensors').exists() and na.exists(), '只刪那一台的那一個檔'
+        assert 'need_h.safetensors' not in {x['name'] for x in call('/api/mdl', tok=tok)['files']}, '兩台都沒有了：不列'
+        assert not dq('http://127.0.0.1:1', 'x.safetensors', 'vae')['ok'] and not dq(hu, 'x.txt', 'vae')['ok'] and not dq(hu, 'x.safetensors', '..')['ok'], '不認得的機器、不是模型檔、怪資料夾：不收'
+        # 小程式說刪好了、那台的 ComfyUI 卻還列著（檔放在小程式管不到的資料夾）：要講出來，不要讓人以為刪掉了；之後又叫它下載回來的不算
+        assert dq(hu, 'have_v.safetensors', 'vae')['ok']; J = E.hwork_take(k, hv=HP.VER, hs=s16); HP.do_delete(types.SimpleNamespace(cr='x', key=k), tempfile.mkdtemp(), J)
+        f = next(x for x in call('/api/mdl', tok=tok)['files'] if x['name'] == 'have_v.safetensors'); assert f['on'] == ['', hu] and f.get('stuck') == [hu] and not f['pend'], f
+        E.helper_dl(hu, [{'url': 'https://example.invalid/have_v.safetensors', 'folder': 'vae', 'name': 'have_v.safetensors'}]); assert not next(x for x in call('/api/mdl', tok=tok)['files'] if x['name'] == 'have_v.safetensors').get('stuck'); E.helper_dl_stop(hu)
+        # 很舊的 ComfyUI 沒有 /models：改看讀模型的節點列了哪些檔
+        md3 = F3.STATE.pop('mdirs'); F3.STATE['info']['UNETLoader'] = {'input': {'required': {'unet_name': [['old_style.safetensors', 'note.txt'], {}]}}}
+        assert E.mdl_helper_names(hu) == {('diffusion_models', 'old_style.safetensors'): 'old_style.safetensors'}, E.mdl_helper_names(hu)
+        F3.STATE['mdirs'] = md3; F3.STATE['info']['UNETLoader'] = I['UNETLoader']; E.__dict__.pop('_hcan', None)
+        # ---- 幫手那台不知道去哪下載的：工作留著等、話講清楚；那台連不到的時候模型頁照樣開得起來
+        h4 = run('缺測u', hu); until(lambda: '不知道去哪下載' in (row(h4)['msg'] or ''), why='幫手不知道網址的'); n = need(hu, '缺測u'); assert n['state'] == 'cant' and n['unknown'] == ['need_u.safetensors'] and row(h4)['state'] == 'wait', n
+        assert not act(hu, '缺測u', 'go')['ok']; assert call('/api/gen_act', {'a': 'cancel', 'id': h4}, tok=tok)['ok']; until(lambda: not E.need, why='工作取消了：那一筆要收掉')
+        E.cfg.set('helpers', [{'url': 'http://127.0.0.1:9', 'name': '關著的'}]); E.__dict__.pop('_hstat', None); M = call('/api/mdl', tok=tok); assert M['ok'] and not M['hs'][0]['online'] and FL['need_a.safetensors']['name'] in {x['name'] for x in M['files']}, M['hs']
+        print('    ✔ ⬇ 缺模型自己下載：倒數、先不要、第二組不重複、抓完自己做（這台＋幫手）；🗑 模型頁兩台各一顆刪除、正在用的不給刪')
+    finally:
+        slow['on'] = False; E.bg_set_pause('gen', False, '測試')
+        for n in WF: (wd / f'{n}.json').unlink()
+        for k_ in [k_ for k_ in E.dl if 'need_' in k_]: E.dl.pop(k_)
+        try: del E.NEED_WAIT
+        except AttributeError: pass
+        F.STATE.pop('folders', None); F.STATE.pop('mdirs', None); F.STATE['info'].clear(); F.STATE['info'].update(K); F.STATE['step_sec'] = st0; E.comfy_info.clear(); E.info_fresh.clear(); E.wf_cache.clear()
+        E.cfg.set('model_src_x', X0 or {}); E.cfg.set('helpers', H0 or []); E.cfg.set('need_hold', []); E.cfg.set('arch', {}); E.need.clear(); E._hj().clear(); E._hj_save()
+        for k_ in ('_hseen', '_hcan', '_needc', '_hstat'): E.__dict__.pop(k_, None)
+        fsrv.shutdown()
 
 
 def t_hdl(E, call, tok, wp):

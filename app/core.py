@@ -367,6 +367,7 @@ class Engine:
         self.gen_q = _keep(adopt, 'gen_q', deque); self.gen_active = _keep(adopt, 'gen_active', dict); self.gen_done = _keep(adopt, 'gen_done', lambda: [0])
         self.comfy_st = _keep(adopt, 'comfy_st', lambda: {'t': 0, 'url': '', 'stats': None, 'err': ''}); self.comfy_info = _keep(adopt, 'comfy_info', dict)
         self.dl = _keep(adopt, 'dl', OrderedDict)
+        self.need = _keep(adopt, 'need', dict)                            # V0.4.89 ⬇ 缺模型自己下載 {(哪一台, 流程): 狀態}
         self.mem = _keep(adopt, 'mem', dict); self.mem_last = _keep(adopt, 'mem_last', dict); self._mem_boot = adopt is None   # V0.4.88 🧹 {哪一台（''＝這台、幫手網址）: {'t':最後用到, 'n':清過幾次}}；上次清的結果
         self.gen_crash = _keep(adopt, 'gen_crash', dict)                  # 跑某個工作時 ComfyUI 不見了幾次（同一個工作 2 次就跳過，後面的繼續）                          # ⬇ 下載模型 {檔名: 狀態}
         self.wf_cache = {}; self.par_cache = {}; self.est_cache = {}; self.info_fresh = set()
@@ -1423,6 +1424,15 @@ class Engine:
             d = Path((S.get('modelsDirs') or [])[0]) / folder; d.mkdir(parents=True, exist_ok=True); return d
         except Exception: return None
 
+    def _models_changed(self):
+        """模型檔有增減（下載好、刪掉）：讀模型的節點下次要重新問 ComfyUI，「這個流程缺不缺」也重新看。
+        V0.4.89 以前只重問內建那幾個讀取節點；新模型專用的讀取節點（名字裡有 Load 的）沒重問，下載好了還以為缺."""
+        for c in [c for c in list(self.info_fresh) if c in comfy.MODEL_INPUTS or 'load' in str(c).lower()]: self.info_fresh.discard(c)
+        self.par_cache.clear()
+        for k in ('_dlp_c', '_needc', '_mhc', '_dfc'): self.__dict__.pop(k, None)
+        try: self.__dict__['_cdisk']['t'] = 0                                  # 「效能」頁的「模型佔硬碟」原本 10 分鐘才重算：刪完／抓完馬上看不到變化。現在下次看就重算
+        except Exception: pass
+
     def dl_add(self, files):
         n = 0
         for fn in files:
@@ -1541,8 +1551,7 @@ class Engine:
                             D['msg'] = f'{fmt_b(got)}／{fmt_b(total)}　{fmt_b(D["speed"])}/s'; t['pct'] = round(got * 100 / total) if total else None
             if total and got < total: raise RuntimeError(f'只下載到 {fmt_b(got)}／{fmt_b(total)}（網路斷了？再按一次會接著下載）')
             os.replace(str(part), str(dst)); D.update(state='done', msg=f'好了（{fmt_b(got)}）'); self._dl_pend(D['file'], False)
-            for c in comfy.MODEL_INPUTS: self.info_fresh.discard(c)                  # 下拉選單要重新問
-            self.par_cache.clear(); self.done(t, 'done', fmt_b(got)); self.log.w(f'⬇ 下載好了：{dst}（{fmt_b(got)}）')
+            self._models_changed(); self.done(t, 'done', fmt_b(got)); self.log.w(f'⬇ 下載好了：{dst}（{fmt_b(got)}）')
         except InterruptedError:
             if D.pop('held', None) and not D.get('cancel') and not self.stop_all: D.update(state='wait', msg='🚦 在效能調度按了「先停」，放行後接著下載'); self.done(t, 'stop', '先停'); return
             D.update(state='stop', msg='已停（下次按會接著下載）'); D.pop('cancel', None); self.done(t, 'stop', '已停')
@@ -1985,7 +1994,7 @@ class Engine:
                     j['t'] = now
                     if (j['state'], j.get('done')) != old:
                         self._hj_save()
-                        if j['state'] in ('done', 'fail'): self.log.w(f'⬇ 幫手下載 #{j["id"]}：' + ('全部好了' if j['state'] == 'done' else f'失敗：{j["err"]}'))
+                        if j['state'] in ('done', 'fail'): self.log.w(('🧩 幫手刪模型' if j.get('kind') == 'delete' else '⬇ 幫手下載') + f' #{j["id"]}：' + ('全部好了' if j['state'] == 'done' else f'失敗：{j["err"]}'))
                         if j['state'] == 'done': self.__dict__.get('_hcan', {}).clear()   # 模型到齊了：「幫手跑不跑得了」要重新問
                     return {'ok': True}
         return {'ok': False, 'gone': True}
@@ -2116,21 +2125,26 @@ class Engine:
         for jid, r, lane in HR:                                               # ① 指定幫手的
             h = H.get(lane) if lane and lane != 'local' else None
             if h is None: continue
-            why = self._helper_why(h, busy)
-            if not why:
-                c = self.helper_can(h, r['wf'])
-                if c['ok']:
-                    if self._helper_give(jid, r, h): return True
-                    continue
-                why = ('還缺模型：' + '、'.join(str(m['file']) for m in c['miss'][:3]) + ('…' if len(c['miss']) > 3 else '') + '（到「🖥 兩台GPU」頁按檢查，可以叫它自己下載）') if c['miss'] \
-                    else ('它的 ComfyUI 沒有這個流程要的節點：' + '、'.join(c['nodes'][:3])) if c['nodes'] else ('問不到它：' + str(c['err'] or '')[:80])
+            why = self._helper_why(h, busy); u = h['url']
+            if h.get('online'):                                              # V0.4.89 那台正在算別的也先看模型齊不齊：缺的趁現在先抓，輪到時就能直接做
+                if self._need_live(u, r['wf']): why = self._need_mark(u, r['wf'], self.need[(u, r['wf'])]['miss'], h.get('name') or '')   # 正在抓：不用再問它缺什麼
+                else:
+                    c = self.helper_can(h, r['wf'])
+                    if c['ok']:
+                        self.need.pop((u, r['wf']), None)
+                        if not why:
+                            if self._helper_give(jid, r, h): return True
+                            continue
+                    elif c['miss'] and not c['nodes'] and not c['err']: why = self._need_mark(u, r['wf'], c['miss'], h.get('name') or '')   # 缺模型：主頁出下載鈕、幾秒後自己叫它下載，抓完自己開始
+                    elif not why: why = ('它的 ComfyUI 沒有這個流程要的節點：' + '、'.join(c['nodes'][:3])) if c['nodes'] else ('問不到它：' + str(c['err'] or '')[:80])
             msg = f'等{h.get("name") or "幫手"}：{why}'
             if r['msg'] != msg: self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (msg, jid))
         h = self.helper_pick()                                               # ② 自動借
         if not h or h['url'] in busy: return False
         reserve = None
         if not any(not j.get('helper') for j in self.gen_active.values()) and not self.bg_hold('gen'):   # V0.4.76 這台有空：留「一個這台自己跑得了的工作」（自動／指定本機）給它。V0.4.84 這台正在讓路就不留了（留了它也不會做）
-            reserve = next((jid for jid, _r, lane in rows if lane in ('', 'local')), None)
+            NC = self.__dict__.get('_needc', {})                                # V0.4.89 這台缺模型、跑不了的不算（不然留給這台、這台又不做，兩邊都不動）
+            reserve = next((jid for jid, r_, lane in rows if lane in ('', 'local') and not (NC.get(r_['wf']) or (0, []))[1]), None)
         for jid, r, lane in rows:
             if jid == reserve or lane: continue                               # 指定這台的幫手不碰；指定幫手的上面處理過了
             if not self.helper_can(h, r['wf'])['ok']: continue
@@ -2244,8 +2258,104 @@ class Engine:
         if not p.is_file() or not p.name.lower().endswith(comfy.MODEL_EXT) or not any(r == p.parent or r in p.parents for r in roots): raise comfy.ComfyError('只能刪 ComfyUI 模型資料夾裡的模型檔')
         sz = p.stat().st_size; p.unlink()
         for k in [k for k, v in list(self.dl.items()) if v.get('state') == 'done' and os.path.basename(k.replace('\\', '/')).lower() == p.name.lower()]: self.dl.pop(k, None)   # 之後要能再下載
-        for c in comfy.MODEL_INPUTS: self.info_fresh.discard(c)
-        self.par_cache.clear(); self.oplog('刪模型', p.name); self.log.w(f'🧩 刪掉模型 {p}（{fmt_b(sz)}）'); return sz
+        self._models_changed(); self.oplog('刪模型', p.name); self.log.w(f'🧩 刪掉模型 {p}（{fmt_b(sz)}）'); return sz
+
+    # ---- 🗑 模型頁：每一台各一顆刪除（V0.4.89）。這台＋每台幫手的模型檔合在一張表；哪一台有，那一台的刪除鈕才會出來
+    MDL_SAME = {'unet': 'diffusion_models', 'clip': 'text_encoders'}             # ComfyUI 舊名字和新名字是同一種
+
+    def mdl_helper_names(self, url):
+        """幫手那台的 ComfyUI 有哪些模型檔：問它的 /models/<種類>（只拿檔名；不看檔案內容，也不經過小程式）。回 {(種類, 檔名小寫): 檔名}."""
+        C = comfy.Comfy(url, timeout=10); out = {}; hit = 0
+        def add(k, L):
+            for x in L if isinstance(L, list) else []:
+                if isinstance(x, str) and x.lower().endswith(comfy.MODEL_EXT):
+                    b = os.path.basename(x.replace('\\', '/')); out.setdefault((self.MDL_SAME.get(k, k), b.lower()), b)
+        for k in self.MDL_FOLDERS:
+            if k in self.MDL_SAME: continue                                   # 舊名字：ComfyUI 併在新名字裡回
+            try: add(k, C.get_json('/models/' + k)); hit += 1
+            except comfy.ComfyDown: raise
+            except Exception: continue                                         # 那台的 ComfyUI 沒有這一種資料夾
+        if not hit:                                                           # 很舊的 ComfyUI 沒有 /models：改看讀模型的節點（下拉選單裡列了哪些檔）
+            get = self._obj_info_h(C)
+            for cls, (inp, k) in comfy.MODEL_INPUTS.items():
+                typ, o = comfy._spec(get(cls), inp); add(k, typ if isinstance(typ, list) else (o.get('options') if typ == 'COMBO' else None))
+        return out
+
+    def mdl_all(self):
+        """模型頁的清單：這台的（硬碟上真的有的）＋每台幫手的（它的 ComfyUI 清單裡有的）。每個檔：on＝哪幾台有、pend＝哪幾台已經排好要刪."""
+        R = self.mdl_list(); first = {}; files = list(R['files']); hs = []
+        for f in files:
+            f['on'] = ['']; f['pend'] = []; f['known'] = bool(self.model_src(f['name'])); first.setdefault((self.MDL_SAME.get(f['kind'], f['kind']), f['name'].lower()), f)
+        try: MS = self.arch_machines()
+        except Exception: MS = [{'id': '', 'name': '這台'}]
+        if len(MS) > 1:
+            used = None; H = {h['url']: h for h in self.helpers_status()}
+            for M in MS[1:]:
+                u = M['id']; rec = {'id': u, 'name': M['name'], 'online': False, 'err': '', 'n': 0}
+                try:
+                    if not (H.get(u) or {}).get('online'): raise comfy.ComfyDown('那台沒開或連不到')
+                    names = self.mdl_helper_names(u); rec.update(online=True, n=len(names))
+                    with _HJ_LOCK:
+                        last = {str(f.get('name') or '').lower(): j for j in self._hj().get(u) or [] for f in j.get('files') or []}   # 每個檔最後一次是叫它下載還是刪
+                        pend = {n for n, j in last.items() if j.get('kind') == 'delete' and self._hj_live(j)}
+                        gone = {n for n, j in last.items() if j.get('kind') == 'delete' and j.get('state') == 'done' and time.time() - float(j.get('t') or 0) < 3600}   # 小程式剛說刪好了的
+                    for (k, b), nm in names.items():
+                        f = first.get((k, b))
+                        if f is None:
+                            if used is None:                                     # 只有那台才有的檔：也要寫哪些流程會用到（有才算，省時間）
+                                used = {}
+                                for w in self.gen_workflows():
+                                    for b_ in self._wf_mods(w['name']): used.setdefault(b_, []).append(w['name'])
+                            src = self.model_src(nm)
+                            if src and not src[2]: self._size_later(nm)        # 知道去哪下載、還不知道多大：背景問一下，下次進來就有
+                            f = first[(k, b)] = {'name': nm, 'kind': k, 'path': '', 'size': int((src[2] if src else 0) or 0), 't': 0, 'used': sorted(set(used.get(b, []))), 'on': [], 'pend': [], 'known': bool(src)}
+                            files.append(f)
+                        f['on'].append(u)
+                        if b in pend: f['pend'].append(u)
+                        elif b in gone: f.setdefault('stuck', []).append(u)     # 說刪好了、那台的 ComfyUI 卻還列著：檔不在小程式管的 models 資料夾裡（放在別的地方），它刪不到
+                except Exception as ex: rec['err'] = str(ex)[:120]
+                hs.append(rec)
+        files.sort(key=lambda x: (-x['size'], x['name'].lower()))
+        return dict(R, files=files, ms=MS, hs=hs, lok=bool(self.comfy_status(cached=True)['ok']))   # lok：這台的 ComfyUI 開著嗎（沒開就看不到這台的模型）
+
+    def _mdl_busy(self, b, m):
+        """排隊中／正在做、而且會在 m 這台用到這個模型檔（檔名小寫）的工作編號。沒指定哪台的（自動）兩台都算."""
+        HU = self._helper_urls(); out = []; men = {}
+        for r in self.db.q("SELECT id, wf, lane FROM gen_jobs WHERE state IN ('wait','run') ORDER BY id LIMIT 300"):
+            J = self.gen_active.get(r['id']); lane = str(r['lane'] or '')
+            on = str(J.get('helper') or '') if J else lane if lane in HU else '' if lane == 'local' else None
+            if on is not None and on != m: continue
+            if r['wf'] not in men:
+                try: men[r['wf']] = self._wf_mentions(r['wf'])
+                except Exception: men[r['wf']] = set()
+            if b in men[r['wf']]: out.append(int(r['id']))
+        return out
+
+    def mdl_del_on(self, m, name, kind='', path=''):
+        """模型頁的「刪這一台的」：m＝''（這台）或幫手網址。排隊中／正在做的工作要用它 → 不給刪（不會刪到正在用的）。回訊息.
+        這台：現在就刪。幫手：排給它的小程式刪（只刪它 ComfyUI 的 models 資料夾裡名字一樣的檔）。別的流程還要用也可以刪——之後用到，主頁會自己重新下載."""
+        m = str(m or ''); b = os.path.basename(str(name or '').replace('\\', '/'))
+        if not b or not b.lower().endswith(comfy.MODEL_EXT): raise comfy.ComfyError('這不是模型檔')
+        busy = self._mdl_busy(b.lower(), m)
+        if busy: raise comfy.ComfyError('排隊中或正在做的工作要用它（#' + '、#'.join(map(str, busy[:5])) + ('…' if len(busy) > 5 else '') + '），做完或取消再刪')
+        if m:
+            if m not in self._helper_urls(): raise comfy.ComfyError('找不到這一台')
+            kind = str(kind or '')
+            if kind not in self.MDL_FOLDERS: raise comfy.ComfyError('不知道這個檔放在哪一種資料夾')
+            self.helper_del_files(m, [{'folder': kind, 'name': b, 'size': 0}]); self.oplog('刪模型（幫手）', b); self.log.w(f'🧩 叫幫手刪模型 {kind}/{b}')
+            return '排好了，那台馬上會刪' if self.helper_seen()['on'] else '排好了：那台的下載小程式打開就會刪'
+        L = [f for f in self.mdl_list()['files'] if f['name'].lower() == b.lower()]
+        f = next((f for f in L if f['path'] == str(path or '')), None) or (L[0] if L else None)
+        if f is None: raise comfy.ComfyError('這台沒有這個檔（可能已經刪了）')
+        for k_ in [k_ for k_ in list(self.dl) if os.path.basename(k_.replace('\\', '/')).lower() == b.lower()]: self.dl_cancel(k_)   # 同一個檔正在抓：先停
+        for i in range(4):
+            try: sz = self.mdl_del(f['path']); break
+            except PermissionError:                                            # ComfyUI 還開著那個檔，Windows 不給刪：叫它把模型放掉再試
+                if i == 3: raise comfy.ComfyError('ComfyUI 還開著這個檔：等它做完、到「🖥 兩台GPU」按一次「🧹 清記憶體」，或重開 ComfyUI 再刪')
+                try: self.mem_clear('', 2)
+                except Exception: pass
+                time.sleep(1.5)
+        return f'刪掉了，省下 {fmt_b(sz)}'
 
     # ---- 📦 封存（V0.4.88）：3060、4080 用同一種方式。封存一個流程＝主頁看不到、只有它在用的模型刪掉；別的還沒封存的流程也要用的先留著，等那個也封存才刪
     def _arch(self): return {k: dict(v) for k, v in (self.cfg.get('arch') or {}).items() if isinstance(v, dict)}
@@ -2369,6 +2479,14 @@ class Engine:
             msg.append(('幫手' if u else '這台') + (f'：排好下載 {q} 個模型' if q else '：模型都在，不用下載'))
             if unk: msg.append('不知道網址、要自己放回去的：' + '、'.join(dict.fromkeys(os.path.basename(z.replace('\\', '/')) for z in unk)))
         self.log.w('📦 還原 ' + '、'.join(names) + '：' + '；'.join(msg)); return {'ok': True, 'message': '還原了' + ('：' + '；'.join(msg) if msg else '')}
+
+    def arch_touch(self, m, wf):
+        """V0.4.89 這一台又要把某個流程的模型抓回來了：這一台就不算封存了、主頁也放回來（不然之後封存別的流程時，會把它們共用的模型當成沒人用而刪掉）."""
+        A = self._arch(); r = A.get(wf)
+        if not r or m not in (r.get('m') or []): return
+        r['m'] = [x for x in r['m'] if x != m]; r['hide'] = False
+        if not r['m']: A.pop(wf)
+        self.cfg.set('arch', A); self.log.w(f'📦 「{wf}」的模型又要抓回{"幫手那台" if m else "這台"}：這一台不算封存了')
 
     def _mdl_here(self, fn):
         """ComfyUI 的清單有時候還記著剛刪掉的檔：看硬碟上真的在不在."""
@@ -3317,6 +3435,221 @@ class Engine:
                         'warm_n': len(g['warm']), 'cold_n': len(g['cold']), 'dur': med(g['dur']), 'size': max(set(g['px']), key=g['px'].count) if g['px'] else '', 'last': g['last']})
         return sorted(out, key=lambda x: -x['last'])
 
+    # ---- ⬇ 缺模型自己下載（V0.4.89）：排了工作、要算的那台卻沒有模型 → 主頁「製作中」當場出下載鈕，NEED_WAIT 秒沒動作就自己下載；
+    #      工作一直留在排隊，模型到齊自己開始。同一台、同一個流程只記一筆：第二組工作進來只是排隊，不重新倒數、不重複排下載
+    NEED_WAIT = 6                                                            # 幾秒沒動作就自己下載。手機大約 1 秒後才知道，畫面上從 5 開始倒數，數到 0 剛好開始
+
+    NEED_MSG = re.compile(r'^(還缺 |還缺模型：|等模型下載完|模型下載失敗|模型排好下載了|這台沒有這個流程的模型)')   # _need_msg 會寫在工作上的那幾句
+
+    def _need_files(self, m, miss):
+        """缺的模型分成「CR 知道去哪下載的」和「不知道的」。幫手那台只收 https（它的小程式只認 https）."""
+        files = []; unk = []
+        for x in miss:
+            fn = str(x['file']); b = os.path.basename(fn.replace('\\', '/')); src = self.model_src(fn); url = str(src[1] or '') if src and len(src) > 1 else ''
+            if url and (not m or url.startswith('https://')):
+                files.append({'file': fn, 'name': b, 'folder': str(src[0] or x.get('folder') or ''), 'url': url, 'size': int((src[2] if len(src) > 2 else 0) or x.get('size') or 0)})
+            else: unk.append(b)
+        return files, unk
+
+    def _need_hjob(self, m, name):
+        """幫手那台最近一個要下載這個檔的工作."""
+        for j in reversed(self._hj().get(m) or []):
+            if (j.get('kind') or 'download') == 'download' and any(f.get('name') == name for f in j.get('files') or []): return j
+        return None
+
+    def _need_prog(self, e):
+        """這一筆現在還缺的檔，各自下載到哪了：{'live'／'fail'／'stop'／'none'／'done' 各幾個, 'err', 'pct', 'now'}."""
+        m = e['m']; R = {'live': 0, 'fail': 0, 'stop': 0, 'none': 0, 'done': 0, 'err': '', 'pct': None, 'now': ''}; fs = e.get('files') or []
+        if m:
+            J = {}
+            for f in fs:
+                j = self._need_hjob(m, f['name']); s = (j or {}).get('state')
+                st = 'none' if j is None else 'live' if self._hj_live(j) else s if s in ('done', 'fail', 'stop') else 'none'; R[st] += 1
+                if st == 'live': J[j['id']] = j
+                if st == 'fail' and not R['err']: R['err'] = str(j.get('err') or '')
+            if J:
+                j = list(J.values())[-1]; s = j.get('state')
+                R['pct'] = int(j.get('pct') or 0) if s == 'run' else 0
+                R['now'] = str(j.get('now') or '') if s == 'run' else ('剛剛沒抓成，會自己再試：' + str(j.get('err') or '')[:80]) if s == 'fail' else ''
+        else:
+            got = tot = 0; cur = {f['name'] for f in fs}
+            for f in fs:
+                D = self.dl.get(f['file']); s = (D or {}).get('state')
+                if D and (D.get('cancel') or (s == 'retry' and D.get('user_stop'))): s = 'stop'   # 按了停、下載那條線還沒收尾／正在等重試：已經算停了
+                st = 'none' if D is None else 'live' if s in ('wait', 'run', 'retry') else s if s in ('done', 'fail', 'stop') else 'none'; R[st] += 1
+                if st == 'fail' and not R['err']: R['err'] = re.sub(r'^失敗：', '', str(D.get('msg') or ''))
+                if s == 'run' or (s == 'retry' and not R['now']): R['now'] = f['name'] + '　' + str(D.get('msg') or '')
+            for b, f in (e.get('all') or {}).items():
+                D = self.dl.get(f['file']) or {}; sz = int(D.get('size') or f.get('size') or 0); tot += sz
+                got += min(int(D.get('got') or 0), sz) if b in cur else sz
+            R['pct'] = min(99, int(got * 100 / tot)) if tot else None
+            if R['live'] and not any((self.dl.get(f['file']) or {}).get('state') == 'run' for f in fs):   # 排著卻沒在抓：講為什麼（不要只寫「馬上開始」）
+                if self.bg_hold('dl'): R['now'] = '「下載模型」被暫停了：到上面「背景」按繼續才會抓'
+                elif self._dsp_held('dl_model'): R['now'] = '🚦 效能調度按了「先停」：放行後才會抓'
+        return R
+
+    def _need_set_hold(self, e, on):
+        """「先不要」記在設定裡（更新程式、重開都記得）；那個流程沒有工作在等了才忘掉."""
+        k = [e['m'], e['wf']]; L0 = [list(x) for x in (self.cfg.get('need_hold') or []) if isinstance(x, (list, tuple)) and len(x) == 2]; L = [x for x in L0 if x != k]
+        if on: L.append(k); e['state'] = 'hold'
+        if L != L0: self.cfg.set('need_hold', L)
+
+    def _need_go(self, e, auto=True):
+        """開始下載這一筆缺的模型（auto＝倒數完自己來；False＝你按了「下載」）。同一個檔已經在排／在抓的不會重複排."""
+        m = e['m']; fs = e.get('files') or []; e['err'] = ''; e.pop('dn_t', None); e.pop('dn_re', None); e['auto'] = bool(auto and e.get('auto', True))
+        try:
+            if not fs: raise comfy.ComfyError('沒有可以下載的')
+            if m: self.helper_dl(m, [{'url': f['url'], 'folder': f['folder'], 'name': f['name'], 'size': f['size']} for f in fs])
+            else:
+                for f in fs:
+                    D = self.dl.get(f['file']) or {}
+                    if D.get('state') == 'done' or (D.get('state') == 'retry' and D.get('user_stop')): self.dl.pop(f['file'], None)   # 以前抓過後來被刪掉的、停在「等重試」的：要能再抓
+                self.dl_add([f['file'] for f in fs if (self.dl.get(f['file']) or {}).get('state') not in ('wait', 'run', 'retry')])
+            e['state'] = 'dl'; self._need_set_hold(e, False); self.arch_touch(m, e['wf'])
+            self.log.w(f'⬇ {e.get("name") or ("幫手" if m else "這台")}：開始下載「{e["wf"]}」缺的 {len(fs)} 個模型（約 {fmt_b(sum(f["size"] for f in fs))}），抓完排隊的工作自己開始')
+        except Exception as ex: e.update(state='fail', err=str(ex)[:300]); self.log.w(f'⬇ 「{e["wf"]}」缺的模型排不了下載：{ex}')
+
+    def _need_mark(self, m, wf, miss, name=''):
+        """m 這台（''＝這台、幫手網址＝那台）跑 wf 還缺 miss＝[{'file','folder','size'}]。記起來、往下一步走，回要寫在工作上的那句話。
+        第一次看到 → 倒數 NEED_WAIT 秒（按了「先不要」就停在那裡）→ 自己排下載 → 等它抓完。有 CR 不知道去哪下載的 → 講明白要自己放，不會假裝在下載."""
+        now = time.time(); k = (m, wf); files, unk = self._need_files(m, miss); e = self.need.get(k)
+        if e is None:
+            hold = [m, wf] in [list(x) for x in (self.cfg.get('need_hold') or []) if isinstance(x, (list, tuple))]
+            e = self.need[k] = {'m': m, 'wf': wf, 't': now, 'state': 'hold' if hold else 'count', 'err': '', 'all': {}, 'name': ''}
+            self.log.w(f'⬇ {name or ("幫手" if m else "這台")}跑「{wf}」還缺 {len(miss)} 個模型：' + '、'.join(os.path.basename(str(x['file']).replace('\\', '/')) for x in miss[:6])
+                       + ('（有不知道去哪下載的，要自己放）' if unk else '（之前按過「先不要」，等你按下載）' if hold else f'（{self.NEED_WAIT} 秒內沒按「先不要」就自己下載）'))
+        e.update(seen=now, files=files, unknown=unk, miss=list(miss))
+        if name: e['name'] = name
+        for f in files: e['all'].setdefault(f['name'], f)
+        if unk: e['state'] = 'cant'; e['prog'] = {}
+        else:
+            if e['state'] == 'cant': e.update(state='count', t=now)
+            P = self._need_prog(e); n = len(files); st = e['state']
+            if st in ('count', 'hold', 'fail') and P['live'] == n: e['state'] = 'dl'; self._need_set_hold(e, False)   # 已經在下載了（你自己在別的地方按過）
+            elif st == 'count' and now - e['t'] >= self.NEED_WAIT: self._need_go(e); P = self._need_prog(e)
+            elif st == 'dl':
+                if P['live']: e.pop('dn_t', None)
+                elif P['fail']: e.update(state='fail', err=P['err'] or '下載失敗')
+                elif P['stop'] and not self.stop_all: self._need_set_hold(e, True)   # 你把下載停掉了：不會自己再開始
+                elif P['none']: self._need_go(e); P = self._need_prog(e)       # 下載紀錄不見了（程式重開過）：重新排
+                else:                                                          # 都說抓好了，可是那台的 ComfyUI 還是說沒有
+                    e.setdefault('dn_t', now)
+                    if not m and not e.get('dn_re'): e['dn_re'] = True; self._models_changed()
+                    if now - e['dn_t'] > (240 if m else 30):
+                        e.update(state='fail', err='抓好了，可是 ComfyUI 的清單裡還是沒有：' + '、'.join(f['name'] for f in files[:3]) + '（把那台的 ComfyUI 重開一次，再按下載）')
+            e['prog'] = P
+        return self._need_msg(e)
+
+    def _need_msg(self, e):
+        """寫在排隊工作上的那句話."""
+        st = e['state']; n = len(e.get('files') or []) + len(e.get('unknown') or []); P = e.get('prog') or {}
+        if st == 'cant':
+            U = e.get('unknown') or []
+            return '還缺模型：' + '、'.join(U[:3]) + ('…' if len(U) > 3 else '') + ('（CR 不知道去哪下載：要在那台的 ComfyUI 自己下載）' if e['m'] else '（CR 不知道去哪下載：要自己放進 ComfyUI）')
+        if st == 'count': return f'還缺 {n} 個模型，幾秒後自己下載'
+        if st == 'hold': return f'還缺 {n} 個模型，還沒下載（主頁「製作中」按「⬇ 下載」才會開始）'
+        if st == 'fail': return '模型下載失敗：' + str(e.get('err') or '')[:120] + '（主頁「製作中」可以按「再下載」）'
+        if e['m'] and not self.helper_seen()['on']: return '模型排好下載了，可是那台的下載小程式沒開（打開它就會開始抓）'
+        return '等模型下載完' + (f'（{P["pct"] // 5 * 5}%）' if P.get('pct') is not None else '')   # 工作上每 5% 才改一次（少寫資料庫）；細的進度在主頁那張卡
+
+    def _need_live(self, m, wf):
+        """這一筆正在抓嗎（是 → 不用再去問那台缺什麼，等它抓完再看）."""
+        e = self.need.get((m, wf))
+        return bool(e and e['state'] == 'dl' and e.get('miss') and self._need_prog(e)['live'])
+
+    def _need_local(self, wf, lane='local'):
+        """這台跑這個流程還缺模型嗎。不缺回 ''；缺 → 記起來（倒數、自己下載），回要寫在工作上的話。
+        ComfyUI 沒開就不知道（當作不缺，等它開了再看）；有 CR 不知道去哪下載的 → 回 ''，讓工作照舊失敗、把話講清楚（不會卡在排隊裡沒人理）."""
+        c = self.__dict__.setdefault('_needc', {}); now = time.time(); x = c.get(wf)
+        if x and now - x[0] < (2 if x[1] else 10): miss = x[1]
+        else:
+            miss = []
+            try:
+                st = self.comfy_status(cached=True)
+                if st['ok']:
+                    C = comfy.Comfy(st['url']); miss = [m for m in self.gen_models(wf, C) if not m['ok']]
+                    if miss and ('', wf) not in self.need:                      # 第一次發現缺：重新問一次 ComfyUI（手上的清單可能是舊的），免得白下載
+                        self._models_changed(); miss = [m for m in self.gen_models(wf, C) if not m['ok']]
+            except Exception: miss = []
+            self.__dict__.setdefault('_needc', {})[wf] = (now, miss)
+        if not miss or any(not m['known'] for m in miss): self.need.pop(('', wf), None); return ''
+        if not lane and ('', wf) not in self.need and (self.cfg.get('gpu_dispatch') or 'off') != 'off':   # 自動、又勾了「兩台分著跑」：有模型的那台有空就會接，這台不用為了它下載
+            try:
+                if any(h.get('online') and self.helper_can(h, wf)['ok'] for h in self.helpers_status()): return '這台沒有這個流程的模型：等有模型的那台有空'
+            except Exception: pass
+        return self._need_mark('', wf, miss)
+
+    def _need_scan(self):
+        """每秒看一次排隊：「這台要做」的工作缺不缺模型（不用等輪到它才發現，這台正在算別的也先抓）；沒有工作在等的那幾筆收掉."""
+        now = time.time()
+        if now - self.__dict__.get('_need_t', 0) < 1: return
+        self._need_t = now; t0 = self.__dict__.setdefault('_need_t0', now)
+        if not self.gen_q and not self.need and not self.cfg.get('need_hold'): return
+        HU = self._helper_urls(); want = set(); loc = {}
+        for r in self.db.q("SELECT id, wf, msg, lane FROM gen_jobs WHERE state='wait' ORDER BY id LIMIT 3000"):   # 整個排隊都看（不只前面幾個）：排在很後面的也算「還有工作在等」
+            lane = str(r['lane'] or ''); m = lane if lane in HU else ''
+            want.add((m, r['wf']))
+            if not m: loc.setdefault((r['wf'], lane if lane == 'local' else ''), []).append((r['id'], r['msg']))
+        if not self.bg_pause.get('gen'):
+            for (wf, lane), L in loc.items():
+                msg = self._need_local(wf, lane)
+                ch = [jid for jid, old in L if old != msg] if msg else [jid for jid, old in L if self.NEED_MSG.match(old or '')]   # 模型到齊了：把「等模型下載完」那句擦掉（這台還在算別的時，不要一直寫著在等下載）
+                if ch: self.db.x(f'UPDATE gen_jobs SET msg=? WHERE id IN ({",".join("?" * len(ch))})', [msg] + ch)
+        for k in [k for k in list(self.need) if k not in want]:
+            e = self.need.pop(k, None)
+            if e and e.get('auto') and e.get('state') == 'dl' and not self.stop_all: self._need_drop(e)   # 工作取消了：它自己開始的下載也停（你按「下載」的不停）
+        if now - t0 > 15:                                                     # 剛開程式時排隊還沒讀回來：先不要把「先不要」忘掉
+            H = [list(x) for x in (self.cfg.get('need_hold') or []) if isinstance(x, (list, tuple)) and len(x) == 2]; K = [x for x in H if tuple(x) in want]
+            if len(K) != len(self.cfg.get('need_hold') or []): self.cfg.set('need_hold', K)
+
+    def _need_drop(self, e):
+        """沒有工作在等這些模型了（都取消了）：倒數完「自己開始」的下載也停掉，不要白抓幾十 GB（抓到一半的留著，下次接著抓）。
+        你自己按「下載」的不停；別的工作也在等同一個檔的不停."""
+        m = e['m']; others = {f['name'] for x in list(self.need.values()) if x['m'] == m for f in x.get('files') or []}; n = 0
+        if m:
+            J = {j['id']: j for j in [self._need_hjob(m, f['name']) for f in e.get('files') or []] if j and self._hj_live(j)}
+            for jid, j in J.items():
+                if not any(f.get('name') in others for f in j.get('files') or []): n += self.helper_dl_stop(m, jid)
+        else:
+            for f in e.get('files') or []:
+                if f['name'] not in others and (self.dl.get(f['file']) or {}).get('state') in ('wait', 'run', 'retry'): n += 1 if self.dl_cancel(f['file']) else 0
+        if n: self.log.w(f'⬇ 「{e["wf"]}」的工作取消了：自己開始的模型下載也停掉（抓到一半的留著，下次接著抓）')
+
+    def need_list(self):
+        """主頁「製作中」那張「還缺模型」卡要的資料：只列還有工作在等的."""
+        now = time.time(); out = []
+        if not self.need: return out
+        try: NM = {x['id']: x['name'] for x in self.arch_machines()}
+        except Exception: NM = {}
+        on = None
+        for (m, wf), e in list(self.need.items()):
+            if now - e.get('seen', 0) > 20: continue
+            if m and on is None: on = bool(self.helper_seen()['on'])
+            P = e.get('prog') or {}; fs = e.get('files') or []
+            out.append({'m': m, 'mn': NM.get(m) or e.get('name') or ('幫手' if m else '這台'), 'wf': wf, 'state': e['state'],
+                        'left': round(max(0.0, self.NEED_WAIT - (now - e['t'])), 1) if e['state'] == 'count' else 0,
+                        'files': [{'name': f['name'], 'size': f['size']} for f in fs], 'unknown': list(e.get('unknown') or []), 'size': sum(f['size'] for f in fs),
+                        'pct': P.get('pct'), 'now': P.get('now') or '', 'err': e.get('err') or '', 'on': bool(not m or on)})
+        return out
+
+    def need_act(self, m, wf, op):
+        """主頁那張卡的按鈕：go＝現在下載、hold＝先不要、stop＝把正在抓的停掉."""
+        e = self.need.get((str(m or ''), str(wf or '')))
+        if e is None: raise comfy.ComfyError('這個已經不用了（模型到齊了，或工作取消了）')
+        if op == 'go':
+            if not e.get('files') or e.get('unknown'): raise comfy.ComfyError('這些模型 CR 不知道去哪下載，要自己放')
+            self._need_go(e, auto=False)
+            if e['state'] == 'fail': raise comfy.ComfyError(e['err'])
+            return '開始下載，抓完會自己開始做' if not e['m'] or self.helper_seen()['on'] else '排好了：那台的下載小程式打開就會開始抓'
+        if op == 'hold': self._need_set_hold(e, True); self.log.w(f'⬇ 「{e["wf"]}」缺的模型：按了先不要'); return '好，先不下載。工作留在排隊，要的時候按「⬇ 下載」'
+        if op == 'stop':
+            if e['m']:
+                for jid in {j['id'] for j in [self._need_hjob(e['m'], f['name']) for f in e.get('files') or []] if j and self._hj_live(j)}: self.helper_dl_stop(e['m'], jid)
+            else:
+                for f in e.get('files') or []: self.dl_cancel(f['file'])
+            self._need_set_hold(e, True); return '停了。抓到一半的留著，再按下載會接著抓'
+        raise comfy.ComfyError('不認得的動作')
+
     def _dl_pending(self, wf):
         """這個流程缺的模型裡，有沒有正在下載／排隊下載的（有 → 先跑別的，等它下載完）."""
         if not any(d['state'] in ('wait', 'run') for d in self.dl.values()): return False
@@ -3331,7 +3664,6 @@ class Engine:
         V0.1.87 同模型先跑：排隊前面幾個裡有跟剛剛同一個流程的，就先跑它（GROK 20GB 和 Qwen 互換一次要重新載入十幾秒）；
         最多連續插隊 6 次，別的流程不會一直等."""
         with self.lock: Q = list(self.gen_q)
-        skip = set()
         if len(Q) > 1:                                                       # 你臨時送的單張（不是 🧪 比較那一大批）先跑：早上比較還沒跑完也不用等
             cm = {r[0]: r[1] for r in self.db.q(f'SELECT id, cmp FROM gen_jobs WHERE id IN ({",".join("?" * len(Q))})', Q)}
             Q = [j for j in Q if not cm.get(j)] + [j for j in Q if cm.get(j)]
@@ -3343,15 +3675,16 @@ class Engine:
             if self._dsp_central():
                 import dsplink
                 kd = {j: dsplink._kind(self, w) for j, w in loc}
-        ok = []
+        ok = []; nmsg = {}
         for jid in Q:
             r = self.db.one('SELECT wf, msg, lane FROM gen_jobs WHERE id=?', (jid,))
             if r is None: break
             lane = (r['lane'] if 'lane' in r.keys() else '') or ''           # V0.4.76 指定了某台幫手 → 這台（本機）不搶。V0.4.84 那台沒開也不頂上，等它（會指定別台，多半就是這台正忙著別的事；要這台做就選「這台」或「自動」）
             if lane and lane != 'local' and lane in self._helper_urls(): continue
-            if r['wf'] in skip or self._dl_pending(r['wf']):
-                skip.add(r['wf'])
-                if r['msg'] != '等模型下載完': self.db.x("UPDATE gen_jobs SET msg='等模型下載完' WHERE id=?", (jid,))
+            nk = (r['wf'], lane == 'local')                                   # V0.4.89 這台缺模型：留在排隊，自己下載（倒數、進度寫在工作上），抓完才輪到它；別的流程先跑
+            if nk not in nmsg: nmsg[nk] = self._need_local(r['wf'], 'local' if lane == 'local' else '') or ('等模型下載完' if self._dl_pending(r['wf']) else '')
+            if nmsg[nk]:
+                if r['msg'] != nmsg[nk]: self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (nmsg[nk], jid))
                 continue
             ok.append((jid, r['wf']))
             if len(ok) >= 8 or (len(ok) == 1 and ok[0][1] == getattr(self, '_pick_wf', None)): break
@@ -3459,6 +3792,8 @@ class Engine:
                 if self.gen_q or self.gen_active: self._gen_idle_t = time.time()
                 elif time.time() - getattr(self, '_daily_ck', 0) > 60: self._daily_ck = time.time(); self._comfy_daily()   # V0.3.72 每天趁空檔重開 ComfyUI
                 if self.gen_active: self.comfy_status()                       # V0.3.71 做的時候也更新顯示卡記憶體（握手只看這份，不自己連線）
+                try: self._need_scan()                                        # V0.4.89 ⬇ 排隊的工作缺模型：倒數、自己下載、抓完自己開始
+                except Exception: self.log.err('缺模型自己下載')
                 self._mem_tick()                                              # V0.4.88 🧹 做完 1 分鐘：叫那一台的 ComfyUI 把模型清出記憶體（每台各記各的，更新／重開程式也不會忘）
                 if self.gen_q and not self.bg_pause.get('gen'):               # V0.4.68 🖥 幫手那一道：幫手有空、模型齊 → 排隊裡它跑得了的交給它。V0.4.84 不看「這台很忙自動讓路」（忙的是這台，算的是那台）——只有你按暫停才停
                     try:
@@ -3473,7 +3808,7 @@ class Engine:
                         time.sleep(3); continue
                     if self.gen_wait: self.log.w('生圖：ComfyUI 回來了，繼續'); self.gen_wait = ''
                     jid = self._gen_pick()
-                    if jid is None: time.sleep(2); continue
+                    if jid is None: time.sleep(0.5 if any(e.get('state') == 'count' for e in list(self.need.values())) else 2); continue   # 缺模型正在倒數：看勤一點，時間到就開始抓
                     if jid:
                         r = self.db.one('SELECT * FROM gen_jobs WHERE id=?', (jid,))
                         if r and r['state'] in ('wait', 'run'):
@@ -4201,6 +4536,18 @@ class Engine:
                 if not st['ok']: st = self.comfy_status(force=True)
                 if not st['ok']: raise comfy.ComfyDown(st['err'] or '連不到 ComfyUI')       # 還沒送出：放回排隊等 ComfyUI，不算失敗
             C = comfy.Comfy(st['url']); wf = self.gen_wf_load(J['wf'])
+            get_ = self._obj_info_h(C) if hu else self._obj_info(C)
+            miss = [m for m in self.gen_models(J['wf'], C, get=get_) if not m['ok']]
+            if miss:                                                         # V0.4.89 都是 CR 會下載的：不算失敗——放回排隊、自己下載，抓完再做。有不知道去哪下載的才算失敗
+                fs_, unk_ = self._need_files(hu or '', miss)
+                if fs_ and not unk_ and not J.get('cancel') and not self.stop_all:
+                    if hu: self.__dict__.get('_hcan', {}).pop((hu, J['wf']), None)
+                    else: self.__dict__.pop('_needc', None)
+                    RQ = self.__dict__.setdefault('_need_rq', {}); RQ[jid] = RQ.get(jid, 0) + 1
+                    if RQ[jid] <= 20:                                          # 保險：同一個工作一直在這裡繞（不該發生）就不要再放回去
+                        self.log.w(f'生圖：#{jid} 要做了才發現{"幫手那台" if hu else "這台"}缺模型，放回排隊、自己下載')
+                        J['requeue'] = True; raise InterruptedError
+                raise comfy.ComfyError(('幫手那台' if hu else '') + '還缺模型：' + '、'.join(m['file'] for m in miss) + ('（CR 不知道去哪下載：要在那台的 ComfyUI 自己下載）' if hu else '（CR 不知道去哪下載：要自己放進 ComfyUI 的模型資料夾）'))
             self._dsp_gate(J, C)                                             # V0.4.87 🚦 效能調度：有接上中央、而且總開關開著 → 先問可不可以算（別的軟體要整張顯示卡時在這裡等）；沒接上就直接過
             if '影片換人' in (J['wf'] or '') and self.cfg.get('h3_fine'):   # V0.4.74 精細：關掉 Turbo → 用 Full 20 步（慢、細節多）。預設關（Turbo 4 步）
                 off = 0
@@ -4208,9 +4555,6 @@ class Engine:
                     if n.get('type') == 'PrimitiveBoolean' and 'turbo' in str(n.get('title') or '').lower() and isinstance(n.get('widgets_values'), list) and n['widgets_values']:
                         n['widgets_values'][0] = False; off += 1
                 if off: self.log.w(f'生圖：#{jid} 精細模式：關掉 Turbo，改用 Full 步數（比較慢、細節多）')
-            get_ = self._obj_info_h(C) if hu else self._obj_info(C)
-            miss = [m for m in self.gen_models(J['wf'], C, get=get_) if not m['ok']]
-            if miss: raise comfy.ComfyError(('幫手那台' if hu else '') + '還缺模型：' + '、'.join(m['file'] for m in miss) + ('' if hu else '（生圖頁按「⬇ 下載缺的模型」）'))
             try: L = [x for x in json.loads(J.get('imgs') or '[]') if x] or ([J['img']] if J['img'] else [])
             except Exception: L = [J['img']] if J['img'] else []
             img = []; vid_local = None

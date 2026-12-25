@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.89",
+  "date": "2026-12-25",
+  "items": [
+   "⬇ 排了工作才發現那台沒有模型：主頁「製作中」當場出下載鈕，不用再繞去「兩台GPU」按檢查。5 秒沒動作就自己下載，抓完工作自己開始做；可以按「先不要」；同一個流程再排第二組只是排隊，不會重複下載。3060、4080 都一樣（4080 是叫它的小程式抓，那台正在算別的也會先抓）。工作取消了，它自己開始的下載也會停。「用哪台算」選 4080 時，開始前那張「還缺模型」卡看的是 4080（以前只看這台）。🗑 設定 → 模型：3060、4080 的模型檔列在同一張表，哪一台有才有那一台的刪除鈕；別的流程還在用也可以刪（之後用到會自己重新下載），排隊中、正在做的工作要用的不給刪。順手修：刪完模型，「效能」頁的「模型佔硬碟」馬上重算（以前 10 分鐘才更新，看起來像沒刪）；新模型專用的讀取節點下載好會重新問 ComfyUI|When a queued job's PC lacks models, the Comfy page now shows a download card right in 'In progress' (no detour to the Two-GPU page). It downloads by itself after 5 seconds unless you tap 'Not now', and the job starts by itself when the download finishes; queuing the same workflow again just queues, with no duplicate download. Works for this PC and the 4080 helper alike. Cancelling the job also stops a download that started by itself. With the 4080 chosen under 'Which PC', the pre-start missing-model card now checks the 4080. Settings → Models lists model files of both PCs in one table, with a delete button for each PC that has the file; files needed by queued or running jobs cannot be deleted. Fixes: model disk usage on the performance page refreshes right after a delete; custom loader nodes are re-queried after a download"
+  ]
+ },
+ {
   "version": "0.4.88",
   "date": "2026-12-25",
   "items": [

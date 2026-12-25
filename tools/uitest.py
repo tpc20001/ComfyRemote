@@ -1,5 +1,6 @@
 """真的開瀏覽器（手機大小、無頭 Chrome）把「🎨 Comfy」頁跑一次：tools/check.py 只檢查 JavaScript 文法，頁面一執行就錯（變數沒定義、順序不對）它抓不到。
 要有 Chrome 和 playwright（pip）；沒有就略過。python tools/uitest.py [截圖要存的資料夾]
+V0.4.89：⬇ 排了工作才發現缺模型——主頁當場出下載鈕、倒數、先不要、下載進度、抓完自己做完；「用哪台算」選 4080 時看的是 4080；🗑 模型頁兩台各一顆刪除。
 V0.4.87：🚦 效能調度的公版按鈕（大小顏色照公版、四種狀態）、設定頁貼網址和金鑰、金鑰不留在手機。
 V0.4.86：✨ 做完放大到 4K 的勾（沒裝／有裝 NVIDIA RTX 節點、送出帶著、真的接一個放大的工作、影片那邊沒有）。
 V0.4.85：圖片／影片兩個分頁各記各的（流程、照片、用哪台算）、「要加什麼」勾選（一個／兩個／四個分兩步／都不勾）、3D 人偶和衣服庫放進格子、整頁沒有任何 JS 錯誤。"""
@@ -178,6 +179,65 @@ def run(out=''):
                 if E.mem_last.get(''): break
                 pg.wait_for_timeout(250)
             assert E.mem_last.get(''), '🧹 要真的清'; pg.wait_for_timeout(1500); shot(pg, '12_gpu.png')
+            # V0.4.89 ⬇ 排了工作才發現缺模型：主頁「製作中」當場出卡片（倒數 → 先不要 → 下載 → 進度 → 抓完自己做完）；「用哪台算」選 4080 時開始前那張卡看的是 4080；🗑 模型頁兩台各一顆刪除
+            import importlib.util, threading
+            from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+            m2 = pathlib.Path(tempfile.mkdtemp()); h2 = pathlib.Path(tempfile.mkdtemp()); FD = ('vae', 'diffusion_models'); wd = E.data / 'workflows'
+            for x in FD: (m2 / x).mkdir(); (h2 / x).mkdir()
+            for r_ in (m2, h2): (r_ / 'vae' / 'have_v.safetensors').write_bytes(b'0' * 500)
+            (h2 / 'diffusion_models' / 'only_4080.safetensors').write_bytes(b'0' * 700)
+            I = json.load(open(KIT / 'tools' / 'testdata' / 'object_info.json', encoding='utf-8')); NC = ('UNETLoader', 'VAELoader', 'VAEDecode', 'SaveImage')
+            for c_ in NC: F.STATE['info'][c_] = I[c_]
+            for n_, u_ in (('缺測a', 'need_a.safetensors'), ('缺測h', 'need_h.safetensors')):
+                (wd / f'{n_}.json').write_text(json.dumps({'1': {'class_type': 'UNETLoader', 'inputs': {'unet_name': u_, 'weight_dtype': 'default'}}, '2': {'class_type': 'VAELoader', 'inputs': {'vae_name': 'have_v.safetensors'}},
+                    '3': {'class_type': 'VAEDecode', 'inputs': {'samples': ['1', 0], 'vae': ['2', 0]}}, '4': {'class_type': 'SaveImage', 'inputs': {'images': ['3', 0], 'filename_prefix': 'x'}}}), encoding='utf-8')
+            blob = os.urandom(200000); hits = []; slow = {'on': False}
+            class FH(BaseHTTPRequestHandler):
+                def log_message(self, *a_): pass
+                def do_GET(self):
+                    hits.append(self.path); self.send_response(200); self.send_header('Content-Length', str(len(blob))); self.end_headers()
+                    for k_ in range(0, len(blob), 20000):
+                        while slow['on']: time.sleep(0.05)
+                        try: self.wfile.write(blob[k_:k_ + 20000]); self.wfile.flush()
+                        except OSError: return
+            fsrv = ThreadingHTTPServer(('127.0.0.1', 0), FH); fsrv.daemon_threads = True; threading.Thread(target=fsrv.serve_forever, daemon=True).start()
+            sp_ = importlib.util.spec_from_file_location('fake_comfy_ui9', KIT / 'tools' / 'fake_comfy.py'); F3 = importlib.util.module_from_spec(sp_); sp_.loader.exec_module(F3)
+            p3 = port + 9; s3 = F3.serve(p3); F3.STATE['info'] = {c_: I[c_] for c_ in NC}; F3.STATE['mdirs'] = {x: str(h2 / x) for x in FD}; H3 = f'http://127.0.0.1:{p3}'
+            E.cfg.set('model_src_x', {'need_a.safetensors': ['diffusion_models', f'http://127.0.0.1:{fsrv.server_address[1]}/need_a.safetensors', len(blob)], 'need_h.safetensors': ['diffusion_models', 'https://example.invalid/need_h.safetensors', 4000]})
+            E.cfg.set('helpers', [{'url': H3, 'name': '幫手', 'gpu': 'NVIDIA GeForce RTX 4080 Laptop GPU'}]); E.__dict__.pop('_hstat', None); E.__dict__.pop('_hcan', None); E.cfg.set('arch', {})
+            F.STATE['folders'] = {x: [[str(m2 / x)], []] for x in FD}; F.STATE['mdirs'] = {x: str(m2 / x) for x in FD}; E.comfy_info.clear(); E.info_fresh.clear(); E.wf_cache.clear(); E.NEED_WAIT = 6
+            ev("()=>{LS.set('gkind','img');LS.set('glane:img','local');LS.set('gwf','缺測a');LS.set('gprompt','x');LS.set('tab','gen')}"); pg.reload(); pg.wait_for_selector('#gkind .gkb', timeout=15000); pg.wait_for_timeout(1500)
+            pg.select_option('#gw', '缺測a'); pg.wait_for_selector('#glane', timeout=8000); pg.select_option('#glane', 'local'); pg.wait_for_selector('#gmdl', timeout=8000); t = pg.inner_text('#gmod')
+            assert '還缺 1 個模型' in t and 'need_a.safetensors' in t and '不按也可以' in t, ('開始前那張卡（這台）', t)
+            n0 = top(); pg.fill('#gp', 'x'); pg.click('#ggo'); pg.wait_for_selector('#gneed .gnd[data-ns="count"]', timeout=10000); pg.wait_for_timeout(700); t = pg.inner_text('#gneed'); J = last(n0)
+            assert J['wf'] == '缺測a' and J['lane'] == 'local' and '還缺 1 個模型' in t and '秒後自己下載' in t and 'need_a.safetensors' in t and '現在下載' in t and '先不要' in t and '缺測a' in t, ('按了開始：當場出下載鈕和倒數', t)
+            assert '還缺 1 個模型' in pg.inner_text('#gj'); shot(pg, '13_need_count.png')
+            pg.click('#gneed [data-op="hold"]'); pg.wait_for_selector('#gneed .gnd[data-ns="hold"]', timeout=8000); pg.wait_for_timeout(6500); t = pg.inner_text('#gneed')
+            assert '還沒下載' in t and not hits and ev("()=>!!$('#gneed [data-op=\"go\"]')"), ('按了先不要：不會自己抓', t, hits)
+            slow['on'] = True; pg.click('#gneed [data-op="go"]'); pg.wait_for_selector('#gneed .gnd[data-ns="dl"]', timeout=10000); pg.wait_for_timeout(2300); t = pg.inner_text('#gneed')
+            assert '正在下載模型' in t and '%' in t and '停止下載' in t and '抓完會自己開始做' in t, ('下載中：有進度', t); shot(pg, '14_need_dl.png')
+            slow['on'] = False; pg.wait_for_function("()=>!document.querySelector('#gneed .gnd')", timeout=30000)
+            for _ in range(150):
+                if E.db.one('SELECT state FROM gen_jobs WHERE id=?', (J['id'],))[0] == 'done': break
+                pg.wait_for_timeout(200)
+            assert E.db.one('SELECT state FROM gen_jobs WHERE id=?', (J['id'],))[0] == 'done' and hits == ['/need_a.safetensors'] and (m2 / 'diffusion_models' / 'need_a.safetensors').exists(), ('抓完自己做完；只抓一次', hits)
+            # 「用哪台算」選 4080：開始前那張卡看的是 4080 缺什麼、按鈕是叫 4080 下載
+            pg.select_option('#gw', '缺測h'); pg.wait_for_timeout(600); pg.select_option('#glane', H3); pg.wait_for_selector('#gmdlh', timeout=10000); t = pg.inner_text('#gmod')
+            assert '4080 還缺 1 個模型' in t and 'need_h.safetensors' in t and '叫 4080 現在下載' in t and '下載小程式還沒開' in t, ('開始前那張卡（4080）', t); shot(pg, '15_need_4080.png')
+            pg.click('#gmdlh'); pg.wait_for_timeout(1500); DJ = E._hj().get(H3) or []; assert len(DJ) == 1 and DJ[0]['kind'] == 'download' and DJ[0]['files'][0]['name'] == 'need_h.safetensors' and '那台正在抓' in pg.inner_text('#gmod'), DJ
+            E.helper_dl_stop(H3); pg.select_option('#glane', 'local'); pg.wait_for_timeout(400)
+            # 🗑 模型頁：兩台都列；哪一台有，才有那一台的刪除鈕
+            dlg = []; pg.on('dialog', lambda dg: dlg.append(dg.message)); E.cfg.set('dsp_machine', '3060')   # 真的那台設定裡寫的就是 3060
+            ev("()=>dspSet()"); pg.wait_for_timeout(500); ev("()=>{S.scat='mdl';drawSetCat()}"); pg.wait_for_selector('[data-mdm]', timeout=10000)
+            rows = lambda: {r_[0]: r_[1] for r_ in ev("()=>[...document.querySelectorAll('.mdlr')].map(r=>[r.querySelector('b').textContent,r.querySelector('.row:last-child').textContent.replace(/\\s+/g,' ').trim()])")}
+            R = rows(); shot(pg, '16_mdl.png')
+            assert R['need_a.safetensors'] == '🗑 刪 3060 的' and R['only_4080.safetensors'] == '🗑 刪 4080 的' and R['have_v.safetensors'] == '🗑 刪 3060 的🗑 刪 4080 的', ('哪一台有才有那一台的刪除鈕', R)
+            assert '3060、4080 都列在這裡' in pg.inner_text('#sbody')
+            pg.click('.mdlr:has-text("only_4080.safetensors") [data-mdm]'); pg.wait_for_function("()=>[...document.querySelectorAll('.mdlr')].some(r=>r.textContent.includes('only_4080')&&r.textContent.includes('排好要刪了'))", timeout=10000)
+            assert E._hj()[H3][-1]['kind'] == 'delete' and E._hj()[H3][-1]['files'][0]['name'] == 'only_4080.safetensors' and '確定刪掉 4080 的「only_4080.safetensors」' in dlg[-1], (E._hj()[H3][-1], dlg[-1:])
+            pg.click('.mdlr:has-text("need_a.safetensors") [data-mdm=""]'); pg.wait_for_function("()=>![...document.querySelectorAll('.mdlr')].some(r=>r.textContent.includes('need_a.safetensors'))", timeout=10000)
+            assert not (m2 / 'diffusion_models' / 'need_a.safetensors').exists() and (m2 / 'vae' / 'have_v.safetensors').exists() and '缺測a' in dlg[-1] and '會自己重新下載' in dlg[-1] and '確定刪掉 3060 的' in dlg[-1], dlg[-1:]
+            shot(pg, '17_mdl_after.png'); del E.NEED_WAIT; fsrv.shutdown(); s3.shutdown(); s3.server_close()
             dsplink.stop(); br.close()
         assert not errs, ('頁面有 JS 錯誤', errs[:5])
     finally:

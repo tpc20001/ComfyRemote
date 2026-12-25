@@ -14,6 +14,18 @@ def png(w=8, h=8, rgb=(200, 50, 90)):
     return b'\x89PNG\r\n\x1a\n' + ch(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + ch(b'IDAT', zlib.compress(raw)) + ch(b'IEND', b'')
 
 
+MEXT = ('.safetensors', '.gguf', '.ckpt', '.pt', '.pth', '.bin', '.sft')
+DYN = {'UNETLoader': ('unet_name', 'diffusion_models'), 'VAELoader': ('vae_name', 'vae'), 'CLIPLoader': ('clip_name', 'text_encoders'), 'CheckpointLoaderSimple': ('ckpt_name', 'checkpoints'), 'LoraLoaderModelOnly': ('lora_name', 'loras')}
+
+
+def mfiles(kind):
+    """V0.4.89 STATE['mdirs']＝{種類: 資料夾}：照資料夾「現在」有的檔回（真的 ComfyUI 就是這樣：檔案放進去、刪掉，清單馬上跟著變）。沒設這一種回 None."""
+    import os
+    d = (STATE.get('mdirs') or {}).get(kind)
+    if d is None: return None
+    return sorted(os.path.relpath(os.path.join(r, f), d) for r, _d, L in os.walk(d) for f in L if f.lower().endswith(MEXT))
+
+
 def ws_send(cid, obj):
     s = STATE['ws'].get(cid)
     if not s: return
@@ -76,8 +88,13 @@ class H(BaseHTTPRequestHandler):
             b = json.dumps(t).encode(); self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b); return
         if u.path == '/internal/folder_paths': return self._j(STATE.get('folders') or {})
         if u.path == '/system_stats': return self._j({'system': {'comfyui_version': '0.9.9-fake'}, 'devices': [{'name': 'Fake GPU', 'vram_total': 24e9, 'vram_free': 20e9}]})
+        if u.path.startswith('/models/'):                                    # V0.4.89 這台有哪些模型檔（模型頁「哪一台有」用）
+            L = mfiles(unquote(u.path[len('/models/'):])); return self._j(L) if L is not None else self._j({'error': 'nf'}, 404)
         if u.path.startswith('/object_info/'):
-            c = unquote(u.path.split('/')[-1]); return self._j({c: STATE['info'][c]} if c in STATE['info'] else {})
+            c = unquote(u.path.split('/')[-1]); v = STATE['info'].get(c)
+            if v is not None and c in DYN and mfiles(DYN[c][1]) is not None:    # 讀模型的節點：下拉選單照資料夾現在的樣子
+                v = json.loads(json.dumps(v)); v.setdefault('input', {}).setdefault('required', {})[DYN[c][0]] = [mfiles(DYN[c][1]), {}]
+            return self._j({c: v} if c in STATE['info'] else {})
         if u.path.startswith('/history/'):
             pid = u.path.split('/')[-1]; h = STATE['hist'].get(pid); return self._j({pid: h} if h else {})
         if u.path == '/queue': return self._j({'queue_running': [[0, STATE['running'], {}, {}, []]] if STATE['running'] else [], 'queue_pending': []})

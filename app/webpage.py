@@ -959,7 +959,7 @@ const SNOW=()=>Date.now()/1000+GOFF;
 setInterval(()=>{if(document.hidden)return;$$('img.gpv[data-pv]').forEach(im=>{const u=U('/api/gen_prev',{id:im.dataset.pv,t:Date.now()});fetch(u,{headers:{'x-app-token':TOK}}).then(r=>r.status===200?r.blob():null).then(b=>{if(!b)return;const o=GPVU[im.dataset.pv];GPVU[im.dataset.pv]=URL.createObjectURL(b);$$(`img.gpv[data-pv="${im.dataset.pv}"]`).forEach(x=>{x.src=GPVU[im.dataset.pv];x.style.display=''});if(o)setTimeout(()=>URL.revokeObjectURL(o),5000)}).catch(()=>{})})},2500);const GPVU={};
 // V0.3.08 失敗原因白話＋下一步
 function gFailTip(m){m=String(m||'');const T=[[/out of memory|OOM|記憶體不足|CUDA error|allocate/i,'顯示卡記憶體不夠：畫質改 ⚡ 快、影片改短一點（3～4 秒）再跑；或先關掉電腦上其他吃顯卡的程式'],
-  [/缺模型|missing|not found.*safetensors|找不到模型/i,'模型還沒下載：生圖頁流程下面有「⬇ 下載缺的模型」'],[/連不到|ComfyDown|Connection|refused/i,'電腦上的 ComfyUI 沒開或當掉了：打開 Comfy Desktop，工作會自動接著跑'],
+  [/缺模型|missing|not found.*safetensors|找不到模型/i,'少了模型：按「再跑一次」——知道去哪下載的會自己下載、抓完自己做；不知道的要自己放進那台 ComfyUI 的模型資料夾'],[/連不到|ComfyDown|Connection|refused/i,'電腦上的 ComfyUI 沒開或當掉了：打開 Comfy Desktop，工作會自動接著跑'],
   [/沒有這些節點|自訂節點/,'ComfyUI 少了這個流程要的節點：更新 ComfyUI，或到 設定 → 流程 重抓範本'],[/超過 \d+ 分鐘/,'跑太久被停掉：影片改短、畫質改快，或到 設定 → ComfyUI 把逾時調長'],[/照片不見了/,'照片被刪掉了：重新選一次']];
   const t=T.find(([re])=>re.test(m));return t?`<div class="mu" style="font-size:12.5px;margin-top:2px">💡 ${t[1]}</div>`:''}
 function gBar(j){const p=j.prog||0,est=j.est&&j.est.sec&&j.prog_how==='time'?j.est.sec:'';
@@ -1189,7 +1189,7 @@ async function gLane(){const box=$('#glanebar');if(!box)return;
   const LK='glane:'+GKIND,cur=LS.get(LK,'');   // V0.4.85 圖片、影片各記各的
   box.innerHTML=`<span class="mu">用哪台算</span><select id="glane" class="gsel"><option value="">自動（有空的先跑）</option><option value="local">🖥 這台（${esc(gGpuS(GLME.gpu)||'本機')}）</option>${GLANES.map(h=>`<option value="${esc(h.url)}">${esc(gLaneNm(h))}${h.online?'':'（現在沒開）'}</option>`).join('')}</select>`;
   const s=$('#glane');s.value=cur;if(s.value!==cur){s.value='';LS.set(LK,'')}   // 存的幫手已經移除 → 回自動
-  s.onchange=()=>{LS.set(LK,s.value);const hp=s.value&&s.value!=='local';toast('用哪台算：'+s.selectedOptions[0].textContent+(hp?'。這台再忙也會交過去；那台沒開就等它，不會改成這台算':''),hp?4500:1400)}}
+  s.onchange=()=>{LS.set(LK,s.value);gModels();const hp=s.value&&s.value!=='local';toast('用哪台算：'+s.selectedOptions[0].textContent+(hp?'。這台再忙也會交過去；那台沒開就等它，不會改成這台算':''),hp?4500:1400)}}
 // V0.2.38 影片長度快選：3／4／6／8 秒（H3 越長越久、越吃記憶體；先用短的試動作）
 function gDur(){const box=$('#gdur');if(!box)return;let it=null;GDEF.forEach(g=>g.items.forEach(x=>{if(!it&&/duration|影片長度/i.test(x.id+' '+x.label)&&!/影片前幾秒/.test(x.label)&&(x.type==='int'||x.type==='float'))it=x}));
   if(!it){box.innerHTML='';return}const O=LS.get(PK(),{}),d=+it.value,cur=it.id in O?+O[it.id]:d;
@@ -1214,15 +1214,24 @@ async function shrink(file){const mp=+GMP||0;let bmp;
   return await new Promise(ok=>c.toBlob(ok,'image/jpeg',0.92))}
 // ---- ⬇ 這個流程缺哪些模型（問 ComfyUI 有沒有這個檔名，不翻你的資料夾）；可以一鍵下載到 ComfyUI 的模型資料夾
 let GMT=null;
-async function gModels(){const box=$('#gmod');if(!box)return;const wf=$('#gw').value;clearTimeout(GMT);let r;try{r=await api(U('/api/models',{wf}))}catch(e){return}
-  if(!r.ok||$('#gw').value!==wf){box.innerHTML='';return}const M=r.items||[],miss=M.filter(m=>!m.ok),run=M.some(m=>m.dl&&(m.dl.state==='run'||m.dl.state==='wait'||m.dl.state==='retry'));
+const gLaneV=()=>{const e=$('#glane');return e?e.value:LS.get('glane:'+GKIND,'')};   // 「用哪台算」現在選的（選單還沒畫出來就看上次記的）
+async function gModels(){const box=$('#gmod');if(!box)return;const wf=$('#gw').value,ln=gLaneV(),hp=!!ln&&ln!=='local';clearTimeout(GMT);let r;try{r=await api(U('/api/models',hp?{wf,m:ln}:{wf}))}catch(e){return}
+  if(!r.ok||$('#gw').value!==wf||gLaneV()!==ln){box.innerHTML='';return}
+  if(r.m){   // V0.4.89 「用哪台算」選了幫手：這裡看的是那一台缺什麼，按鈕也是叫那一台下載（以前只看這台，選 4080 也會叫你下載到這台）
+    const H=r.items||[],hc=H.filter(m=>m.known&&!m.live),hl=H.some(m=>m.live),hg=hc.reduce((a,m)=>a+(m.size||0),0);if(r.off||!H.length){box.innerHTML='';return}
+    box.innerHTML=`<div class="bgsC"><div class="bgsCH"><b>⚠ ${esc(r.mn)} 還缺 ${H.length} 個模型</b></div>${H.map(m=>`<div class="bgsI"><i>${m.live?'⬇':'·'}</i><div class="bgsT"><b>${esc(m.file)}</b><small>${esc(m.folder||'')}${m.size?' · '+fmtB(m.size):''}${m.live?' · 那台正在抓':''}${m.known?'':' · 不知道去哪下載，要在那台的 ComfyUI 自己下載'}</small></div></div>`).join('')}
+      ${hc.length?`<button class="pill acc" id="gmdlh" style="margin-top:6px">⬇ 叫 ${esc(r.mn)} 現在下載（約 ${fmtB(hg)}）</button>`:''}
+      <div class="mu" style="margin-top:4px">${H.every(m=>m.known)?'不按也可以：按「開始」後幾秒會自己叫它下載，抓完自己開始做。':'有不知道去哪下載的：要先在那台放好才跑得了。'}${r.on?'':'<br><span style="color:var(--orange)">那台的下載小程式還沒開：到那台點兩下 run_dl_helper.bat。</span>'}</div></div>`;
+    const hb=$('#gmdlh');if(hb)hb.onclick=async()=>{hb.disabled=true;const x=await api('/api/helpers',{a:'dl',url:ln,wf});toast(x.ok===false?(x.message||'失敗'):(x.queued?`排了 ${x.queued} 個。`+(x.on?'那台馬上開始抓':'那台的下載小程式打開就會開始抓'):'已經在排／下載中了'),6000);gModels()};
+    if(hl)GMT=setTimeout(()=>{if(CUR==='gen')gModels()},5000);return}
+  const M=r.items||[],miss=M.filter(m=>!m.ok),run=M.some(m=>m.dl&&(m.dl.state==='run'||m.dl.state==='wait'||m.dl.state==='retry'));
   if(!miss.length){box.innerHTML='';return}
   const can=miss.filter(m=>m.known&&!(m.dl&&(m.dl.state==='run'||m.dl.state==='wait'||m.dl.state==='retry'))),gb=can.reduce((a,m)=>a+(m.size||0),0);
   box.innerHTML=`<div class="bgsC"><div class="bgsCH"><b>⚠ 這個流程還缺 ${miss.length} 個模型</b></div>${miss.map(m=>{const d=m.dl||{};const p=d.size?Math.min(100,(d.got||0)/d.size*100):0;
     return `<div class="bgsI ${d.state==='run'?'run':''}"><i>${d.state==='done'?'✔':d.state==='run'?'⬇':d.state==='fail'?'✖':'·'}</i><div class="bgsT"><b>${esc(m.file)}</b><small>${esc(m.folder)}${m.size?' · '+fmtB(m.size):''}${d.msg?' · '+esc(d.msg):''}${m.known?'':' · 不知道去哪下載，請自己放進 ComfyUI'}</small>${d.state==='run'?`<u><s style="width:${p}%"></s></u>`:''}</div>${d.state==='run'?`<button data-mc="${esc(m.file)}">停</button>`:''}</div>`}).join('')}
     ${can.length&&r.disk?`<div style="margin-top:6px;font-size:13px">💾 模型硬碟剩 <b>${fmtB(r.disk.free)}</b>，要下載約 <b>${fmtB(gb)}</b>${r.disk.free<gb+5e9?' <b style="color:var(--bad,#ff4d6d)">→ 空間不夠，先清一些再下載</b>':r.disk.free<gb+30e9?' <span style="color:var(--warn,#f0ad4e)">→ 下載完會剩不多</span>':' ✔ 夠用'}</div>`:''}
-    ${can.length?`<button class="pill acc" id="gmdl" style="margin-top:6px">⬇ 下載缺的模型（約 ${fmtB(gb)}，下載到 ComfyUI 的模型資料夾）</button>`:''}<div class="mu" style="margin-top:4px">下載在電腦上跑，手機可以關掉；中斷了再按會接著下載。進度也在「🖥 背景」。</div></div>`;
-  const b=$('#gmdl');if(b)b.onclick=async()=>{const x=await api('/api/models',{a:'dl',files:can.map(m=>m.file)});toast(x.message||'失敗');gModels()};
+    ${can.length?`<button class="pill acc" id="gmdl" style="margin-top:6px">⬇ 下載缺的模型（約 ${fmtB(gb)}，下載到 ComfyUI 的模型資料夾）</button>`:''}<div class="mu" style="margin-top:4px">${miss.every(m=>m.known)?'不按也可以：按「開始」後幾秒會自己下載，抓完自己開始做。<br>':''}下載在電腦上跑，手機可以關掉；中斷了再按會接著下載。進度也在「🖥 背景」。</div></div>`;
+  const b=$('#gmdl');if(b)b.onclick=async()=>{const x=await api('/api/models',{a:'dl',files:can.map(m=>m.file),wf});toast(x.message||'失敗');gModels()};
   $$('[data-mc]',box).forEach(x=>x.onclick=async()=>{await api('/api/models',{a:'cancel',file:x.dataset.mc});gModels()});
   if(run)GMT=setTimeout(()=>{if(CUR==='gen')gModels()},3000)}
 function gOne(name){GIMGS=name?[name]:[];GFILES=[];LS.set('gimgs',GIMGS)}
@@ -1580,7 +1589,7 @@ async function mxGo(){const A=mxOn(),miss=A.filter(k=>!MX[k].img),nm=k=>MXF.find
     {const UPV=gUpVal();if(UPV)body.up=UPV}
     const r=await api('/api/gen_run',body);
     toast(r.ok?`✔ ${r.message}（${A.map(nm).join('＋')}）${P[1]?'；第一步做完會自動接第二步':''}，電腦開始跑`:(r.message||'失敗'),r.ok?4000:6000);
-    if(r.ok){LS.set('gprompt',$('#gp').value);gJobs();gPl()}
+    if(r.ok){LS.set('gprompt',$('#gp').value);gSoon();gPl()}
   }catch(e){toast('失敗：'+e.message,5000)}finally{b.disabled=false}}
 // 早安提示：有比較做完了還沒看 → 上面一條橫幅，點了直接去打分數
 async function gNews(){const r=await api(U('/api/cmp',{a:'runs'}));const b=$('#gnews');if(!r.ok||!b)return;const seen=LS.get('cmp_seen',0);
@@ -1626,7 +1635,7 @@ async function gGo(){if(mxOn().length)return mxGo();const w=gWf();if(!w.name)ret
       const IG=IMO?body.imgs.map(x=>[x]):[body.imgs],IM0=body.imgs,MK0=body.masks;
       for(const ig of IG){for(const q of PL){body.prompt=q+KP;body.imgs=ig;if(IMO){body.masks={};for(const n of ig)if(MK0[n])body.masks[n]=MK0[n]}const MANY=WL.length>1||PL.length>1;if(MANY&&J0)body.join=J0;r=await api('/api/gen_run',body);if(!r.ok)break;tot+=(r.ids||[]).length;if(MANY&&!J0)J0=(r.ids||[])[0]||0}if(!r.ok)break}body.imgs=IM0;body.masks=MK0;if(!r.ok)break}
     if(r.ok&&WL.length>1)r.message=`兩個流程都排了，共 ${tot} 張（快的先跑）`;
-    toast(r.ok?(PL.length>1?`✔ ${PL.length} 篇文字 × 照片，共排了 ${tot} 個工作`:'✔ '+r.message)+'，電腦開始跑':(r.message||'失敗'),r.ok?3000:6000);if(r.ok){LS.set('gprompt',p);gJobs();gPl()}}catch(e){toast('失敗：'+e.message,5000)}finally{b.disabled=false}}
+    toast(r.ok?(PL.length>1?`✔ ${PL.length} 篇文字 × 照片，共排了 ${tot} 個工作`:'✔ '+r.message)+'，電腦開始跑':(r.message||'失敗'),r.ok?3000:6000);if(r.ok){LS.set('gprompt',p);gSoon();gPl()}}catch(e){toast('失敗：'+e.message,5000)}finally{b.disabled=false}}
 /* V0.3.38 多篇文字：有空行 → 用空行分篇（一篇可以有好幾行）；沒有空行 → 跟以前一樣每一行一篇。最多 50 篇 */
 function gSplit(p){p=String(p||'').replace(/\r/g,'');const B=/\n[ \t]*\n/.test(p)?p.split(/\n[ \t]*\n+/):p.split('\n');return B.map(x=>x.trim()).filter(Boolean)}
 function gMlInfo(){gFit();const e=$('#gmln');if(!e)return;const on=$('#gml')&&$('#gml').checked,n=on?gSplit($('#gp').value).length:0,ni=GIMGS.length+GFILES.length;
@@ -1664,8 +1673,28 @@ function gWaitBan(j){const e=$('#gwaitb');if(!e)return;const st=(j.jobs||[]).fil
   if($('#gwES'))$('#gwES').onclick=async()=>{const v=$('#gwE').value.trim().replace(/^"|"$/g,'');if(!v)return;await setVal('comfy_exe',v);const r=await api('/api/gen_act',{a:'launch',id:0});toast(r.message||'',5000);gJobs()};   // V0.3.73
   if($('#gwR'))$('#gwR').onclick=async()=>{const r=await api('/api/gen_act',{a:'recheck',id:0});toast(r.message||'',4000);gJobs()};
   if($('#gwP'))$('#gwP').onclick=async()=>{const r=await api('/api/bgctl',{a:'pause',k:'gen'}).catch(()=>null);toast(r&&r.ok!==false?'⏸ 生圖暫停了（上面「背景」可以繼續）':'到上面「背景」按暫停',4000);gJobs()}}
+/* V0.4.89 ⬇ 排隊的工作還缺模型：這裡當場下載，不用繞去「兩台GPU」。幾秒沒動作就自己下載，抓完工作自己開始；同一個流程再排第二組只是排隊，不會重複下載 */
+let GND={},GNDL='',GNDX=[];
+function gNeedTick(){$$('[data-ncd]').forEach(el=>{const s=Math.min(5,Math.ceil(((GND[el.dataset.ncd]||0)-Date.now())/1000));el.textContent=s>0?s+' 秒後自己下載':'開始下載…'})}
+const gSoon=()=>{gJobs();setTimeout(()=>{if(CUR==='gen')gJobs()},800);setTimeout(()=>{if(CUR==='gen')gJobs()},1700)};   // 剛排好工作：馬上多看兩次（缺模型的那張卡 1 秒內就出來，不用等下一輪）
+setInterval(()=>{if(CUR==='gen'&&!document.hidden&&GNDL)gNeedTick()},500);
+function gNeed(j){const e=$('#gneed');if(!e)return;const L=j.need||[];GNDX=L;if(!L.length){if(GNDL){GNDL='';e.innerHTML=''}GND={};return}
+  const key=x=>x.m+'|'+x.wf,now=Date.now(),K={};for(const x of L){if(x.state!=='count')continue;const k=key(x),t=now+x.left*1000;K[k]=GND[k]&&Math.abs(GND[k]-t)<1500?GND[k]:t}GND=K;
+  const B=(i,op,t,c)=>`<button class="pill ${c||''}" data-nd="${i}" data-op="${op}">${t}</button>`;
+  const h=L.map((x,i)=>{const who=esc(x.mn),n=x.files.length+x.unknown.length,sz=x.size?`（約 ${fmtB(x.size)}）`:'';let hd,bd,bt='';
+    if(x.state==='count'){hd=`⬇ ${who} 還缺 ${n} 個模型${sz}`;bd=`<b data-ncd="${esc(key(x))}" style="color:var(--orange)"></b>，抓完會自己開始做。`;bt=B(i,'go','⬇ 現在下載','acc')+B(i,'hold','先不要')}
+    else if(x.state==='dl'){hd=`⬇ ${who} 正在下載模型${x.pct!=null?' '+x.pct+'%':''}`;bd=(x.on?esc(x.now||'排隊中，馬上開始'):'<span style="color:var(--orange)">那台的下載小程式沒開：到那台點兩下 run_dl_helper.bat 就會開始抓。</span>')+'<br>抓完會自己開始做，手機可以關掉。';bt=B(i,'stop','⏹ 停止下載')}
+    else if(x.state==='hold'){hd=`⏸ ${who} 還缺 ${n} 個模型${sz}，還沒下載`;bd='工作留在排隊。按下載，抓完會自己開始做。';bt=B(i,'go','⬇ 下載','acc')}
+    else if(x.state==='fail'){hd=`✖ ${who} 的模型下載失敗`;bd=`<span style="color:var(--red)">${esc(x.err)}</span>`;bt=B(i,'go','⬇ 再下載','acc')}
+    else{hd=`⚠ ${who} 還缺模型，不知道去哪下載`;bd=x.m?'要在那台的 ComfyUI 自己下載（範本頁按「全部下載」）。放好後工作會自己開始。':'要自己放進 ComfyUI 的模型資料夾。'}
+    return `<div class="gfin gnd" data-ns="${x.state}" style="border-color:var(--orange);margin-bottom:10px"><div class="h"><b style="white-space:normal">${hd}</b></div><div class="mu" style="font-size:13px;margin-top:4px">「${esc(x.wf)}」要用。${bd}</div>
+      ${x.state==='dl'&&x.pct!=null?`<div style="height:6px;border-radius:3px;background:rgba(127,127,127,.25);margin-top:6px;overflow:hidden"><div style="height:100%;width:${x.pct}%;background:#3fb6f2"></div></div>`:''}
+      <div class="mu" style="font-size:12px;word-break:break-all;margin-top:4px">${x.files.map(f=>esc(f.name)+(f.size?'　'+fmtB(f.size):'')).concat(x.unknown.map(u=>esc(u)+'（不知道去哪下載）')).join('<br>')}</div>
+      ${bt?`<div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">${bt}</div>`:''}</div>`}).join('');
+  if(h!==GNDL){GNDL=h;e.innerHTML=h;$$('[data-nd]',e).forEach(b=>b.onclick=async()=>{const x=GNDX[+b.dataset.nd];if(!x)return;b.disabled=true;const r=await api('/api/models',{a:'need',m:x.m,wf:x.wf,op:b.dataset.op});toast(r.message||(r.ok?'好了':'失敗'),r.ok?3500:7000);GNDL='';gJobs()})}
+  gNeedTick()}
 async function gCRestart(){if(!confirm('重開電腦上的 ComfyUI？\n（先關掉、再打開，大約 1～2 分鐘；正在做的會放回排隊，好了自動接著做。只重開，不更新）'))return;const r=await api('/api/gen_act',{a:'crestart',id:0});toast(r.message||'',6000);gJobs()}   // V0.3.72
-async function gJobs(){const fs=LS.get('feedid',null);const j=await api(U('/api/gen',{fs:fs==null?1:fs}));if(j.ok)fbSet(j);if(j.ok&&j.upm&&(!!j.upm.rtx!==!!GUPM.rtx||j.upm.side!==GUPM.side)){GUPM=j.upm;if($('#gup'))gUp()}if(j.ok&&j.feed){if(fs!=null&&j.feed.items.length){const n0=GIMGS.length;for(const x of j.feed.items)if(!GIMGS.includes(x))GIMGS.push(x);const add=GIMGS.length-n0;if(add){LS.set('gimgs',GIMGS);if(CUR==='gen')gPrev();toast(`📥 下載好 ${add} 張照片，加進生圖了（共 ${GIMGS.length} 張）`,5000)}}LS.set('feedid',j.feed.last)}if(!j.ok||!$('#gj'))return;{const b=$('#gcrs');if(b){b.style.display=j.cexe&&((j.jobs||[]).some(x=>x.state==='run'||x.state==='wait')||j.wait)?'':'none';b.disabled=!!j.crs;b.textContent=j.crs?'🔄 重開中…':'🔄 重開 ComfyUI';b.onclick=gCRestart}}GJ=j.jobs||[];GQS=j.qsum||{n:0,b:{}};GBSEEN=new Set();gWaitBan(j);GOFF=(j.now||Date.now()/1000)-Date.now()/1000;const c=j.comfy||{};
+async function gJobs(){const fs=LS.get('feedid',null);const j=await api(U('/api/gen',{fs:fs==null?1:fs}));if(j.ok)fbSet(j);if(j.ok&&j.upm&&(!!j.upm.rtx!==!!GUPM.rtx||j.upm.side!==GUPM.side)){GUPM=j.upm;if($('#gup'))gUp()}if(j.ok&&j.feed){if(fs!=null&&j.feed.items.length){const n0=GIMGS.length;for(const x of j.feed.items)if(!GIMGS.includes(x))GIMGS.push(x);const add=GIMGS.length-n0;if(add){LS.set('gimgs',GIMGS);if(CUR==='gen')gPrev();toast(`📥 下載好 ${add} 張照片，加進生圖了（共 ${GIMGS.length} 張）`,5000)}}LS.set('feedid',j.feed.last)}if(!j.ok||!$('#gj'))return;{const b=$('#gcrs');if(b){b.style.display=j.cexe&&((j.jobs||[]).some(x=>x.state==='run'||x.state==='wait')||j.wait)?'':'none';b.disabled=!!j.crs;b.textContent=j.crs?'🔄 重開中…':'🔄 重開 ComfyUI';b.onclick=gCRestart}}GJ=j.jobs||[];GQS=j.qsum||{n:0,b:{}};GBSEEN=new Set();gWaitBan(j);gNeed(j);GOFF=(j.now||Date.now()/1000)-Date.now()/1000;const c=j.comfy||{};
   const gpu=String(c.gpu||'').replace(/^cuda:\d+\s*/,'').replace(/\s*:\s*cuda\w*$/i,'').replace(/^NVIDIA\s+/,'').replace(/^GeForce\s+/,'');
   $('#gst').innerHTML=c.ok?`<span class="ok"><i></i>ComfyUI ${esc(c.ver||'')}</span>${gpu?`<span title="${esc(c.gpu)}">🎮 ${esc(gpu)}</span>`:''}${c.vram&&c.vram[1]?`<span>VRAM 剩 ${fmtB(c.vram[0])}</span>`:''}`:`<span class="bad"><i></i>連不到 ComfyUI</span>`;
   $('#gerr').innerHTML=(c.ok?'':`<div class="mu" style="color:var(--orange)">電腦上的 ComfyUI 要開著；工作會先排隊，ComfyUI 一開就自動接著跑</div>`)+(j.paused?'<div style="color:var(--orange)">⏸ 生圖在「後台」被暫停了</div>':'');
@@ -1712,7 +1741,7 @@ async function rGen(again){if(again)return gJobs();
   <div class="mu" id="gh3" style="display:none"><a href="javascript:void(0)" id="gh3b">📝 插入 H3 提示詞格式</a>　分鏡＋對白＋聲音寫在一起；英文描述效果最好，對白可以用中文</div>
   <details id="gnd"><summary class="mu">＋ 負面提示詞</summary><textarea id="gn" rows="2"></textarea></details></section>
   <div class="ggobar"><button class="ggo" id="ggo">▶ 開始</button></div>
-  <section class="gcard" id="gjsec"><div class="ghd"><b style="white-space:nowrap">⏳ 製作中</b><span class="grow"></span><button class="gclr" id="gcrs" style="display:none;white-space:nowrap;margin-right:6px" title="ComfyUI 卡住（例如跳出更新視窗）時：關掉再打開，正在做的會放回排隊、好了自動接著做">🔄 重開 ComfyUI</button><button class="gclr" id="gcanall" style="display:none;white-space:nowrap">⏹ 全取消</button></div><div class="mu" id="geta" style="margin:-4px 0 8px">做好的在「歷史紀錄」</div><div id="gj"></div><div id="gdone"></div></section><div style="text-align:center;margin:4px 0 18px"><button class="gclr" id="greset" title="照片、提示詞、局部、參考圖、兩個都跑、保持臉不變都清掉（流程和畫質留著）">🧹 全部重來</button></div></div>`;
+  <section class="gcard" id="gjsec"><div class="ghd"><b style="white-space:nowrap">⏳ 製作中</b><span class="grow"></span><button class="gclr" id="gcrs" style="display:none;white-space:nowrap;margin-right:6px" title="ComfyUI 卡住（例如跳出更新視窗）時：關掉再打開，正在做的會放回排隊、好了自動接著做">🔄 重開 ComfyUI</button><button class="gclr" id="gcanall" style="display:none;white-space:nowrap">⏹ 全取消</button></div><div class="mu" id="geta" style="margin:-4px 0 8px">做好的在「歷史紀錄」</div><div id="gneed"></div><div id="gj"></div><div id="gdone"></div></section><div style="text-align:center;margin:4px 0 18px"><button class="gclr" id="greset" title="照片、提示詞、局部、參考圖、兩個都跑、保持臉不變都清掉（流程和畫質留著）">🧹 全部重來</button></div></div>`;
   GLAST='';$('#gp').value=LS.get('gprompt','');$('#gp').oninput=()=>{LS.set('gprompt',$('#gp').value);gMlInfo();pkPrev()};$('#gml').onchange=()=>{LS.set('gml',$('#gml').checked);gMlInfo();pkPrev()};$('#gord').onclick=()=>{const c=LS.get('gorder','txt');LS.set('gorder',c==='txt'?'img':c==='img'?'pair':'txt');gMlInfo();gGoLbl&&gGoLbl();toast($('#gord').textContent,2500)};setTimeout(gMlInfo,50);if(PKL){pkDraw();pdDraw();pkPrev()}else pkLoad();setTimeout(gTabs,60);gPl();gTpl();gRef();gMaskLoad();gTour();
   $('#greset').onclick=()=>{if(!confirm('全部重來？照片、提示詞、局部、參考圖、兩個都跑、保持臉不變都清掉（流程和畫質留著）'))return;
     GIMGS=[];GFILES=[];LS.set('gimgs',[]);GMASK.clear();LS.set('gmask',{});GREF=null;LS.set('gref','');LS.set('gboth',false);LS.set('gkeep',false);LS.set('gml',false);MXF.forEach(([k])=>{MX[k]={on:false,img:''}});mxSave();
@@ -2799,19 +2828,21 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
   if(c==='mdl'){sb.innerHTML='<h2 class="stt">💾 模型</h2><div class="empty">讀取中…（ComfyUI 要開著）</div>';const r=await api('/api/mdl');if(S.scat!=='mdl')return;
     if(!r.ok){sb.innerHTML=`<h2 class="stt">💾 模型</h2><div class="empty">${esc(r.message||'讀不到')}</div>`;return}
     /* V0.4.88 📦 封存：3060、4080 同一種方式。勾流程 → 看會刪什麼 → 封存；下面「封存的」可以還原 */
-    const F=r.files||[],MS=r.ms||[],W=r.wfs||[],un=F.filter(f=>!f.used.length),nm=id=>(MS.find(m=>m.id===id)||{}).name||'幫手';let flt=LS.get('mdl_flt','all'),SEL=[],OP='';
+    const F=r.files||[],MS=r.ms||[],HS=r.hs||[],W=r.wfs||[],un=F.filter(f=>!f.used.length),FL=F.filter(f=>(f.on||['']).includes('')),nm=id=>(MS.find(m=>m.id===id)||{}).name||'幫手',dn=id=>{const n=nm(id);return /^[\w ]+$/.test(n)?' '+n+' 的':n+'的'};let flt=LS.get('mdl_flt','all'),SEL=[],OP='',CURL=[];
     const act=W.filter(w=>!w.hide),old=W.filter(w=>w.arch.length),where=w=>w.arch.length&&!w.hide?`<small style="color:var(--orange)">（${w.arch.map(nm).map(esc).join('、')} 的已經刪了）</small>`:'';
-    const draw=()=>{const L=flt==='un'?un:F;sb.innerHTML=`<h2 class="stt">💾 模型</h2>
+    const draw=()=>{const L=CURL=flt==='un'?un:F;sb.innerHTML=`<h2 class="stt">💾 模型</h2>
       <section class="ssec"><h3>📦 封存不要的</h3><div class="srow"><small>勾不要用的流程，按「封存」。主頁就不會看到它，只有它在用的模型會刪掉；別的流程也要用的先留著，等那個也封存才刪。${MS.length>1?'3060 和 4080 都一樣用這裡。':''}</small></div>
       ${act.map(w=>`<label class="srow row" style="gap:8px;cursor:pointer"><input type="checkbox" data-aw="${esc(w.name)}" ${SEL.includes(w.name)?'checked':''}><span class="grow">${esc(w.name)} ${where(w)}</span></label>`).join('')}
       <div class="srow"><button class="btn s" id="arGo">📦 封存選的</button><div id="arP"></div></div></section>
       ${old.length?`<section class="ssec"><h3>🗄 封存的</h3>${old.map(w=>`<div class="srow row" style="gap:8px"><span class="grow">${esc(w.name)}<br><small>${w.arch.map(nm).map(esc).join('、')}</small></span><button class="pill" data-ab="${esc(w.name)}">還原</button></div>`).join('')}<div class="srow" id="arB" style="display:none"></div></section>`:''}
-      <section class="ssec"><h3>這台的模型檔</h3><div class="srow"><b>總共 ${F.length} 個、${fmtB(r.total)}</b><small>${Object.entries(r.free||{}).map(([d,f])=>`${esc(d)} 剩 ${fmtB(f)}`).join('　')}　·　沒有任何流程用到的：${un.length} 個、${fmtB(un.reduce((a,f)=>a+f.size,0))}</small>
+      <section class="ssec"><h3>🗑 模型檔${MS.length>1?'（'+MS.map(m=>esc(m.name)).join('、')+' 都列在這裡）':''}</h3><div class="srow">${MS.length>1?`<small>每個檔後面：哪一台有，就有那一台的刪除鈕；沒有的那台不會出現。</small>`:''}${r.lok===false?`<small style="color:var(--orange)">這台的 ComfyUI 沒開，看不到這台的模型（打開 ComfyUI 再進來這頁）</small>`:''}<b>${MS.length>1?esc(nm(''))+'：':'總共 '}${FL.length} 個、${fmtB(r.total)}</b><small>${Object.entries(r.free||{}).map(([d,f])=>`${esc(d)} 剩 ${fmtB(f)}`).join('　')}　·　沒有任何流程用到的：${un.length} 個、${fmtB(un.reduce((a,f)=>a+f.size,0))}</small>
+      ${HS.map(h=>h.online?`<b style="margin-top:6px">${esc(h.name)}：${h.n} 個</b>`:`<small style="color:var(--orange);margin-top:6px">${esc(h.name)} 現在連不到，看不到它有哪些模型（打開它的 ComfyUI 再進來這頁）</small>`).join('')}
       <div class="seg" style="margin-top:8px;display:inline-flex"><button data-mf="all" class="${flt==='all'?'on':''}">全部</button><button data-mf="un" class="${flt==='un'?'on':''}">沒用到的</button></div></div>
-      ${L.map(f=>`<div class="srow mdlr"><div class="row"><b class="grow" style="margin:0;word-break:break-all">${esc(f.name)}</b><span style="font-weight:800">${fmtB(f.size)}</span></div>
+      ${L.map((f,i)=>`<div class="srow mdlr"><div class="row"><b class="grow" style="margin:0;word-break:break-all">${esc(f.name)}</b><span style="font-weight:800">${f.size?fmtB(f.size):'大小不明'}</span></div>
         <small>${esc(f.kind)} · ${f.used.length?'用在：'+f.used.map(esc).join('、'):'<span style="color:var(--orange)">沒有流程用到</span>'}</small>
-        ${f.used.length?'':`<div class="row" style="margin-top:6px"><span class="grow"></span><button class="pill er" data-md="${esc(f.path)}">🗑 刪</button></div>`}</div>`).join('')||'<div class="empty">沒有</div>'}</section>
-      <div class="snote">刪了不會進資源回收筒。按「還原」可以重新下載。</div>`};
+        <div class="row" style="margin-top:6px;gap:8px;flex-wrap:wrap"><span class="grow"></span>${MS.filter(m=>(f.on||['']).includes(m.id)).map(m=>(f.pend||[]).includes(m.id)?`<span class="mu" style="font-size:12.5px">🕒 ${esc(m.name)}：排好要刪了</span>`:`<button class="pill er" data-mdm="${esc(m.id)}" data-mi="${i}">🗑 刪${MS.length>1?esc(dn(m.id)):''}</button>`).join('')}</div>
+        ${(f.stuck||[]).map(id=>`<small style="color:var(--orange)">⚠ ${esc(nm(id))} 的小程式刪過了，可是它的 ComfyUI 還列著這個檔：多半放在別的資料夾，要到那台自己刪。</small>`).join('')}</div>`).join('')||'<div class="empty">沒有</div>'}</section>
+      <div class="snote">刪了不會進資源回收筒。排隊中、正在做的工作要用的不給刪。刪掉的模型之後又用到：知道去哪下載的，主頁會自己重新下載。</div>`};
     draw();
     const tick=(ms,dflt)=>ms.map(m=>`<label style="margin-right:14px"><input type="checkbox" data-am="${esc(m.id)}" ${dflt(m)?'checked':''}> ${esc(m.name)}</label>`).join('');
     const plan=async()=>{SEL=$$('[data-aw]:checked',sb).map(x=>x.dataset.aw);const box=$('#arP');if(!SEL.length)return toast('先勾要封存的流程',2500);box.innerHTML='<div class="mu">計算中…</div>';const P=await api('/api/mdl',{a:'arch_plan',names:SEL});if(!P.ok){box.innerHTML='';return toast(P.message||'失敗',6000)}
@@ -2823,9 +2854,12 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
         if(!confirm('確定？模型檔會直接刪掉。'))return;$('#arOk').disabled=true;toast('封存中…',20000);const x=await api('/api/mdl',{a:'arch',names:SEL,ms});toast(x.message||'失敗',9000);drawSetCat()}};
     const back=n=>{const w=W.find(x=>x.name===n),box=$('#arB');box.style.display='';box.innerHTML=`<b>還原「${esc(n)}」</b><div style="margin:6px 0">把模型下載回：${tick(MS.filter(m=>w.arch.includes(m.id)),()=>true)}</div><div class="row" style="gap:8px"><button class="btn s" id="abOk">還原</button><button class="pill" id="abNo">先不要</button></div>`;box.scrollIntoView({block:'center'});
       $('#abNo').onclick=()=>{box.style.display='none'};$('#abOk').onclick=async()=>{$('#abOk').disabled=true;const x=await api('/api/mdl',{a:'back',names:[n],ms:$$('[data-am]:checked',box).map(x=>x.dataset.am)});toast(x.message||'失敗',9000);drawSetCat()}};
-    sb.onclick=async e=>{const t=e.target,mf=t.closest('[data-mf]'),ab=t.closest('[data-ab]'),b=t.closest('[data-md]');if(mf){SEL=$$('[data-aw]:checked',sb).map(x=>x.dataset.aw);flt=mf.dataset.mf;LS.set('mdl_flt',flt);return draw()}
+    sb.onclick=async e=>{const t=e.target,mf=t.closest('[data-mf]'),ab=t.closest('[data-ab]'),b=t.closest('[data-mdm]');if(mf){SEL=$$('[data-aw]:checked',sb).map(x=>x.dataset.aw);flt=mf.dataset.mf;LS.set('mdl_flt',flt);return draw()}
       if(t.closest('#arGo'))return plan();if(ab)return back(ab.dataset.ab);if(!b)return;
-      if(!confirm('沒有流程用到它。確定刪掉？\n'+b.dataset.md))return;b.disabled=true;const x=await api('/api/mdl',{a:'del',path:b.dataset.md});toast(x.message||'失敗',4000);if(x.ok)drawSetCat()};return}
+      /* V0.4.89 🗑 每一台各一顆刪除：別的流程還在用也可以刪（之後用到會自己重新下載），排隊中／正在做的工作要用的後端不給刪 */
+      const f=CURL[+b.dataset.mi],m=b.dataset.mdm;if(!f)return;
+      if(!confirm((f.used.length?`這些流程會用到它：\n${f.used.join('、')}\n\n`+(f.known?'刪了以後，要用的時候會自己重新下載。':'注意：不知道去哪下載它，刪了以後要自己放回去。')+'\n\n':'')+`確定刪掉${MS.length>1?dn(m):''}「${f.name}」？${f.size?'（'+fmtB(f.size)+'）':''}`))return;
+      b.disabled=true;const x=await api('/api/mdl',{a:'del',m,name:f.name,kind:f.kind,path:f.path});toast(x.message||'失敗',7000);if(x.ok)drawSetCat();else b.disabled=false};return}
   if(c==='comfy'||c==='dl'||c==='nodes'||c==='tik'){const [s,g]=await Promise.all([api('/api/settings'),api('/api/gen')]);const C=s.cfg||{},k=g.comfy||{};
     sb.innerHTML=`<h2 class="stt">🎨 ComfyUI</h2><section class="ssec"><div class="srow" data-g="cn"><b>連線</b>${k.ok?`<span style="color:var(--green);font-weight:800">● 已連上</span> ${esc(k.url)}<small>ComfyUI ${esc(k.ver)} · ${esc(k.gpu)}${k.vram&&k.vram[1]?' · VRAM 剩 '+fmtB(k.vram[0])+'／'+fmtB(k.vram[1]):''}</small>`:`<span style="color:var(--red);font-weight:800">● 連不到</span><small>${esc(k.err||'')}</small>`}</div>
      <div class="srow"><b>ComfyUI 網址</b><div class="row"><input id="cu" class="gsel" value="${esc(C.comfy_url||'')}" placeholder="自動（Desktop 8000、免安裝版 8188）"><button class="pill acc" id="cus">儲存</button></div><small>空白＝自動找。ComfyUI 跟這個程式在同一台電腦，用 http://127.0.0.1:埠號。</small></div>
