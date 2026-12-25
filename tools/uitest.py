@@ -230,6 +230,14 @@ def run(out=''):
                 if E.db.one('SELECT state FROM gen_jobs WHERE id=?', (J['id'],))[0] == 'done': break
                 pg.wait_for_timeout(200)
             assert E.db.one('SELECT state FROM gen_jobs WHERE id=?', (J['id'],))[0] == 'done' and hits == ['/need_a.safetensors'] and (m2 / 'diffusion_models' / 'need_a.safetensors').exists(), ('抓完自己做完；只抓一次', hits)
+            # V0.4.91 生圖被暫停：旁邊直接有「繼續」，按了排隊的就接著做完
+            E.bg_set_pause('gen', True, '測試'); n1 = top(); pg.fill('#gp', 'y'); pg.click('#ggo'); pg.wait_for_selector('#gresume', timeout=12000); J2 = last(n1); shot(pg, '14b_paused.png'); pg.wait_for_timeout(1500)
+            st = lambda: E.db.one('SELECT state FROM gen_jobs WHERE id=?', (J2['id'],))[0]; assert st() == 'wait', st()
+            pg.click('#gresume'); pg.wait_for_function("()=>!document.querySelector('#gresume')", timeout=10000); assert not E.bg_hold('gen')
+            for _ in range(200):
+                if st() == 'done': break
+                pg.wait_for_timeout(200)
+            assert st() == 'done', st()
             # 「用哪台算」選 4080：開始前那張卡看的是 4080 缺什麼、按鈕是叫 4080 下載
             pg.select_option('#gw', '缺測h'); pg.wait_for_timeout(600); pg.select_option('#glane', H3); pg.wait_for_selector('#gmdlh', timeout=10000); t = pg.inner_text('#gmod')
             assert '4080 還缺 1 個模型' in t and 'need_h.safetensors' in t and '叫 4080 現在下載' in t and '下載小程式還沒開' in t, ('開始前那張卡（4080）', t); shot(pg, '15_need_4080.png')

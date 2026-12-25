@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.91",
+  "date": "2026-12-25",
+  "items": [
+   "▶ 主頁「生圖被暫停了」旁邊多一顆「繼續」，按了排隊的就接著做，不用再繞去「背景」|Comfy page: a Resume button now sits next to the 'image generation is paused' notice, so there is no need to open the Background window"
+  ]
+ },
+ {
   "version": "0.4.90",
   "date": "2026-12-25",
   "items": [
