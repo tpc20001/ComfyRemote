@@ -694,7 +694,7 @@ class WebServer:
                 if d.get('a') == 'del' and 'm' in d: return jresp({'ok': True, 'message': E.mdl_del_on(d.get('m'), d.get('name'), d.get('kind'), d.get('path'))})   # V0.4.89 🗑 每一台各一顆刪除
                 if d.get('a') == 'del': sz = E.mdl_del(d.get('path')); return jresp({'ok': True, 'freed': sz, 'message': f'刪掉了，省下 {sz / 1e9:.1f} GB'})
                 return jresp({'ok': False, 'message': '不認得的動作'}, 400)
-            AR = E._arch(); return jresp(dict(E.mdl_all(), ok=True, wfs=[{'name': w['name'], 'arch': (AR.get(w['name']) or {}).get('m') or [], 'hide': bool(w.get('hide'))} for w in E.gen_workflows()]))
+            AR = E._arch(); return jresp(dict(E.mdl_all(), ok=True, wfs=[{'name': w['name'], 'arch': (AR.get(w['name']) or {}).get('m') or [], 'hide': bool(w.get('hide')), 'video_out': bool(w.get('video_out')), 'kinds': w.get('kinds') or []} for w in E.gen_workflows()]))
         except Exception as ex: return self._gen_err(ex)
 
     def api_prompts(self, req):

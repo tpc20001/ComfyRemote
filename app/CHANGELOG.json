@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.90",
+  "date": "2026-12-25",
+  "items": [
+   "📦 設定 → 模型 → 封存不要的：分成「🖼 圖片／🎬 影片」兩半，跟 Comfy 主頁一樣的分法。兩邊可以各自勾、一起封存，按鈕會寫總共勾了幾個；確定之前會列出要封存的是哪幾個。改了勾選，之前算好的「會刪什麼」會收掉，要重新按|Settings → Models: the 'archive' list is now split into Images / Videos, the same way as the Comfy page. Ticks on both sides are kept and archived together; the plan lists exactly what will be archived and is cleared when you change a tick"
+  ]
+ },
+ {
   "version": "0.4.89",
   "date": "2026-12-25",
   "items": [

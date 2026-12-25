@@ -170,7 +170,16 @@ def run(out=''):
             md = __import__('pathlib').Path(tempfile.mkdtemp()); (md / 'vae').mkdir(); F.STATE['folders'] = {'vae': [[str(md / 'vae')], []]}; WN = 'NVIDIA RTX 放大到 4K'
             assert not ev("()=>!!$('#hslv')") and not ev("()=>CATK.some(c=>c[0]==='hs')"), '舊的 Lv 要拿掉'
             ev("()=>{S.scat='bg';drawSetCat()}"); pg.wait_for_timeout(900); t = pg.inner_text('#sbody'); assert '自動讓路' not in t and '後台' in t, t
-            ev("()=>{S.scat='mdl';drawSetCat()}"); pg.wait_for_selector('#arGo', timeout=8000); pg.click(f'[data-aw="{WN}"]'); pg.click('#arGo'); pg.wait_for_selector('#arOk', timeout=8000); shot(pg, '11_arch.png')
+            ev("()=>{S.scat='mdl';drawSetCat()}"); pg.wait_for_selector('#arGo', timeout=8000); 
+            # V0.4.90 封存清單分圖片／影片兩半：兩邊不混、合起來一個不少；換邊勾選還在；改了勾選，算好的計畫作廢
+            aw = lambda: ev("()=>[...document.querySelectorAll('[data-aw]')].map(x=>x.dataset.aw)"); ck = lambda: ev("()=>[...document.querySelectorAll('[data-aw]:checked')].map(x=>x.dataset.aw)")
+            pg.click('[data-mk="vid"]'); vl = aw(); shot(pg, '10b_arch_vid.png'); pg.click('[data-mk="img"]'); il = aw(); al = [w['name'] for w in call('/api/mdl', tok=tok)['wfs'] if not w['hide']]
+            assert vl and il and not set(vl) & set(il) and sorted(vl + il) == sorted(al) and WN in il and all('影片' not in n for n in il), (il, vl)
+            pg.click('[data-mk="vid"]'); pg.click(f'[data-aw="{vl[0]}"]'); pg.click('[data-mk="img"]'); pg.click(f'[data-aw="{WN}"]'); assert '圖片 1 個、影片 1 個' in pg.inner_text('#arN') and '2 個' in pg.inner_text('#arGo')
+            pg.click('#arGo'); pg.wait_for_selector('#arOk', timeout=8000); assert vl[0] in pg.inner_text('#arP') and WN in pg.inner_text('#arP'); shot(pg, '10c_arch_img.png')
+            pg.click('[data-mk="vid"]'); assert ck() == [vl[0]] and not ev("()=>!!$('#arOk')"), '換邊：勾的還在、舊的計畫收掉'
+            pg.click(f'[data-aw="{vl[0]}"]'); pg.click('[data-mk="img"]'); assert ck() == [WN] and '影片 0 個' in pg.inner_text('#arN')
+            pg.click('#arGo'); pg.wait_for_selector('#arOk', timeout=8000); shot(pg, '11_arch.png')
             pg.click('#arOk'); pg.wait_for_selector(f'[data-ab="{WN}"]', timeout=20000); assert E._arch()[WN]['hide']
             ev("()=>{CUR='gen';tabs();show()}"); pg.wait_for_timeout(1200); assert not ev("n=>GWFS.some(w=>w.name===n)", WN), '封存的主頁看不到'
             ev("()=>dspSet()"); pg.wait_for_timeout(500); ev("()=>{S.scat='mdl';drawSetCat()}"); pg.wait_for_selector(f'[data-ab="{WN}"]', timeout=8000); pg.click(f'[data-ab="{WN}"]'); pg.click('#abOk'); pg.wait_for_timeout(1500); assert WN not in E._arch(), E._arch()
