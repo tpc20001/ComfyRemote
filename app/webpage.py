@@ -352,7 +352,7 @@ body.pc .gtiles{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
 @media (max-width:820px){.ovnav{display:none!important}}
 @media (max-width:385px){.logo{font-size:0!important;gap:0}.logo i{margin-right:0}}@media (max-width:385px) and (min-width:0){#sysFab button{padding-left:8px!important;padding-right:8px!important}}
 /* V0.3.44 提示詞區分頁＋最後送出預覽 */
-@media(max-width:560px){#ver{display:none}#hslv .pct{display:none}#hslv{margin-right:0;padding:2px 7px}}   /* V0.3.60 手機：Lv 不要被上面的浮動鈕蓋住（版本號在設定看） */
+@media(max-width:560px){#ver{display:none}}
 @media(min-width:1100px){.hdg{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:10px;align-items:start}.hdg>details.hgrp{grid-column:1/-1}.tkdG{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}#igd,.igdA{max-width:none}}   /* V0.3.59 平板：歷史紀錄、IG 多欄 */
 @media(min-width:1100px){#genv:not(:has(>#gjsec)){max-width:1200px}#genv:has(>#gjsec){display:grid;grid-template-columns:minmax(0,1fr) minmax(360px,460px);max-width:1560px;align-items:start;column-gap:18px}#genv:has(>#gjsec)>*{grid-column:1;min-width:0}#genv>#gjsec{grid-column:2;grid-row:1/span 40;position:sticky;top:110px;max-height:calc(100vh - 200px);overflow:auto}body.pc main,body.pc header .bar,body.pc nav{max-width:1560px}}   /* V0.3.58 平板／寬螢幕：右邊固定「製作中」 */
 .gtabs{display:flex;gap:6px;margin-top:10px;overflow-x:auto;scrollbar-width:none}.gtabs::-webkit-scrollbar{display:none}.gtabs button{flex:1;min-width:76px;padding:9px 6px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font-weight:700;font-size:14px;white-space:nowrap}.gtabs button.on{background:color-mix(in srgb,var(--accent) 22%,var(--card));border-color:var(--accent);color:var(--strong)}.gtabs button[hidden]{display:none}.gtabs button small{font-weight:400;color:var(--sub);margin-left:3px}
@@ -370,18 +370,7 @@ body.pc .gtiles{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
 .dsp i{position:absolute;right:-2px;bottom:-2px;width:8px;height:8px;border-radius:50%;border:1.5px solid #0b0f14;background:#6b7280}
 .dsp[data-m=central] i{background:#22c55e}.dsp[data-m=view] i{background:#9ca3af}.dsp[data-m=fallback] i{background:#ef4444}
 #dsp{margin-right:8px;vertical-align:middle;flex:0 0 auto}   /* 這一行是 ComfyRemote 自己的：跟旁邊的 Lv 隔開一點 */
-@media (max-width:460px){#sysFab{right:109px}#dsp{margin-right:5px}}   /* 手機：上面那排浮動鈕往左讓出 🚦 的位置（不然 🚦 被蓋住、按不到） */
-@media (max-width:400px) and (min-width:386px){.logo{font-size:13px}#sysFab{gap:3px}}   /* 390 上下寬的手機：名字小一號，才不會跟浮動鈕疊在一起 */
-/* V0.3.40 🤝 握手 Lv */
-.hslv{font-size:12px;font-weight:800;border:1px solid var(--line);background:var(--card);color:var(--strong);border-radius:9px;padding:2px 8px;margin-right:6px;white-space:nowrap}.hslv.boost{border-color:var(--green);color:var(--green)}.hslv.yield{border-color:var(--orange);color:var(--orange)}
-#hsOv{position:fixed;inset:0;z-index:2147482000;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;padding:max(14px,env(safe-area-inset-top)) 10px 14px;overflow:auto}
-#hsOv .hsW{width:min(560px,100%);background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:14px}
-#hsOv h3{margin:0 0 8px;font-size:17px;color:var(--strong);display:flex;align-items:center;gap:8px}#hsOv h3{flex-wrap:wrap}#hsOv .hsRow span{white-space:nowrap}
-#hsOv .hsA{border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:6px 0;background:var(--card)}#hsOv .hsA.off{opacity:.5}
-#hsOv .hsA .t{display:flex;gap:8px;align-items:center}#hsOv .hsA b{flex:1}#hsOv .hsA .pc{font-weight:800;font-size:16px}
-#hsOv .hsBar{height:6px;border-radius:4px;background:var(--line);margin-top:6px;overflow:hidden}#hsOv .hsBar i{display:block;height:100%;background:var(--accent)}
-#hsOv .hsRow{display:flex;gap:8px;align-items:center;margin:10px 0 4px;font-size:13.5px}#hsOv .hsRow input[type=range]{flex:1}
-#hsOv .lvs{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}#hsOv .lvs button{flex:1;min-width:36px;padding:6px 0;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);font-weight:700}#hsOv .lvs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+@media (max-width:460px){#sysFab{right:50px}#dsp{margin-right:0}}   /* 手機：上面那排浮動鈕往左讓出 🚦 的位置（不然 🚦 被蓋住、按不到） */
 /* V0.3.36 ☁ 雲端更新 */
 #tabs button.cun::after{content:"☁";font-size:12px;margin-left:3px;vertical-align:super}
 .cup{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;background:var(--card)}.cup .cuh{font-weight:700;color:var(--strong)}.cup ul{margin:6px 0 0;padding-left:20px;font-size:13px}.cup .cubs{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.cup .cubs .btn{flex:1;min-width:110px}.cup .cuw{margin-top:8px;padding:8px;border-radius:10px;border:1px solid var(--orange);font-size:13px}.cup .cubar{height:6px;border-radius:4px;background:var(--line);margin-top:8px;overflow:hidden}.cup .cubar i{display:block;height:100%;background:var(--accent)}.cup label{display:flex;gap:8px;align-items:center;font-size:13px;margin-top:10px;color:var(--sub)}
@@ -448,7 +437,7 @@ body.pc .gtiles{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
 .mxsum{font-size:13px;line-height:1.65;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04)}
 .mxd{margin-top:6px}.mxd pre{white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.6;background:#0b0e13;border:1px solid var(--line2);border-radius:8px;padding:8px;margin:6px 0}
 </style></head><body><button id="totop" title="回到最上面" onclick="scrollTo({top:0,behavior:'smooth'})">⬆</button>
-<header><div class="bar"><div class="logo"><i></i>__NAME__</div><div class="rt"><a id="dsp" class="dsp" data-m="off" title="" target="_blank" rel="noopener">🚦<i></i></a><button class="hslv" id="hslv" title="🤝 跟 SortCut、GoPro Fusion 360 分電腦效能">Lv–</button><span class="ver" id="ver" title="程式版本">V__VER__</span></div></div>
+<header><div class="bar"><div class="logo"><i></i>__NAME__</div><div class="rt"><a id="dsp" class="dsp" data-m="off" title="" target="_blank" rel="noopener">🚦<i></i></a><span class="ver" id="ver" title="程式版本">V__VER__</span></div></div>
 <nav id="tabs"></nav></header>
 <main id="v"></main>
 <div class="toast" id="toast"></div>
@@ -757,7 +746,7 @@ const FH=['⚡ FastH3 照片動起來（8 步快）','⚡ FastH3 首尾幀（8 �
 const fhPrep=(st,quiet)=>tplPrep('video_fastvideo_fasth3_i2v',FH,st,quiet,'✔ FastH3 準備好了：生圖頁選「⚡ FastH3 照片動起來」，或產品介紹影片選「⚡ 快速」','FastH3');
 async function tplPrep(tpl,FH,st,quiet,okmsg,lab){const say=t=>{if(st)st.textContent=t};   // V0.4.46 從官方範本做流程、缺的模型排下載；回傳 true＝可以跑了
   try{for(const n of FH)if(!GWFS.some(w=>w.name===n)){say('從 ComfyUI 官方範本做流程中…（ComfyUI 要開著）');const r=await api(U('/api/gen_tpl',{tpl,name:n}),{});if(!r.ok)throw new Error(r.message||'做不了流程（ComfyUI 可能要更新）')}
-    try{const j=await api('/api/gen?full=1');if(j.ok&&j.wfs)GWFS=j.wfs;if(j.ok&&j.upm)GUPM=j.upm}catch(e){}
+    try{const j=await api('/api/gen?full=1');if(j.ok&&j.wfs)GWFS=j.wfs.filter(w=>!w.hide);if(j.ok&&j.upm)GUPM=j.upm}catch(e){}
     const m=await api(U('/api/models',{wf:FH[0]}));const miss=(m.items||[]).filter(x=>!x.ok&&x.known);
     if(!miss.length){say(okmsg);return true}
     const gb=miss.reduce((a,x)=>a+(x.size||0),0)/1e9;if(!quiet&&!confirm(`${lab} 還缺 ${miss.length} 個模型（約 ${gb.toFixed(1)} GB）：\n${miss.map(x=>x.file).join('\n')}\n\n現在開始下載？`)){say('還缺模型：'+miss.map(x=>x.file).join('、'));return false}
@@ -1757,7 +1746,7 @@ async function rGen(again){if(again)return gJobs();
       const x=e.target.closest('[data-rec]');if(!x)return;const n=x.dataset.rec;if(GIMGS.includes(n)){GIMGS=GIMGS.filter(y=>y!==n);x.classList.remove('on')}else{GIMGS.push(n);x.classList.add('on')}LS.set('gimgs',GIMGS);gPrev()}};
   $('#gfvb').onclick=()=>$('#gfv').click();$('#gfv').onchange=()=>{const f=$('#gfv').files[0];$('#gfv').value='';if(f)fpOpen(f)};
   $('#ggo').onclick=gGo;$('#gj').onclick=gClick;$('#gdone').onclick=gClick;gPrev();gNews();
-  const j=await api('/api/gen?full=1');if(!j.ok)return;GWFS=j.wfs||[];if(j.upm)GUPM=j.upm;GMP=j.mp;const want=LS.get('gwf','')||j.wf;
+  const j=await api('/api/gen?full=1');if(!j.ok)return;GWFS=(j.wfs||[]).filter(w=>!w.hide);if(j.upm)GUPM=j.upm;GMP=j.mp;const want=LS.get('gwf','')||j.wf;
   GLINE=j.lineup||{};const SPD=j.spd||{};GSPD=SPD;GSTAR=j.stars||{};const opt=w=>`<option value="${esc(w.name)}" ${w.name===want?'selected':''}>${esc(w.name)}${SPD[w.name]?` · 約 ${SPD[w.name]} 秒`:''}</option>`;
   // 分組：改圖／文字生圖／影片／其他（流程多了比較好找）
   const grp=w=>{if(gIsVid(w))return '🎬 影片';if(!w.need_img)return '✏ 文字生圖（不用照片）';if((w.n_img||0)>1)return '🧩 好幾張圖';if(/去背/.test(w.name))return '✂ 去背';return '🎨 改圖'};
@@ -2388,18 +2377,16 @@ async function bgsLoad(host){let j,g;try{[j,g]=await Promise.all([api('/api/stat
   const items=k=>k.k!=='gen'?(k.last?`<div class="bgsI ${k.running?'run':'wait'}"><i>${k.running?'▶':'·'}</i><div class="bgsT"><b>${esc(k.last)}</b>${k.pct!=null?`<small>${k.done}／${k.total}</small><u><s style="width:${k.pct}%"></s></u>`:''}</div></div>`:'')
     :G.map(x=>`<div class="bgsI ${x.state}"><i>${x.state==='run'?'▶':'⏳'}</i><div class="bgsT"><b>#${x.id} ${esc(x.prompt||'（沒有提示詞）')}</b><small>${x.state==='run'?esc(x.msg||'生成中'):(x.msg?esc(x.msg):'排隊第 '+(x.qpos||'?')+' 個')}${x.est&&x.est.sec?' · 預估 '+fmtT(x.est.sec):''}</small>${x.state==='run'?`<u><s style="width:${x.prog||0}%"></s></u>`:''}</div><button data-bc="${x.id}">取消</button></div>`).join('');
   host.innerHTML=`<div class="bgs"><div class="bgsHd"><b>🖥 後台狀態</b><span class="bgsSum">${nrun||nwait?`▶ ${nrun} 個在跑 · ⏳ ${nwait} 個排隊`:'現在沒有背景工作 ✔'}</span></div>
-<div class="bgsNote">電腦現在在背景做的事。▶ 正在跑、⏳ 排隊中；可以直接暫停、取消。CPU 一直很高時，排在下面的先讓路。</div>
+<div class="bgsNote">電腦現在在背景做的事。▶ 正在跑、⏳ 排隊中；可以直接暫停、取消。誰先用這台電腦由 🚦 效能調度決定。</div>
 ${c.kinds.map(k=>{const [nm,col]=BCST[k.state]||[k.state,'var(--sub)'];const its=items(k);return `<div class="bgsC${!k.running&&!its&&k.state==='idle'?' idle':''}"><div class="bgsCH"><b>${k.prio}. ${k.icon} ${esc(k.name)}</b><span style="color:${col};font-weight:800">${nm}</span>
- ${k.state==='pause'?`<button class="bgsB g" data-a="resume" data-k="${k.k}">▶ 繼續</button>`:`<button class="bgsB n" data-a="pause" data-k="${k.k}">⏸ 暫停</button>`}${k.running?`<button class="bgsB" data-a="stop" data-k="${k.k}">⏹ 立刻停</button>`:''}<button class="bgsB n" data-a="up" data-k="${k.k}">↑</button></div>
+ ${k.state==='pause'?`<button class="bgsB g" data-a="resume" data-k="${k.k}">▶ 繼續</button>`:`<button class="bgsB n" data-a="pause" data-k="${k.k}">⏸ 暫停</button>`}${k.running?`<button class="bgsB" data-a="stop" data-k="${k.k}">⏹ 立刻停</button>`:''}</div>
  ${k.held?`<div class="bgsCN bgsGuard">${esc(k.held)}</div>`:''}${its?`<div class="bgsLst">${its}</div>`:''}</div>`}).join('')}
-<div class="bgsC"><div class="bgsCH"><b>⚖ 電腦太忙自動讓路</b><span>CPU ${c.cpu}%</span></div><div class="row" style="margin-top:6px"><div class="seg"><button data-a="guard" data-on="1" class="${c.guard?'on':''}">開</button><button data-a="guard" data-on="0" class="${c.guard?'':'on'}">關</button></div>
- <div class="seg">${[70,80,90,95].map(x=>`<button data-a="cpumax" data-v="${x}" class="${+c.cpu_max===x?'on':''}">${x}%</button>`).join('')}</div></div>${c.log&&c.log.length?`<div class="bgsCN" style="margin-top:6px">${c.log.slice(0,3).map(esc).join('<br>')}</div>`:''}</div>
 <div class="bgsC"><div class="bgsCH"><b>最近的工作</b></div>${(j.tasks||[]).slice(0,8).map(t=>`<div class="bgsI"><i>${({done:'✔',fail:'✖',stop:'⏹',run:'▶'})[t.state]||'·'}</i><div class="bgsT"><b>${esc(t.title)}</b><small>${esc(t.msg||'')}</small></div></div>`).join('')||'<div class="bgsCN">還沒有</div>'}</div></div>`;
   host.scrollTop=keep}
 async function bgsClick(e){const b=e.target.closest('[data-a],[data-bc]');if(!b)return;const host=b.closest('.sysPopB,#sbody');
   if(b.dataset.bc){if(!confirm('取消 #'+b.dataset.bc+'？'))return;const r=await api('/api/gen_act',{a:'cancel',id:+b.dataset.bc});toast(r.ok?'已取消':(r.message||'失敗'))}
   else{const a=b.dataset.a;if(a==='stop'&&!confirm('立刻停：正在做的也停掉、放回排隊？'))return;let body={a,k:b.dataset.k};
-    if(a==='guard')body={a:'guard',on:b.dataset.on==='1'};if(a==='cpumax')body={a:'guard',cpu_max:+b.dataset.v};const r=await api('/api/bgctl',body);toast(r.ok?'好了':(r.message||'失敗'))}
+    const r=await api('/api/bgctl',body);toast(r.ok?'好了':(r.message||'失敗'))}
   if(host)bgsLoad(host)}
 
 // ================= 🎨 生圖排隊（浮動視窗）：正在跑、排隊中的；最近做好的幾張。點一筆回到「生圖」那一筆
@@ -2414,8 +2401,8 @@ async function qLoad(host){let j;try{j=await api('/api/gen?n=30')}catch(e){retur
   host.scrollTop=keep}
 
 // ================= ⚙ 設定（照 TikLive）：上面「設定／流程／更新包」；設定裡左邊分類（可搜尋）、右邊內容
-const CATS=[['電腦',[['diag','🩺','診斷','一頁看完哪裡要處理','診斷 檢查 問題 健康 金鑰 硬碟 下載'],['perf','📊','電腦效能','CPU、記憶體、顯示卡、溫度','效能 cpu gpu vram 溫度 記憶體 顯示卡'],['hs','🤝','效能分配（Lv）','跟 SortCut、GoPro 分電腦','握手 lv 效能 分配 讓路 sortcut gopro fusion tiklive'],['dsp','🚦','效能調度','接上 1060 的調度中心','調度 dispatch 中央 金鑰 效能 1060 tiklive 紅綠燈 顯示卡 優先'],['cloud','☁','雲端更新','檢查新版、自動更新','雲端 更新 github 版本 自動'],['comfy','🎨','ComfyUI','網址、開關、重開、照片大小、逾時','comfyui 網址 埠 照片 縮小 像素 逾時 超時 失敗 重開 直接啟動 金鑰 hugging'],['nodes','🧩','裝節點','一鍵安裝 ComfyUI 節點（3D 人偶等）','節點 安裝 裝節點 promptchain dwpose 姿勢 人偶 custom nodes'],['dl','⬇','下載與 IG 登入','分享進來、IG 登入、cookies','下載 ig instagram cookie sessionid yt-dlp youtube tiktok 分享 登入'],['tik','🔗','TikLive 連動','喚醒 3060、互相守護、交辦','交辦 tiklive 喚醒 1060 3060 守護 重開 handoff'],['mdl','💾','模型檔','佔多少空間、刪沒用到的','模型 硬碟 空間 刪除 safetensors'],
-  ['bg','🖥','後台狀態','暫停、取消、自動讓路','後台 背景 暫停 繼續 取消 讓路 cpu 排隊'],['log','📜','LOG','程式紀錄、錯誤','log 紀錄 錯誤 error']]],
+const CATS=[['電腦',[['diag','🩺','診斷','一頁看完哪裡要處理','診斷 檢查 問題 健康 金鑰 硬碟 下載'],['perf','📊','電腦效能','CPU、記憶體、顯示卡、溫度','效能 cpu gpu vram 溫度 記憶體 顯示卡'],['dsp','🚦','效能調度','接上 1060 的調度中心','調度 dispatch 中央 金鑰 效能 1060 tiklive 紅綠燈 顯示卡 優先'],['cloud','☁','雲端更新','檢查新版、自動更新','雲端 更新 github 版本 自動'],['comfy','🎨','ComfyUI','網址、開關、重開、照片大小、逾時','comfyui 網址 埠 照片 縮小 像素 逾時 超時 失敗 重開 直接啟動 金鑰 hugging'],['nodes','🧩','裝節點','一鍵安裝 ComfyUI 節點（3D 人偶等）','節點 安裝 裝節點 promptchain dwpose 姿勢 人偶 custom nodes'],['dl','⬇','下載與 IG 登入','分享進來、IG 登入、cookies','下載 ig instagram cookie sessionid yt-dlp youtube tiktok 分享 登入'],['tik','🔗','TikLive 連動','喚醒 3060、互相守護、交辦','交辦 tiklive 喚醒 1060 3060 守護 重開 handoff'],['mdl','💾','模型','封存不要的、看佔多少空間','模型 硬碟 空間 刪除 封存 還原 下載 safetensors 4080 3060'],
+  ['bg','🖥','後台狀態','暫停、取消','後台 背景 暫停 繼續 取消 讓路 cpu 排隊'],['log','📜','LOG','程式紀錄、錯誤','log 紀錄 錯誤 error']]],
  ['這支手機（只影響這個瀏覽器）',[['look','🎨','外觀與通知','深色／淺色、做好時震動／叮一聲','外觀 深色 淺色 主題 網頁版 手機版 通知 震動 聲音'],['login','🔒','登入','登出這支手機','登入 登出 pin 密碼']]],
  ['其他',[['bak','🗂','備份與還原','設定、骨架庫、配方存成一個檔','備份 還原 匯出 匯入 搬家 換手機 backup'],['lab','🧪','實驗工作區','還在試的功能','實驗 lab'],['help','📖','使用說明','怎麼改圖、兩個流程怎麼選、比較','說明 教學 怎麼用 比較 模型 改圖 裁切 畫質 通知'],['about','ℹ','關於','版本、更新紀錄','關於 版本 更新紀錄 changelog']]]];
 const CATK=CATS.flatMap(([_g,L])=>L);
@@ -2525,6 +2512,7 @@ function gpuCard(m){const on=m.online,v=m.vram,r=m.ram;
     ${m.me?'':`<button class="pill" data-hdel="${esc(m.url)}" style="font-size:12px">移除</button>`}</div>
     <div style="margin:4px 0 2px;font-size:13px">${st}</div>
     ${on?`<div class="mu" style="font-size:12.5px">${esc(m.gpu||'')}${m.ver?'　ComfyUI '+esc(m.ver):''}</div>${vbar}${ram}`:`<div class="mu" style="font-size:12px">${esc(m.err||m.url||'')}</div>`}
+    ${on?`<div class="mu" style="font-size:12px;margin-top:4px"><button class="pill" data-mclr="${esc(m.me?'':m.url)}" style="font-size:12px">🧹 清記憶體</button> ${m.mem?`${new Date(m.mem.t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})} 清過，記憶體剩 ${fmtB(m.mem.before.ram||0)} → ${fmtB(m.mem.after.ram||0)}`:'做完 1 分鐘會自己清'}</div>`:''}
     ${hjDl(m)}${hjLine(m)}
   </section>`}
 // V0.4.83 幫手那張卡：4080 上的下載小程式連上了沒、是不是舊版；下載進度（排隊／下載中／失敗會不會自動再試／停了）＋停止鈕
@@ -2535,6 +2523,7 @@ function hjDl(m){const h=m.dlh;if(m.me||!h)return '';
 function hjLine(m){const j=(m.jobs||[]).slice(-1)[0];if(!j)return '';const S='class="mu" style="font-size:12px;margin-top:4px"',n=`${j.done||0}/${j.total||0}`;
   const stop=`<button class="pill" data-hstop="${esc(m.url)}" data-hid="${esc(j.id)}" style="font-size:11px;height:24px;margin-left:6px">停止</button>`;
   const bar=`<div style="height:6px;border-radius:4px;background:#2a2f3a;margin-top:3px;overflow:hidden"><div style="height:100%;width:${j.pct||0}%;background:#45d483"></div></div>`;
+  if(j.kind==='delete')return `<div ${S}>🗑 刪模型：${j.state==='done'?'做完了，'+esc(j.now||''):j.state==='fail'?`<b style="color:#ff6b6b">${esc(j.err||'失敗')}</b>${j.retry?'（會自動再試）':''}`:j.state==='stop'?'取消了':m.dlh&&!m.dlh.on?'<b style="color:#ffb454">等它的小程式打開（到那台點兩下 run_dl_helper.bat）</b>':'等那台處理…'}</div>`;
   if(j.state==='done')return `<div class="mu" style="font-size:12px;margin-top:4px;color:#45d483">⬇ 模型下載完成 ${j.total}/${j.total}</div>`;
   if(j.state==='stop')return `<div ${S}>⬇ 下載停了（${n}）。再按一次「叫它下載」會從斷的地方接著抓。</div>`;
   if(j.state==='fail')return `<div ${S}>⬇ 下載模型 ${n}　<b style="color:#ff6b6b">${esc(j.err||'失敗')}</b><br>${j.retry?'小程式會自動再試，從斷的地方接著抓。'+stop:'這個要先處理好，再按一次「叫它下載」。'}</div>`;
@@ -2546,7 +2535,7 @@ async function rGpu(again){
   let d;try{d=await api('/api/helpers')}catch(e){if(!again)$('#v').innerHTML='<div class="gcard">連不到電腦</div>';return}
   if(CUR!=='gpu')return;if(!d||!d.ok)return;
   const cards=[gpuCard(d.me)].concat((d.helpers||[]).map(h=>gpuCard(Object.assign(h,{dlh:d.dlh})))).join('');
-  const bindDel=()=>{$$('[data-hdel]').forEach(b=>b.onclick=async()=>{if(!confirm('移除這台幫手？'))return;await api('/api/helpers',{a:'del',url:b.dataset.hdel});rGpu(true)});
+  const bindDel=()=>{$$('[data-mclr]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='清理中…';const r=await api('/api/helpers',{a:'memclear',url:b.dataset.mclr});toast(r.ok?'🧹 '+r.message:(r.message||'失敗'),6000);rGpu(true)});$$('[data-hdel]').forEach(b=>b.onclick=async()=>{if(!confirm('移除這台幫手？'))return;await api('/api/helpers',{a:'del',url:b.dataset.hdel});rGpu(true)});
     $$('[data-hstop]').forEach(b=>b.onclick=async()=>{if(!confirm('停止下載？抓到一半的會留著，之後再按下載會接著抓。'))return;await api('/api/helpers',{a:'dlstop',url:b.dataset.hstop,id:b.dataset.hid});rGpu(true)})};
   const lo=/^(localhost$|127\.|\[::1\])/.test(location.hostname),crurl=lo?'<把這裡換成手機連這個App的網址>':location.origin;
   if(again&&$('#gpuCards')){$('#gpuCards').innerHTML=cards;bindDel();const hd=$('#hDisp');if(hd&&document.activeElement!==hd)hd.checked=d.dispatch==='test';clearTimeout(GPU_T);GPU_T=setTimeout(()=>rGpu(true),6000);return}
@@ -2653,7 +2642,7 @@ function sdBuild(){const P=sdP();if(P)SDK=P.key;
   $('#sdStg').onclick=()=>stOpen();$('#sdFh').onclick=()=>fhPrep($('#sdFhS'));$('#sdIa').onclick=()=>iaOpen();
   (async()=>{try{const c=(await api('/api/settings')).cfg||{};const sd=+c.lucy_side||1280;$$('[data-lus]').forEach(b=>{b.classList.toggle('acc',+b.dataset.lus===sd);b.onclick=async()=>{await api('/api/settings',{lucy_side:+b.dataset.lus});$$('[data-lus]').forEach(x=>x.classList.toggle('acc',x===b));toast('Lucy 畫質：'+b.dataset.lus)}});
     const u=$('#sdLuUp');if(u){u.checked=c.lucy_up!==false;u.onchange=async()=>{await api('/api/settings',{lucy_up:u.checked});toast(u.checked?'做完會自動放大':'不自動放大')}}}catch(e){}})();   // V0.4.57
-  $('#sdLu').onclick=async()=>{const nm='👗 Lucy 只換衣服（測試）',st=$('#sdLuS');try{const j=await api('/api/gen?full=1');if(j.ok&&j.wfs)GWFS=j.wfs;if(j.ok&&j.upm)GUPM=j.upm}catch(e){}   // V0.4.52
+  $('#sdLu').onclick=async()=>{const nm='👗 Lucy 只換衣服（測試）',st=$('#sdLuS');try{const j=await api('/api/gen?full=1');if(j.ok&&j.wfs)GWFS=j.wfs.filter(w=>!w.hide);if(j.ok&&j.upm)GUPM=j.upm}catch(e){}   // V0.4.52
     if(!GWFS.some(w=>w.name===nm))return st.textContent='還沒有這個流程：電腦上的 ComfyRemote 按 ☁ 更新後重開一次';
     const m=await api(U('/api/models',{wf:nm}));const miss=(m.items||[]).filter(x=>!x.ok&&x.known);
     if(miss.length){const gb=miss.reduce((a,x)=>a+(x.size||0),0)/1e9;if(confirm(`還缺 ${miss.length} 個模型（約 ${gb.toFixed(1)} GB）：\n${miss.map(x=>x.file).join('\n')}\n\n現在開始下載？`)){const d=await api('/api/models',{a:'dl',files:miss.map(x=>x.file)});st.textContent=(d.message||'開始下載')+'：到「⬇ 下載」看進度，下載好再按一次'}return}
@@ -2747,8 +2736,8 @@ const segH=(k,cur,opts)=>`<div class="seg" data-sk="${k}">${opts.map(([v,n])=>`<
 async function setVal(k,v){const r=await api('/api/settings',{[k]:v});toast(r.ok&&(r.changed||[]).includes(k)?'✔ 已儲存':'沒存到')}
 async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.scat;sb.onclick=null;
   if(c==='perf'){await pfLoad(sb);return}
+  if(c==='hs'){S.scat='dsp';LS.set('scat','dsp');return drawSetCat()}   // V0.4.88 舊的 Lv 拿掉了：記住的是那一頁就改開 🚦
   if(c==='dsp'){if(!again)await dspDraw(sb);else{const I=await api('/api/dispatch'),t=$('#dsT');if(t&&I&&I.tip){t.textContent=I.tip;const d=t.previousElementSibling;if(d)d.style.background=I.dot}}return}   // V0.4.87 🚦 效能調度（公版 v3）：定時只更新最上面那一行狀態（不要把正在打的字洗掉）
-  if(c==='hs'){await hsGet();const I=HSI||{};sb.innerHTML=`<h2 class="stt">🤝 效能分配（Lv）</h2><div class="snote">${I.ok?`這邊 Lv${I.lv}${I.cap!=null?'，現在分到 '+Math.round(I.cap)+'%':''}。${esc(I.why||'')}`:'握手還沒開始'}</div><div class="snote">同一台電腦的 ComfyRemote、SortCut、GoPro Fusion 360 互相讓：ComfyRemote 在生圖時最優先，平常另外兩個照比例分，永遠留一點給你用電腦。設定三個程式共用。</div><button class="btn" id="hsGo" style="margin-top:10px">打開 Lv 畫面（勾誰參與、調分配、Lv 1～10）</button>`;$('#hsGo').onclick=hsOpen;return}   // V0.3.60
   if(c==='cloud'){S.scat='diag';LS.set('scat','diag');S.stab='upd';LS.set('stab','upd');rSet();return}   // V0.4.00 修：記住的分類是「雲端更新」時，按「設定」會一直被丟回「更新包」
   if(c==='bg'){if(!again)sb.innerHTML='<div class="empty">讀取中…</div>';sb.onclick=bgsClick;await bgsLoad(sb);return}
   if(again)return;
@@ -2807,29 +2796,36 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
     const I={ok:'✔',warn:'⚠',bad:'✖'},C={ok:'var(--green)',warn:'var(--orange)',bad:'var(--red)'};
     sb.innerHTML=`<h2 class="stt">🩺 診斷</h2><section class="ssec">${(r.items||[]).map(x=>`<div class="srow"><div class="row"><b style="margin:0;color:${C[x.st]}">${I[x.st]} ${esc(x.title)}</b></div><div style="margin-top:4px;word-break:break-all">${lnk(x.val)}</div>${x.tip?`<small>👉 ${esc(x.tip)}</small>`:''}</div>`).join('')||'<div class="empty">'+esc(r.message||'讀不到')+'</div>'}</section><button class="btn s" id="dgr">↻ 再檢查一次</button>`;
     $('#dgr').onclick=()=>drawSetCat();return}
-  if(c==='mdl'){sb.innerHTML='<h2 class="stt">🧩 模型檔</h2><div class="empty">讀取中…（ComfyUI 要開著）</div>';const r=await api('/api/mdl');if(S.scat!=='mdl')return;
-    if(!r.ok){sb.innerHTML=`<h2 class="stt">🧩 模型檔</h2><div class="empty">${esc(r.message||'讀不到')}</div>`;return}
-    const F=r.files||[],un=F.filter(f=>!f.used.length),ub=un.reduce((a,f)=>a+f.size,0);let flt=LS.get('mdl_flt','all');
-    const draw=()=>{const L=flt==='un'?un:F;sb.innerHTML=`<h2 class="stt">🧩 模型檔</h2><section class="ssec"><div class="srow"><b>🧹 精簡：只留 GROK 改圖（INT8 快）和 Qwen 2.1 Turbo 改圖</b><small>把試過但不要的流程收掉（可以救回來），只有它們用到的模型檔刪掉省空間；你自己的其他流程（GROK 改圖（快速）、H3 影片…）預設留著，清單裡可以一個一個勾要不要也收掉，旁邊寫多省幾 GB。按了先給你看清單再確認。</small><button class="btn s" id="slimb" style="margin-top:8px">🧹 看要刪哪些</button><div id="slimp"></div></div></section><section class="ssec"><div class="srow"><b>總共 ${F.length} 個、${fmtB(r.total)}</b>
-      <small>${Object.entries(r.free||{}).map(([d,f])=>`${esc(d)} 剩 ${fmtB(f)}`).join('　')}　·　沒有任何流程用到的：${un.length} 個、${fmtB(ub)}</small>
-      <div class="seg" style="margin-top:8px;display:inline-flex"><button data-mf="all" class="${flt==='all'?'on':''}">全部</button><button data-mf="un" class="${flt==='un'?'on':''}">沒用到的</button></div></div></section>
-      <section class="ssec">${L.map(f=>`<div class="srow mdlr"><div class="row"><b class="grow" style="margin:0;word-break:break-all">${esc(f.name)}</b><span style="font-weight:800">${fmtB(f.size)}</span></div>
+  if(c==='mdl'){sb.innerHTML='<h2 class="stt">💾 模型</h2><div class="empty">讀取中…（ComfyUI 要開著）</div>';const r=await api('/api/mdl');if(S.scat!=='mdl')return;
+    if(!r.ok){sb.innerHTML=`<h2 class="stt">💾 模型</h2><div class="empty">${esc(r.message||'讀不到')}</div>`;return}
+    /* V0.4.88 📦 封存：3060、4080 同一種方式。勾流程 → 看會刪什麼 → 封存；下面「封存的」可以還原 */
+    const F=r.files||[],MS=r.ms||[],W=r.wfs||[],un=F.filter(f=>!f.used.length),nm=id=>(MS.find(m=>m.id===id)||{}).name||'幫手';let flt=LS.get('mdl_flt','all'),SEL=[],OP='';
+    const act=W.filter(w=>!w.hide),old=W.filter(w=>w.arch.length),where=w=>w.arch.length&&!w.hide?`<small style="color:var(--orange)">（${w.arch.map(nm).map(esc).join('、')} 的已經刪了）</small>`:'';
+    const draw=()=>{const L=flt==='un'?un:F;sb.innerHTML=`<h2 class="stt">💾 模型</h2>
+      <section class="ssec"><h3>📦 封存不要的</h3><div class="srow"><small>勾不要用的流程，按「封存」。主頁就不會看到它，只有它在用的模型會刪掉；別的流程也要用的先留著，等那個也封存才刪。${MS.length>1?'3060 和 4080 都一樣用這裡。':''}</small></div>
+      ${act.map(w=>`<label class="srow row" style="gap:8px;cursor:pointer"><input type="checkbox" data-aw="${esc(w.name)}" ${SEL.includes(w.name)?'checked':''}><span class="grow">${esc(w.name)} ${where(w)}</span></label>`).join('')}
+      <div class="srow"><button class="btn s" id="arGo">📦 封存選的</button><div id="arP"></div></div></section>
+      ${old.length?`<section class="ssec"><h3>🗄 封存的</h3>${old.map(w=>`<div class="srow row" style="gap:8px"><span class="grow">${esc(w.name)}<br><small>${w.arch.map(nm).map(esc).join('、')}</small></span><button class="pill" data-ab="${esc(w.name)}">還原</button></div>`).join('')}<div class="srow" id="arB" style="display:none"></div></section>`:''}
+      <section class="ssec"><h3>這台的模型檔</h3><div class="srow"><b>總共 ${F.length} 個、${fmtB(r.total)}</b><small>${Object.entries(r.free||{}).map(([d,f])=>`${esc(d)} 剩 ${fmtB(f)}`).join('　')}　·　沒有任何流程用到的：${un.length} 個、${fmtB(un.reduce((a,f)=>a+f.size,0))}</small>
+      <div class="seg" style="margin-top:8px;display:inline-flex"><button data-mf="all" class="${flt==='all'?'on':''}">全部</button><button data-mf="un" class="${flt==='un'?'on':''}">沒用到的</button></div></div>
+      ${L.map(f=>`<div class="srow mdlr"><div class="row"><b class="grow" style="margin:0;word-break:break-all">${esc(f.name)}</b><span style="font-weight:800">${fmtB(f.size)}</span></div>
         <small>${esc(f.kind)} · ${f.used.length?'用在：'+f.used.map(esc).join('、'):'<span style="color:var(--orange)">沒有流程用到</span>'}</small>
-        <div class="row" style="margin-top:6px"><span class="grow mu" style="font-size:11px;word-break:break-all">${esc(f.path)}</span><button class="pill er" data-md="${esc(f.path)}" data-mu="${f.used.length}">🗑 刪</button></div></div>`).join('')||'<div class="empty">沒有</div>'}</section>
-      <div class="snote">刪了就真的刪掉（不會進資源回收筒）。之後要用，流程頁按「⬇ 下載缺的模型」可以再下載。</div>`;
-      $$('[data-mf]',sb).forEach(b=>b.onclick=()=>{flt=b.dataset.mf;LS.set('mdl_flt',flt);draw()})};
-    draw();let SX=[];const slimUI=async()=>{const box=$('#slimp');box.innerHTML='<div class="mu">計算中…</div>';const P=await api('/api/mdl',{a:'slim_plan',extra:SX});if(!P.ok){box.innerHTML='';return toast(P.message||'失敗',5000)}
-        box.innerHTML=`<div class="slim"><div class="mu" style="font-weight:700">一定收掉（以前試過的）：${P.wfs.filter(n=>!SX.includes(n)).map(esc).join('、')||'（沒有，已經收過了）'}</div>
-         ${P.others.length?`<div class="mu" style="font-weight:700;margin-top:8px">也要收掉嗎？（你自己的流程，預設不勾）</div>${P.others.concat(SX.map(n=>({name:n,on:1}))).filter((x,i,A)=>A.findIndex(y=>y.name===x.name)===i).map(o=>`<label class="row slr"><input type="checkbox" data-sx="${esc(o.name)}" ${SX.includes(o.name)?'checked':''}><span class="grow">${esc(o.name)}</span>${o.size?`<b>多省 ${fmtB(o.size)}</b>`:'<span class="mu">不多省</span>'}</label>`).join('')}`:''}
-         <div style="margin-top:8px"><b>會刪 ${P.files.length} 個模型檔，共 ${fmtB(P.total)}</b></div><div class="mu" style="font-size:12px;max-height:140px;overflow:auto">${P.files.map(f=>esc(f.name)+' · '+fmtB(f.size)).join('<br>')||'（沒有）'}</div>
-         <div class="mu" style="margin-top:6px">留下：${P.keep.map(esc).join('、')}</div>
-         <div class="row" style="margin-top:8px"><button class="btn s" id="slimgo" ${P.wfs.length||P.files.length?'':'disabled'}>🗑 確定收掉 ${P.wfs.length} 個流程、刪 ${fmtB(P.total)}</button><button class="pill" id="slimx">先不要</button></div></div>`;
-        $$('[data-sx]',box).forEach(c=>c.onchange=()=>{SX=$$('[data-sx]:checked',box).map(x=>x.dataset.sx);slimUI()});$('#slimx').onclick=()=>{SX=[];box.innerHTML=''};
-        $('#slimgo').onclick=async()=>{if(!confirm(`最後確認：模型檔刪了就沒了（流程移到 workflows\\_old 可以救回來）。\n收掉 ${P.wfs.length} 個流程、刪 ${P.files.length} 個模型（${fmtB(P.total)}）？`))return;toast('精簡中…',20000);const x=await api('/api/mdl',{a:'slim',extra:SX});toast(x.message||'失敗',6000);SX=[];drawSetCat()}};
-    sb.onclick=async e=>{if(e.target.closest('#slimb')){slimUI();return}
-      const b=e.target.closest('[data-md]');if(!b)return;const used=+b.dataset.mu;
-      if(!confirm((used?'⚠ 這個模型有流程在用，刪了那些流程就要重新下載才能跑。\n\n':'')+'確定刪掉？\n'+b.dataset.md))return;b.disabled=true;
-      const x=await api('/api/mdl',{a:'del',path:b.dataset.md});toast(x.message||'失敗',4000);if(x.ok)drawSetCat()};return}
+        ${f.used.length?'':`<div class="row" style="margin-top:6px"><span class="grow"></span><button class="pill er" data-md="${esc(f.path)}">🗑 刪</button></div>`}</div>`).join('')||'<div class="empty">沒有</div>'}</section>
+      <div class="snote">刪了不會進資源回收筒。按「還原」可以重新下載。</div>`};
+    draw();
+    const tick=(ms,dflt)=>ms.map(m=>`<label style="margin-right:14px"><input type="checkbox" data-am="${esc(m.id)}" ${dflt(m)?'checked':''}> ${esc(m.name)}</label>`).join('');
+    const plan=async()=>{SEL=$$('[data-aw]:checked',sb).map(x=>x.dataset.aw);const box=$('#arP');if(!SEL.length)return toast('先勾要封存的流程',2500);box.innerHTML='<div class="mu">計算中…</div>';const P=await api('/api/mdl',{a:'arch_plan',names:SEL});if(!P.ok){box.innerHTML='';return toast(P.message||'失敗',6000)}
+      box.innerHTML=`<div class="slim" style="margin-top:8px"><b>從哪幾台刪？</b><div style="margin:6px 0">${tick(P.machines,()=>true)}</div>${P.machines.map(m=>`<div style="margin-top:8px"><b>${esc(m.name)}：刪 ${m.files.length} 個，約 ${fmtB(m.total)}</b>${m.online?'':'<br><small style="color:var(--orange)">現在連不到它，會先記著，它打開小程式就刪</small>'}
+        <div class="mu" style="font-size:12px;word-break:break-all">${m.files.map(f=>esc(f.name)+' '+fmtB(f.size)+(f.known?'':'（不知道下載網址，刪了要自己放回去）')).join('<br>')}</div>
+        ${m.keep.length?`<div class="mu" style="font-size:12px;margin-top:4px;word-break:break-all">先留著（別的還要用）：<br>${m.keep.map(f=>esc(f.name)+'　← '+esc(f.by[0])+(f.by.length>1?` 等 ${f.by.length} 個`:'')).join('<br>')}</div>`:''}</div>`).join('')}
+        <div class="row" style="margin-top:10px;gap:8px"><button class="btn s" id="arOk">確定封存</button><button class="pill" id="arNo">先不要</button></div><small>全部都勾：主頁也收起來。只勾一台：只刪那台的，主頁還看得到。</small></div>`;
+      $('#arNo').onclick=()=>{box.innerHTML=''};$('#arOk').onclick=async()=>{const ms=$$('[data-am]:checked',box).map(x=>x.dataset.am);if(!ms.length)return toast('沒有勾是哪一台',2500);
+        if(!confirm('確定？模型檔會直接刪掉。'))return;$('#arOk').disabled=true;toast('封存中…',20000);const x=await api('/api/mdl',{a:'arch',names:SEL,ms});toast(x.message||'失敗',9000);drawSetCat()}};
+    const back=n=>{const w=W.find(x=>x.name===n),box=$('#arB');box.style.display='';box.innerHTML=`<b>還原「${esc(n)}」</b><div style="margin:6px 0">把模型下載回：${tick(MS.filter(m=>w.arch.includes(m.id)),()=>true)}</div><div class="row" style="gap:8px"><button class="btn s" id="abOk">還原</button><button class="pill" id="abNo">先不要</button></div>`;box.scrollIntoView({block:'center'});
+      $('#abNo').onclick=()=>{box.style.display='none'};$('#abOk').onclick=async()=>{$('#abOk').disabled=true;const x=await api('/api/mdl',{a:'back',names:[n],ms:$$('[data-am]:checked',box).map(x=>x.dataset.am)});toast(x.message||'失敗',9000);drawSetCat()}};
+    sb.onclick=async e=>{const t=e.target,mf=t.closest('[data-mf]'),ab=t.closest('[data-ab]'),b=t.closest('[data-md]');if(mf){SEL=$$('[data-aw]:checked',sb).map(x=>x.dataset.aw);flt=mf.dataset.mf;LS.set('mdl_flt',flt);return draw()}
+      if(t.closest('#arGo'))return plan();if(ab)return back(ab.dataset.ab);if(!b)return;
+      if(!confirm('沒有流程用到它。確定刪掉？\n'+b.dataset.md))return;b.disabled=true;const x=await api('/api/mdl',{a:'del',path:b.dataset.md});toast(x.message||'失敗',4000);if(x.ok)drawSetCat()};return}
   if(c==='comfy'||c==='dl'||c==='nodes'||c==='tik'){const [s,g]=await Promise.all([api('/api/settings'),api('/api/gen')]);const C=s.cfg||{},k=g.comfy||{};
     sb.innerHTML=`<h2 class="stt">🎨 ComfyUI</h2><section class="ssec"><div class="srow" data-g="cn"><b>連線</b>${k.ok?`<span style="color:var(--green);font-weight:800">● 已連上</span> ${esc(k.url)}<small>ComfyUI ${esc(k.ver)} · ${esc(k.gpu)}${k.vram&&k.vram[1]?' · VRAM 剩 '+fmtB(k.vram[0])+'／'+fmtB(k.vram[1]):''}</small>`:`<span style="color:var(--red);font-weight:800">● 連不到</span><small>${esc(k.err||'')}</small>`}</div>
      <div class="srow"><b>ComfyUI 網址</b><div class="row"><input id="cu" class="gsel" value="${esc(C.comfy_url||'')}" placeholder="自動（Desktop 8000、免安裝版 8188）"><button class="pill acc" id="cus">儲存</button></div><small>空白＝自動找。ComfyUI 跟這個程式在同一台電腦，用 http://127.0.0.1:埠號。</small></div>
@@ -3043,40 +3039,12 @@ async function dspDraw(sb,msg){const I=await api('/api/dispatch');if(S.scat!=='d
    <div class="srow"><b>這台是哪一台</b><select id="dsM" class="gsel"><option value="">自動${auto?'（認得出來：'+esc(auto)+'）':'（認不出來，請選）'}</option>${['1060','3060','4080'].map(m=>`<option value="${m}" ${I.machine_set===m?'selected':''}>${m}</option>`).join('')}</select><small>ComfyRemote 裝在哪一台就選哪一台（一般是 3060）。丟給 4080 算的工作，會自己跟中央說是 4080 在算。</small></div>
    <div class="srow"><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="dsS">儲存</button><button class="btn s" id="dsX">測試連線</button>${I.key_set||(I.urls||[]).length?'<button class="btn s" id="dsC">全部清掉</button>':''}</div><div id="dsR" class="mu" style="margin-top:8px;line-height:1.7">${msg||''}</div></div>
   </section>
-  ${I.mode!=='off'?`<section class="ssec"><div class="srow"><b>現在跟中央說的</b><div class="mu" style="line-height:1.8">這台是 <b>${esc(I.machine||'？')}</b>${I.url_now?'，連上了':'，還沒連上'}${(I.peers||[]).length?'；同一台也接上的：'+esc(I.peers.join('、')):''}${I.cpu_share!=null?'；中央給這套的 CPU '+I.cpu_share+'%':''}<br>${(I.acts||[]).map(a=>`${esc(a.label||a.id)}：${ST[a.state]||esc(a.state)}`).join('　')||'（還沒回報）'}</div><small>公版客戶端第 ${I.spec} 版（修訂 ${I.rev}）。舊的「🤝 Lv」這一版還留著；等這套在調度 App 最下面變成 ✔，下一版才會拿掉。</small></div></section>`:''}`;
+  ${I.mode!=='off'?`<section class="ssec"><div class="srow"><b>現在跟中央說的</b><div class="mu" style="line-height:1.8">這台是 <b>${esc(I.machine||'？')}</b>${I.url_now?'，連上了':'，還沒連上'}${(I.peers||[]).length?'；同一台也接上的：'+esc(I.peers.join('、')):''}${I.cpu_share!=null?'；中央給這套的 CPU '+I.cpu_share+'%':''}<br>${(I.acts||[]).map(a=>`${esc(a.label||a.id)}：${ST[a.state]||esc(a.state)}`).join('　')||'（還沒回報）'}</div><small>公版客戶端第 ${I.spec} 版（修訂 ${I.rev}）。誰先做、先停、放行，都在 1060 的調度 App 調。</small></div></section>`:''}`;
   const out=t=>{const r=$('#dsR');if(r)r.innerHTML=t};
   $('#dsL').onclick=e=>{e.preventDefault();$('#dsU').value='http://127.0.0.1:9061';$('#dsM').value='1060'};
   $('#dsS').onclick=async()=>{const body={op:'set',urls:$('#dsU').value,machine:$('#dsM').value},k=$('#dsK').value.trim();if(k)body.key=k;const r=await api('/api/dispatch',body);if(!r.ok)return out('✖ '+esc(r.message||'存不了'));toast('🚦 存好了',2000);dspTick();dspDraw(sb,r.mode==='off'?'還差：'+(!(r.urls||[]).length?'中央網址 ':'')+(!r.key_set?'金鑰 ':'')+(!r.machine?'這台是哪一台':''):'存好了，幾秒後看上面的狀態（綠＝照中央的、灰＝只看、紅＝連不到）')};
   $('#dsX').onclick=async()=>{out('測試中…');const L=$('#dsU').value.split(/[\s,，、;；]+/).filter(Boolean);if(!L.length)return out('先填中央網址');const R=[];for(const u of L.slice(0,6)){const r=await api('/api/dispatch',{op:'test',url:u});R.push((r.ok&&r.any?'✔ 通了：':'✖ 不通：')+esc(u)+(r.ok?'':'（'+esc(r.message||'')+'）'))}out(R.join('<br>')+'<br><span class="mu">（這只測網址通不通；金鑰對不對要存好之後看上面的狀態）</span>')};
   if($('#dsC'))$('#dsC').onclick=async()=>{if(!confirm('清掉中央網址和金鑰？\n清掉之後 ComfyRemote 照原本的方式跑。'))return;const r=await api('/api/dispatch',{op:'set',urls:[],key:'',machine:''});toast(r.ok?'清掉了':(r.message||'失敗'),2500);dspTick();dspDraw(sb)}}
-/* V0.3.40 🤝 右上角 Lv：跟 SortCut、GoPro Fusion 360（FusionStitch）分電腦效能（共用規則第 3 版） */
-let HSI=null;
-async function hsGet(){try{HSI=await api('/api/hs')}catch(e){HSI=null}const b=$('#hslv');if(b&&HSI&&HSI.ok){b.innerHTML='Lv'+HSI.lv+(HSI.cap!=null?`<span class="pct"> · ${Math.round(HSI.cap)}%</span>`:'');b.className='hslv'+(HSI.mode==='lead'&&HSI.apps.find(a=>a.app===HSI.me&&a.want>=2)?' boost':HSI.mode==='yield'?' yield':'')}return HSI}
-function hsUse(u){u=u||{};const L=[];if(u.vram_gb!=null)L.push(`佔顯示卡記憶體 ${u.vram_gb} GB`);if(u.vram_total_gb)L.push(`ComfyUI 看到顯示卡記憶體剩 ${u.vram_free_gb}／${u.vram_total_gb} GB`);if(u.ram_total_gb)L.push(`RAM 剩 ${u.ram_free_gb}／${u.ram_total_gb} GB`);return L.length?'<br>🧠 '+L.join('・'):''}
-function hsInit(){const b=$('#hslv');if(!b||b._on)return;b._on=1;b.onclick=hsOpen;hsGet();setInterval(()=>{if(!document.hidden)hsGet()},10000)}
-async function hsSet(d){const r=await api('/api/hs',d);if(r&&r.ok){HSI=r;hsDraw()}else toast((r&&r.message)||'改不了',3000)}
-function hsOpen(){if($('#hsOv'))return;const o=document.createElement('div');o.id='hsOv';o.innerHTML='<div class="hsW" id="hsW">讀取中…</div>';o.onclick=e=>{if(e.target===o)o.remove()};document.body.appendChild(o);hsGet().then(hsDraw);
-  const iv=setInterval(()=>{if(!$('#hsOv'))return clearInterval(iv);hsGet().then(()=>{if(!document.activeElement||document.activeElement.type!=='range')hsDraw()})},3000)}
-function hsDraw(){const w=$('#hsW');if(!w)return;const I=HSI;if(!I||!I.ok){w.innerHTML='🤝 握手還沒開始（電腦上的 ComfyRemote 要開著）';return}const P=I.p3,WT=['閒著','背景小工作','在做事','使用者在等'];
-  const fs=P.normal.FusionStitch||45,sc=P.normal.SortCut||45,fsp=Math.round(100*fs/(fs+sc));
-  w.innerHTML=`<h3>🤝 電腦效能分配 <span class="mu" style="font-size:12px;font-weight:400">規則第 ${I.rules} 版${I.rules_from==='lib'?'（別的程式的新版）':''}</span><button class="pill" id="hsX" style="margin-left:auto">✖ 關閉</button></h3>
-  <div class="mu" style="font-size:13px">同一台電腦的程式互相讓：ComfyRemote 在生圖時最優先（${P.boost}%），其他的各 ${P.boost_others}%；平常 FusionStitch／SortCut 照下面的比例分；永遠留 ${P.reserve}% 給你用電腦。</div>
-  <div class="mu" style="margin:10px 0 2px;font-weight:700">這台電腦有誰參與（沒勾的不管它、也不限制它）</div>
-  ${I.apps.filter(a=>a.on).map(a=>`<div class="hsA${a.member?'':' off'}"><div class="t"><input type="checkbox" data-mem="${esc(a.app)}" ${a.member?'checked':''}><b>${esc(a.name)}${a.app===I.me?'（這個）':''}</b><span class="mu">${a.on?'● 開著'+(a.ver?' V'+esc(a.ver):''):'○ 沒開'}</span><span class="pc">${a.member&&a.cap!=null&&a.on?Math.round(a.cap)+'%':''}</span></div>
-    ${a.on&&a.member?`<div class="mu" style="font-size:12.5px;margin-top:3px">${esc(WT[a.want]||'')}${a.what?'：'+esc(a.what):''}　Lv${a.lv}${a.why?'　· '+esc(a.why):''}${hsUse(a.use)}${a.app!==I.me&&a.rules!=null&&a.rules<4?`<br>⚠ 這個程式自己的握手檔是第 ${a.rules} 版：CPU 會照分配，但還不會「放掉顯示卡記憶體」（要它更新到第 4 版）`:''}</div><div class="hsBar"><i style="width:${Math.min(100,a.cap||0)}%"></i></div>`:''}</div>`).join('')}
-  ${I.apps.some(a=>!a.on)?`<div class="mu" style="font-size:12.5px;margin:6px 2px">沒偵測到（沒開或不在這台）：${I.apps.filter(a=>!a.on).map(a=>`<label style="margin-right:10px;white-space:nowrap"><input type="checkbox" data-mem="${esc(a.app)}" ${a.member?'checked':''}> ${esc(a.name)}</label>`).join('')}<br>沒偵測到的不會分效能、也不會讓路給它</div>`:''}
-  <div class="hsRow"><span>平常分配</span><span>GoPro ${fsp}</span><input type="range" id="hsN" min="10" max="90" step="5" value="${fsp}"><span>${100-fsp} SortCut</span></div>
-  <div class="hsRow"><span>留給你用電腦</span><input type="range" id="hsR" min="0" max="30" step="5" value="${P.reserve}"><b>${P.reserve}%</b></div>
-  <div class="hsRow"><span>ComfyRemote 生圖時拿</span><input type="range" id="hsB" min="40" max="90" step="5" value="${P.boost}"><b>${P.boost}%</b></div>
-  <div class="hsRow"><span>那時其他程式各</span><input type="range" id="hsO" min="0" max="20" step="1" value="${P.boost_others}"><b>${P.boost_others}%</b></div>
-  <div class="mu" style="margin-top:12px;font-weight:700">ComfyRemote 的 Lv（最多跟別人要多少：Lv × 10%）</div>
-  <div class="lvs">${[1,2,3,4,5,6,7,8,9,10].map(n=>`<button data-lv="${n}" class="${n===I.lv?'on':''}">${n}</button>`).join('')}</div>
-  <div class="mu" style="font-size:12px;margin-top:10px">設定存在電腦的 %LOCALAPPDATA%\\AppHandshake\\policy3.json，三個程式共用：在哪一個改都一樣。${I.err?'<br>⚠ '+esc(I.err):''}</div>`;
-  $('#hsX').onclick=()=>$('#hsOv').remove();
-  w.querySelectorAll('[data-mem]').forEach(c=>c.onchange=()=>hsSet({members:[...w.querySelectorAll('[data-mem]')].filter(x=>x.checked).map(x=>x.dataset.mem)}));
-  w.querySelectorAll('[data-lv]').forEach(b=>b.onclick=()=>hsSet({lv:{[I.me]:+b.dataset.lv}}));
-  const rg=(id,f)=>{const e=$(id);e.oninput=()=>{const t=e.nextElementSibling;if(t&&t.tagName==='B')t.textContent=e.value+'%';else if(id==='#hsN'){e.previousElementSibling.textContent='GoPro '+e.value;t.textContent=(100-e.value)+' SortCut'}};e.onchange=()=>hsSet(f(+e.value))};
-  rg('#hsN',v=>({normal:{FusionStitch:v*0.9,SortCut:(100-v)*0.9}}));rg('#hsR',v=>({reserve:v}));rg('#hsB',v=>({boost:v}));rg('#hsO',v=>({boost_others:v}))}
 /* V0.3.36 ☁ 雲端更新（GitHub Releases）：有新版只提示，按「更新」才下載；要換 EXE 時，有生圖在做會先列出來 */
 let CUI=null,CUT=0;
 async function cuGet(){try{CUI=await api('/api/cloud')}catch(e){CUI=null}cuBadge();return CUI}
@@ -3192,7 +3160,7 @@ async function wakeGo(k){if(WAKE)return;k=k||'wake';const r=await w60('/api/pc/h
     if(!w.awake){const j=await w60('/api/pc/helper/live');if(j&&j.set===false){w.msg='1060 還沒設定幫手電腦：TikLive → 工具 → 🤝 幫手電腦'}else if(j&&j.awake){w.awake=true;w.msg='3060 醒了，等 ComfyRemote 起來…'}else w.msg=(j&&j.net)?j.message:'還在睡…（開機大約 30 秒～2 分鐘）';return}
     try{const h=await (await fetch('/api/hello',{headers:{'x-app-token':TOK}})).json();if(h&&h.ver){clearInterval(w.iv);clearInterval(tk);WAKE=null;toast('✔ 3060 醒了');boot()}}catch(e){}},5000)}
 async function boot(){let h={};try{const ac=new AbortController();setTimeout(()=>ac.abort(),9000);const r=await fetch('/api/hello',{headers:{'x-app-token':TOK},signal:ac.signal});if(r.status>=500)return offline('crdown');h=await r.json()}catch(e){return offline()}
-  $('#ver').textContent='V'+h.ver;if(!h.authed)return showLogin();const PS=LS.get('pshare',null);if(PS){LS.set('pshare',null);if(Date.now()-PS.at<600000){CUR='gen';LS.set('tab','gen')}else PS.t=''}tabs();show();if(PS&&PS.t)setTimeout(()=>igShare(PS.t),300);sysFabInit();hsInit();dspInit();if(new URLSearchParams(location.search).get('hs'))setTimeout(hsOpen,500);if(new URLSearchParams(location.search).get('dsp'))setTimeout(dspSet,400);setTimeout(cuGet,3000);setInterval(()=>{if(!document.hidden)cuGet()},600000)}
+  $('#ver').textContent='V'+h.ver;if(!h.authed)return showLogin();const PS=LS.get('pshare',null);if(PS){LS.set('pshare',null);if(Date.now()-PS.at<600000){CUR='gen';LS.set('tab','gen')}else PS.t=''}tabs();show();if(PS&&PS.t)setTimeout(()=>igShare(PS.t),300);sysFabInit();dspInit();if(new URLSearchParams(location.search).get('dsp'))setTimeout(dspSet,400);setTimeout(cuGet,3000);setInterval(()=>{if(!document.hidden)cuGet()},600000)}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 boot();
 </script></body></html>

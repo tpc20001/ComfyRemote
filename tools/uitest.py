@@ -135,7 +135,7 @@ def run(out=''):
             import dsplink, sched_client as SC, fake_central as FC, hashlib, hmac
             KEY = '9f8e7d6c' * 6; VK = hmac.new(KEY.encode(), b'sched-view', hashlib.sha256).hexdigest()[:40]; cp = port + 7; CU = f'http://127.0.0.1:{cp}'; csrv, CST = FC.serve(cp, KEY)
             dsp = lambda: ev("""()=>{const b=$('#dsp'),c=getComputedStyle(b),d=getComputedStyle(b.querySelector('i'));return {m:b.dataset.m,tip:b.title,href:b.getAttribute('href')||'',w:c.width,h:c.height,r:c.borderRadius,dw:d.width,dh:d.height,dot:d.backgroundColor,
-                before:($('#hslv').previousElementSibling||{}).id,txt:b.textContent.trim(),ls:JSON.stringify(Object.entries(localStorage))}}""")
+                before:$('#hslv')?'還有Lv':'dsp',txt:b.textContent.trim(),ls:JSON.stringify(Object.entries(localStorage))}}""")
             col = {'off': 'rgb(107, 114, 128)', 'view': 'rgb(156, 163, 175)', 'central': 'rgb(34, 197, 94)', 'fallback': 'rgb(239, 68, 68)'}
             tick = lambda: (ev("()=>dspTick()"), pg.wait_for_timeout(350))
             x = dsp(); assert (x['m'], x['tip'], x['href'], x['w'], x['h'], x['r'], x['dw'], x['dh'], x['dot'], x['before'], x['txt']) == ('off', SC.BTN['tip']['off'], '', '28px', '28px', '8px', '8px', '8px', col['off'], 'dsp', '🚦'), ('公版按鈕：28×28、圓角 8、小圓點 8、放在 Lv 的位置', x)
@@ -165,6 +165,19 @@ def run(out=''):
             x = dsp(); SC.DEAD = dead0; assert x['m'] == 'fallback' and x['tip'].startswith(SC.BTN['tip']['fallback']) and x['dot'] == col['fallback'], ('連不到中央', x)
             ev("()=>drawSetCat()"); pg.wait_for_timeout(600); shot(pg, '10_dsp_fallback.png'); pg.click('#dsC'); pg.wait_for_timeout(900); tick()
             x = dsp(); assert x['m'] == 'off' and x['href'] == '' and E.cfg.get('dsp_key') == '' and E.cfg.get('dsp_urls') == [], ('全部清掉', x)
+            # V0.4.88 📦 模型 → 封存（勾流程 → 看會刪什麼 → 確定 → 主頁看不到 → 還原）；舊的 Lv、上限都沒有了；🧹 清記憶體
+            md = __import__('pathlib').Path(tempfile.mkdtemp()); (md / 'vae').mkdir(); F.STATE['folders'] = {'vae': [[str(md / 'vae')], []]}; WN = 'NVIDIA RTX 放大到 4K'
+            assert not ev("()=>!!$('#hslv')") and not ev("()=>CATK.some(c=>c[0]==='hs')"), '舊的 Lv 要拿掉'
+            ev("()=>{S.scat='bg';drawSetCat()}"); pg.wait_for_timeout(900); t = pg.inner_text('#sbody'); assert '自動讓路' not in t and '後台' in t, t
+            ev("()=>{S.scat='mdl';drawSetCat()}"); pg.wait_for_selector('#arGo', timeout=8000); pg.click(f'[data-aw="{WN}"]'); pg.click('#arGo'); pg.wait_for_selector('#arOk', timeout=8000); shot(pg, '11_arch.png')
+            pg.click('#arOk'); pg.wait_for_selector(f'[data-ab="{WN}"]', timeout=20000); assert E._arch()[WN]['hide']
+            ev("()=>{CUR='gen';tabs();show()}"); pg.wait_for_timeout(1200); assert not ev("n=>GWFS.some(w=>w.name===n)", WN), '封存的主頁看不到'
+            ev("()=>dspSet()"); pg.wait_for_timeout(500); ev("()=>{S.scat='mdl';drawSetCat()}"); pg.wait_for_selector(f'[data-ab="{WN}"]', timeout=8000); pg.click(f'[data-ab="{WN}"]'); pg.click('#abOk'); pg.wait_for_timeout(1500); assert WN not in E._arch(), E._arch()
+            ev("()=>{CUR='gpu';tabs();show()}"); pg.wait_for_selector('[data-mclr=""]', timeout=8000); pg.click('[data-mclr=""]')
+            for _ in range(80):
+                if E.mem_last.get(''): break
+                pg.wait_for_timeout(250)
+            assert E.mem_last.get(''), '🧹 要真的清'; pg.wait_for_timeout(1500); shot(pg, '12_gpu.png')
             dsplink.stop(); br.close()
         assert not errs, ('頁面有 JS 錯誤', errs[:5])
     finally:

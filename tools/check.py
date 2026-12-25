@@ -697,6 +697,7 @@ def t_gen():
     print('    ✔ 🖼 手機送出「要加什麼」：兩張人物照各自做完兩步')
     t_up4k(E, F, img, call, tok)
     t_dsp(E, F, img, call, tok)
+    t_arch(E, F, call, tok)
     t_hdl(E, call, tok, wp)
     S.close(); E.shutdown(); shutil.rmtree(d, ignore_errors=True)
 
@@ -803,10 +804,10 @@ def t_up4k(E, F, img, call, tok):
 
 
 def t_dsp(E, F, img, call, tok):
-    """🚦 效能調度（公版 v3，V0.4.87）：公版客戶端一字不差；設定只進不出；沒設定／只看／連不到 → 照原本的跑；
+    """🚦 效能調度（公版 v3，V0.4.87／88）：公版客戶端一字不差；設定只進不出；沒設定／只看／連不到 → 照原本的跑；
     照中央的 → 送給 ComfyUI 之前先等放行、叫卸模型就卸、等的時候可以取消；所有動作都回報（含丟給幫手那台的）；說明不含檔名；金鑰不進紀錄."""
-    import dsplink, sched_client as SC, fake_central as FC, hashlib, hmac
-    assert hashlib.sha256((APP / 'sched_client.py').read_bytes()).hexdigest() == '35091591cc2600996c080ec89fea012f0e0cfae2f5289902d9816e7087b21c9a' and (SC.SPEC, SC.REV) == (3, 2), \
+    import dsplink, sched_client as SC, fake_central as FC, hashlib, hmac, threading
+    assert hashlib.sha256((APP / 'sched_client.py').read_bytes()).hexdigest() == '3c8619d5866b269a0c17b2a9c6cefdaf1611eaa0bb12ce9189a40da6245fbc9d' and (SC.SPEC, SC.REV) == (3, 3), \
         '公版客戶端要跟 TikLive 倉庫的 app/sched_client.py 一字不差（TikLive 出新版：整個檔照抄過來，再改這裡的指紋）'
     KEY = '0a1b2c3d' * 6; port = 24500 + os.getpid() % 400; U = f'http://127.0.0.1:{port}'; srv, ST = FC.serve(port, KEY); dead0 = SC.DEAD; H0 = E.cfg.get('helpers'); E.cfg.set('helpers', [])
     ss0 = F.STATE['step_sec']; F.STATE['step_sec'] = 0.35                         # 每個工作算久一點（約 2 秒）：公版客戶端最快半秒報一次，太快做完會來不及報到「正在做」
@@ -820,7 +821,7 @@ def t_dsp(E, F, img, call, tok):
         # ① 還沒設定：按鈕是「還沒設定」、沒登入拿不到、工作照原本的跑
         b = call('/api/dispatch/btn', tok=tok); assert b == {'mode': 'off', 'tip': SC.BTN['tip']['off'], 'dot': '#6b7280', 'url': '', 'icon': '🚦'}, b
         assert call('/api/dispatch/btn').get('login') and call('/api/dispatch').get('login'), '沒登入不可以拿（裡面有只能看的金鑰）'
-        I = call('/api/dispatch', tok=tok); assert I['ok'] and I['mode'] == 'off' and not I['key_set'] and I['urls'] == [] and (I['spec'], I['rev']) == (3, 2), I
+        I = call('/api/dispatch', tok=tok); assert I['ok'] and I['mode'] == 'off' and not I['key_set'] and I['urls'] == [] and (I['spec'], I['rev']) == (3, 3), I
         (j0,) = E.gen_add('GROK 改圖', 'dsp0', img); assert done(j0) and job(j0)['state'] == 'done'
         # ② 設定：格式不對的不收；金鑰只進不出
         for bad, word in (({'urls': 'ftp://a.b:1'}, '網址格式不對'), ({'urls': U + '/view#v=abc'}, '網址格式不對'), ({'urls': [U] * 1 + [f'http://h{i}:1' for i in range(6)]}, '最多'), ({'key': 'not-a-key'}, '金鑰格式不對'), ({'key': KEY[:20]}, '金鑰格式不對')):
@@ -834,9 +835,9 @@ def t_dsp(E, F, img, call, tok):
         # ③ 只看（中央的總開關關著）：回報所有動作、行為跟沒接一樣；第一個網址不通會自己換下一個
         assert until(lambda: dsplink.btn()['mode'] == 'view'), dsplink.info()
         D = dsplink._S['D']; R = last(); VK = hmac.new(KEY.encode(), b'sched-view', hashlib.sha256).hexdigest()[:40]
-        assert (R['v'], R['from'], R['app'], R['obey'], R['ui']) == (2, '3060', 'ComfyRemote', False, 1) and R['ver'].startswith('V') and D.url == U, R
-        assert [(a['id'], a['kind'], a.get('exclusive', False), a['state']) for a in R['actions']] == [('gen_image', 'compute', True, 'idle'), ('gen_video', 'compute', True, 'idle'), ('upscale', 'compute', True, 'idle'), ('dl_model', 'cpu', False, 'idle')], R['actions']
-        assert all('machine' not in a for a in R['actions']) and [a['label'] for a in R['actions']] == ['生圖', '生影片', '放大／修復', '下載模型']
+        assert (R['v'], R['from'], R['app'], R['obey'], R['ui']) == (2, '3060', 'ComfyRemote', False, 3) and R['ver'].startswith('V') and D.url == U, R
+        assert [(a['id'], a['kind'], a.get('exclusive', False), a['state']) for a in R['actions']] == [('gen_image', 'compute', True, 'idle'), ('gen_video', 'compute', True, 'idle'), ('upscale', 'compute', True, 'idle'), ('gen_stable', 'compute', True, 'idle'), ('dl_model', 'cpu', False, 'idle')], R['actions']
+        assert all('machine' not in a for a in R['actions']) and [a['label'] for a in R['actions']] == ['生圖', '生影片', '放大／修復', 'Stable 生圖', '下載模型']
         b = call('/api/dispatch/btn', tok=tok); assert b['mode'] == 'view' and b['tip'] == SC.BTN['tip']['view'] and b['dot'] == '#9ca3af' and b['url'] == f'{U}/view#v={VK}' and KEY not in b['url'], b
         assert call('/api/dispatch/btn?griddeck=1', tok=tok)['url'] == f'{U}/view?griddeck=1#v={VK}'
         n0 = len(ST['reports']); (j1,) = E.gen_add('GROK 改圖', 'dsp1', img); assert done(j1) and job(j1)['state'] == 'done'
@@ -861,6 +862,27 @@ def t_dsp(E, F, img, call, tok):
         assert until(lambda: act(last(), 'gen_image')['state'] == 'idle', 12); D.pace = pace0
         S = [act(r, 'gen_image')['state'] for r in ST['reports'][n0:]]; i1 = S.index('run'); i2 = len(S) - 1 - S[::-1].index('run')
         assert 'idle' not in S[i1:i2 + 1] and P and P[0][0] == 'gen_image' and P[0][1] > 0, ('兩個中間不可以報閒著', S, P)
+        # ④b 每個功能單獨控制（V0.4.88）：先停的留在排隊、別種照做、放行自己接著做；順位高的先做；中央在管時舊的握手和自動讓路不插手
+        ST['share'].clear(); dsplink._S['kinds'].update({'兩張圖合併（INT8 快）': 'gen_video'}); i2 = E.gen_save_input(F.png(8, 8, (3, 9, 3)), 'dv'); FV = '兩張圖合併（INT8 快）'
+        ST['hold']['gen_image'] = True; assert until(lambda: D.held('gen_image'))
+        f0 = F.STATE.get('free', 0); (h1,) = E.gen_add('GROK 改圖', 'dspH1', img); (h2,) = E.gen_add(FV, 'dspH2', imgs=[img, i2])
+        assert done(h2) and job(h2)['state'] == 'done' and job(h1)['state'] == 'wait' and '先停' in job(h1)['msg'], ('停著的不佔位子，另一種照做', tuple(job(h1)), tuple(job(h2)))
+        assert until(lambda: act(last(), 'gen_image')['state'] == 'wait'), '停著也老實報「等著」'
+        hf0, dsplink.HOLD_FREE = dsplink.HOLD_FREE, 0.5; assert until(lambda: F.STATE.get('free', 0) > f0, 8), '停太久要把模型卸掉'; dsplink.HOLD_FREE = hf0
+        ST['hold'].clear(); assert done(h1) and job(h1)['state'] == 'done' and '先停' not in job(h1)['msg'], tuple(job(h1))
+        ST['tier'].update(gen_video=3, gen_image=1); assert until(lambda: D.tier('gen_video') == 3)
+        (o1,) = E.gen_add('GROK 改圖', 'dspO1', img); (o2,) = E.gen_add('GROK 改圖', 'dspO2', img); (o3,) = E.gen_add(FV, 'dspO3', imgs=[img, i2])
+        assert done(o2) and done(o3) and job(o3)['t_start'] < job(o2)['t_start'], ('順位高的那一種先做，不照排隊順序', job(o2)['t_start'], job(o3)['t_start'])
+        # 已經在等放行的，換成別種該先做（中央只放行那一種）→ 讓出位子、之後自己接著做，不算失敗
+        ST['tier'].clear(); assert until(lambda: D.tier('gen_video') == 2); ST['go']['gen_image'] = False; (y1,) = E.gen_add('GROK 改圖', 'dspY1', img); assert until(lambda: (E.gen_active.get(y1) or {}).get('dsp') == 'wait')
+        (y2,) = E.gen_add(FV, 'dspY2', imgs=[img, i2]); ST['tier'].update(gen_video=3); assert done(y2) and job(y2)['state'] == 'done' and job(y1)['state'] in ('wait', 'run'), (tuple(job(y1)), tuple(job(y2)))
+        ST['go']['gen_image'] = True; ST['tier'].clear(); assert done(y1) and job(y1)['state'] == 'done'
+        E.bg_auto['gen'] = 'x'; assert until(lambda: 'gen' not in E.bg_auto, 6), '中央在管：自動讓路不插手'
+        import hslink; E.gen_active[-9] = {'id': -9, 'wf': 'GROK 改圖', 'dsp': 'run', 'dsp_a': 'gen_image'}; assert hslink.state()['want'] == 0; E.gen_active.pop(-9)
+        dsplink._S['kinds'].clear()
+        # Stable 分頁：自己一格，先停就讓出位子、放行才問中央
+        J_ = {}; E.sd_busy = True; ST['hold']['gen_stable'] = True; assert until(lambda: D.held('gen_stable')); th = threading.Thread(target=lambda: (dsplink.sd_hold(E, J_), J_.update(ok=dsplink.sd_gate(E, J_))), daemon=True); th.start()
+        assert until(lambda: act(last(), 'gen_stable')['state'] == 'wait' and not E.sd_busy) and '先停' in J_['msg']; ST['hold'].clear(); assert until(lambda: J_.get('ok') and act(last(), 'gen_stable')['state'] == 'run'); dsplink.sd_state('idle')
         # ⑤ 中央不見了（連不到 20 秒；測試縮成 1.5 秒）：等著的工作自己放行、照原本的跑；中央回來自動接回去
         SC.DEAD = 1.5; ST['go']['gen_image'] = False; ST['share'].clear(); p0 = len(F.STATE['prompts']); (j5,) = E.gen_add('GROK 改圖', 'dsp5', img)
         assert until(lambda: (E.gen_active.get(j5) or {}).get('dsp') == 'wait'); srv.shutdown(); srv.server_close()
@@ -876,7 +898,7 @@ def t_dsp(E, F, img, call, tok):
         E.cfg.set('helpers', [{'url': 'http://127.0.0.1:9', 'name': '幫手', 'gpu': 'NVIDIA GeForce RTX 4080 Laptop GPU'}, {'url': 'http://127.0.0.1:10', 'name': '二號', 'gpu': 'NVIDIA GeForce RTX 4080'}, {'url': 'http://127.0.0.1:11', 'name': '三號', 'gpu': ''}])
         E.gen_active[-5] = {'id': -5, 'wf': 'GROK 改圖', 'helper': 'http://127.0.0.1:9', 'dsp': 'run', 'dsp_a': 'gen_image', 'pct': 40, 't_start': time.time() - 10, 'seg': 2, 'nseg': 5, 'ntot': 0, 'prompt': '秘密的提示詞 secret_prompt.png', 'img': 'C:\\Users\\me\\photo_secret.jpg'}
         A = {a['id']: a for a in dsplink.actions()}; E.gen_active.pop(-5, None)
-        assert list(A) == ['gen_image', 'gen_video', 'upscale'] + [f'{b_}_{c}' for c in ('4080', '4080b', 'helper') for b_ in ('gen_image', 'gen_video', 'upscale')] + ['dl_model'], list(A)
+        assert list(A) == ['gen_image', 'gen_video', 'upscale'] + [f'{b_}_{c}' for c in ('4080', '4080b', 'helper') for b_ in ('gen_image', 'gen_video', 'upscale')] + ['gen_stable', 'dl_model'], list(A)
         g = A['gen_image_4080']; assert g['machine'] == '4080' and g['label'] == '生圖（4080）' and g['state'] == 'run' and g['exclusive'] and g['note'].startswith('第 2/5 段') and 0 <= g['eta_s'] <= 3600 and A['gen_image']['state'] == 'idle' and A['gen_image_4080b']['machine'] == '4080b', g
         E.cfg.set('helpers', [])
         # ⑦ 說明只有數字類的（照中央的規矩篩一次，要原封不動通過）；回報裡沒有提示詞、檔名、路徑、金鑰
@@ -903,6 +925,56 @@ def t_dsp(E, F, img, call, tok):
         dsplink.stop(); dsplink._S['ctx'].clear(); dsplink._S['linger'].clear(); dsplink._S['worked'].clear(); dsplink._S.pop('auto_m', None)
         for k in ('dsp_urls', 'dsp_key', 'dsp_machine'): E.cfg.set(k, [] if k == 'dsp_urls' else '')
         E.cfg.set('helpers', H0 or [])
+
+
+def t_arch(E, F, call, tok):
+    """📦 封存（V0.4.88）：兩個流程共用的模型，封存 B 只刪 B 自己的，封存 A 才刪共用的；主頁收起來、還原會重新排下載；幫手那台交給它的小程式刪。🧹 每一台做完自己清記憶體."""
+    import importlib.util, types, comfy
+    md = pathlib.Path(tempfile.mkdtemp()); K = dict(F.STATE['info']); wd = E.data / 'workflows'
+    for d in ('vae', 'diffusion_models'): (md / d).mkdir()
+    fs = {'only_a.safetensors': 'diffusion_models', 'only_b.safetensors': 'diffusion_models', 'both.safetensors': 'vae'}
+    for f, d in fs.items(): (md / d / f).write_bytes(b'0' * 2000)
+    I = json.load(open(KIT / 'tools' / 'testdata' / 'object_info.json', encoding='utf-8'))
+    for c in ('UNETLoader', 'VAELoader', 'VAEDecode', 'SaveImage'):
+        if c in I: F.STATE['info'][c] = I[c]
+    for x in 'ab':
+        (wd / f'封存測{x}.json').write_text(json.dumps({'1': {'class_type': 'UNETLoader', 'inputs': {'unet_name': f'only_{x}.safetensors', 'weight_dtype': 'default'}}, '2': {'class_type': 'VAELoader', 'inputs': {'vae_name': 'both.safetensors'}},
+            '3': {'class_type': 'VAEDecode', 'inputs': {'samples': ['1', 0], 'vae': ['2', 0]}}, '4': {'class_type': 'SaveImage', 'inputs': {'images': ['3', 0], 'filename_prefix': 'x'}}}), encoding='utf-8')
+    E.comfy_info.clear(); E.info_fresh.clear(); E.wf_cache.clear(); E.cfg.set('arch', {}); H0 = E.cfg.get('helpers'); E.cfg.set('helpers', []); q = lambda d: call('/api/mdl', d, tok=tok); there = lambda f: (md / fs[f] / f).exists()
+    try:
+        F.STATE.pop('folders', None); r = q({'a': 'arch', 'names': ['封存測b'], 'ms': ['']}); assert not r['ok'] and '開著' in r['message'], '不知道模型在哪：不可以假裝封存好了'
+        F.STATE['folders'] = {d: [[str(md / d)], []] for d in ('vae', 'diffusion_models')}
+        P = q({'a': 'arch_plan', 'names': ['封存測b']}); M = P['machines'][0]
+        assert P['ok'] and [f['name'] for f in M['files']] == ['only_b.safetensors'] and [(f['name'], f['by']) for f in M['keep']] == [('both.safetensors', ['封存測a'])], P
+        r = q({'a': 'arch', 'names': ['封存測b'], 'ms': ['']}); assert r['ok'] and not there('only_b.safetensors') and there('both.safetensors') and there('only_a.safetensors'), r
+        W = {w['name']: w for w in call('/api/gen?full=1', tok=tok)['wfs']}; assert W['封存測b']['hide'] and not W['封存測a'].get('hide')
+        r = q({'a': 'arch', 'names': ['封存測a'], 'ms': ['']}); assert r['ok'] and not there('both.safetensors') and not there('only_a.safetensors'), ('最後一個也封存：共用的才刪', r)
+        r = q({'a': 'back', 'names': ['封存測a'], 'ms': ['']}); assert r['ok'] and 'only_a.safetensors' in r['message'] and '封存測a' not in E._arch() and '封存測b' in E._arch(), r
+        # 幫手那台：排刪除工作 → 小程式只刪 models 裡名字一樣的；按下載會取消還沒做的刪除
+        hu = 'http://127.0.0.1:9'; E.cfg.set('helpers', [{'url': hu, 'name': '幫手', 'gpu': 'RTX 4080'}]); E.cfg.set('arch', {}); E._hj().clear()
+        r = q({'a': 'arch', 'names': ['封存測b'], 'ms': [hu]}); assert r['ok'] and not next(w for w in E.gen_workflows() if w['name'] == '封存測b').get('hide'), ('只刪一台的：主頁還看得到', r)
+        k = E.helper_key(); s16 = E.helper_src()['sha'][:16]; assert E.hwork_take(k, hv='0.4.83', hs=s16) == {}, '舊的小程式不會刪：不給它'
+        sp = importlib.util.spec_from_file_location('hp88', KIT / 'tools' / 'helper.py'); HP = importlib.util.module_from_spec(sp); sp.loader.exec_module(HP); HP.log = lambda *a: None
+        J = E.hwork_take(k, hv=HP.VER, hs=s16); assert J['kind'] == 'delete' and [f['name'] for f in J['files']] == ['only_b.safetensors'], J
+        hm = pathlib.Path(tempfile.mkdtemp()); keep = [hm / 'vae' / 'both.safetensors', hm / 'unet' / 'only_b.txt', hm.parent / 'outside_b.safetensors']; (hm / 'unet' / 'sub').mkdir(parents=True); (hm / 'vae').mkdir(); hit = hm / 'unet' / 'sub' / 'Only_B.safetensors'
+        for p in keep + [hit]: p.write_bytes(b'1' * 10)
+        HP.api = lambda cr, p, data=None, **kw: E.hwork_report(data['key'], data['id'], data['data']); a = types.SimpleNamespace(cr='x', key=k)
+        HP.do_delete(a, str(hm), dict(J, files=J['files'] + [{'folder': '..', 'name': '../outside_b.safetensors'}, {'folder': 'unet', 'name': 'only_b.txt'}]))
+        assert not hit.exists() and all(p.exists() for p in keep), '只刪該刪的；別的、models 外面的都不碰'
+        HP.do_delete(a, str(hm), J); assert E.helper_jobs(hu)[-1]['state'] == 'done'
+        E.helper_del_files(hu, [{'folder': 'vae', 'name': 'z.safetensors'}]); E.helper_dl(hu, [{'url': 'https://x/z', 'folder': 'vae', 'name': 'z.safetensors'}]); assert [(j['kind'], j['state']) for j in E.helper_jobs(hu)[-2:]] == [('delete', 'stop'), ('download', 'wait')]
+        # 🧹 這台、幫手各記各的；連不到的不影響另一台；更新程式也不會忘
+        w0, E.MEM_WAIT = E.MEM_WAIT, (0.2, 0.2, 0.2); f0 = F.STATE.get('free', 0); mc = E.mem_clear; E.mem_clear = lambda u='', wait=0.2: mc(u, 0.2); E.mem.clear(); E.mem.update({'': {'t': time.time(), 'n': 0}, hu: {'t': time.time(), 'n': 0}})
+        for _ in range(150):
+            if not E.mem: break
+            time.sleep(0.1)
+        assert not E.mem and F.STATE.get('free', 0) == f0 + 1 and E.mem_last['']['ok'], (E.mem, F.STATE.get('free', 0) - f0); E.MEM_WAIT = w0; del E.mem_clear
+        r = call('/api/helpers', {'a': 'memclear', 'url': ''}, tok=tok); assert r['ok'] and '顯存剩' in r['message'], r
+        print('    ✔ 📦 封存：共用的留到最後才刪、主頁收起來、還原、4080 遠端刪；🧹 每一台做完自己清記憶體')
+    finally:
+        for x in 'ab': (wd / f'封存測{x}.json').unlink()
+        for k_ in [k_ for k_, v in E.dl.items() if '_a.' in k_ or 'both' in k_]: E.dl.pop(k_)
+        F.STATE.pop('folders', None); F.STATE['info'].clear(); F.STATE['info'].update(K); E.comfy_info.clear(); E.info_fresh.clear(); E.cfg.set('arch', {}); E.cfg.set('helpers', H0 or []); E._hj().clear(); E._hj_save(); E.__dict__.pop('_hseen', None)
 
 
 def t_hdl(E, call, tok, wp):

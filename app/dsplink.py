@@ -7,7 +7,8 @@
   ・每個生圖工作送給 ComfyUI 之前先問中央（wait_go）；分段影片每一段之間再看一次（go）；被叫停就在原地等，叫卸模型就卸
   ・中央沒設定、連不到、或總開關關著 → 全部照原本的方式跑，絕不卡住
 - 金鑰只存在這台的設定檔（dsp_key）：不寫進紀錄、不傳回手機、不進備份檔。帶 #v= 的公版畫面網址當場算、不存。
-- 舊的握手（hslink／app_handshake）留著當保底，這一版不動：等這套在調度 App 最下面變成 ✔，再發「拿掉舊的 Lv 畫面」那一版。
+- V0.4.88：舊的 Lv 和上限畫面拿掉（ui 報 3）；每個功能單獨聽中央的：先後（sort_ids）、先停／放行（被停的留在排隊、不佔位子）、先停超過 10 分鐘把模型卸掉。
+- 舊的握手（hslink／app_handshake）、自動讓路留在背後當保底：中央在管的時候都不插手。
 沒有 Qt。
 """
 import builtins
@@ -29,6 +30,7 @@ BASE = (('gen_image', '生圖'), ('gen_video', '生影片'), ('upscale', '放大
 URL_RE = r'https?://[\w.\-]{1,120}(:\d{1,5})?'
 KEY_RE = r'[0-9a-f]{32,64}'
 MACHS = ('1060', '3060', '4080')
+HOLD_FREE = 600.0                                                               # 按了「先停」這麼久：把模型從顯示卡卸掉
 LINGER = 8.0                                                                    # 同一台後面還有工作：兩個工作中間這幾秒照樣報「等著」，中央才不會以為做完了、把顯示卡分給別人又馬上要回來
 
 
@@ -72,7 +74,7 @@ def _build(g=None):
             if g is not None and g != _S.get('gen'): return _S.get('D')         # 又被叫了一次：讓新的那次做
             old = _S.get('D')
             d = SC.Dispatch(app=APP, ver='V' + str(_S['ctx'].get('ver') or ''), urls=_urls(E), key=str(E.cfg.get('dsp_key') or ''), actions=actions,
-                            machine=mach or '-', sys_fn=sys_fn, old_ui_removed=False)   # old_ui_removed=False：舊的 Lv 畫面這一版還在（回報 ui=1）
+                            machine=mach or '-', sys_fn=sys_fn, old_ui_removed=True)   # V0.4.88 舊的 Lv 和上限畫面拿掉了（回報 ui=3）
             if not mach: d.machine = ''                                         # 認不出是哪一台：不啟用，設定頁請使用者選
             if old is not None:
                 try: old.stop()
@@ -214,6 +216,102 @@ def _queued(E, d):
     return out
 
 
+def central():
+    """現在是不是中央在管（是 → 舊的握手、自動讓路都不要插手）."""
+    d = _S.get('D')
+    try: return d is not None and d.mode() == 'central'
+    except Exception: return False
+
+
+def held(aid):
+    d = _S.get('D')
+    try: return d is not None and bool(d.held(aid))
+    except Exception: return False
+
+
+def _boosted(d, base, m):
+    b = (d.r or {}).get('boost') or {}
+    return b.get('app') == APP and (b.get('action') or base) in (base, base + '_' + m) and (b.get('machine') or m) == m
+
+
+def _key(d, base, suf, m):
+    """先後：⚡ 先做的最前面 → 順位高的前面。一樣的照原本排隊的順序（所以不直接用 rank，它會照動作清單的順序分先後）."""
+    return (0 if _boosted(d, base, m) else 1, -d.tier(base + suf))
+
+
+def _kinds(E, d, m0=None):
+    """排隊裡每一台、每一種各有幾個（{機器: {動作: 個數}}）。只算輪到就真的做得了的：模型還在下載的、幫手跑不了的不算
+    （不然會跟中央說「在等」、別人都讓開了卻沒人做）."""
+    out = {}; me = d.machine or ''; H = dict(_helpers(E, d)); Q = list(E.gen_q)[:200]
+    if not Q: return out
+    ok = {}
+    for r in E.db.q(f'SELECT wf, lane FROM gen_jobs WHERE id IN ({",".join("?" * len(Q))})', Q):
+        u = str(r['lane'] or ''); m = H.get(u, me); wf = r['wf']
+        if m0 is not None and m != m0: continue
+        if (m, wf) not in ok:
+            if m == me: ok[(m, wf)] = not E._dl_pending(wf)
+            else: ok[(m, wf)] = bool((E.__dict__.get('_hcan', {}).get((u, wf)) or {}).get('ok'))
+        if ok[(m, wf)]: k = _kind(E, wf); D_ = out.setdefault(m, {}); D_[k] = D_.get(k, 0) + 1
+    return out
+
+
+def sort_ids(E, rows, url=''):
+    """rows＝[(工作編號, 流程)]，同一台的（url＝幫手網址，空的＝這台）。照中央的先後排好、被「先停」的拿掉，回工作編號清單。中央沒在管 → 原本的順序."""
+    d = _S.get('D'); told = _S.setdefault('told', set()); ids = [i for i, _w in rows]
+    if not central(): bad = set(); out = ids
+    else:
+        m = dict(_helpers(E, d)).get(url, 'helper') if url else (d.machine or ''); suf = '_' + m if url else ''
+        K = {i: _kind(E, w) for i, w in rows}; bad = {i for i in ids if d.held(K[i] + suf)}
+        out = sorted([i for i in ids if i not in bad], key=lambda i: _key(d, K[i], suf, m))     # sorted 不會打亂一樣的
+        busy = any(str(J.get('helper') or '') == url for J in E.gen_active.values()); T = _S.setdefault('hold_t', {})
+        if bad and not out and not busy:                                         # 這台剩下的全部被按了先停：太久就把顯示卡還出來
+            t0 = T.setdefault(m, time.time())
+            if t0 and time.time() - t0 > HOLD_FREE: T[m] = 0; threading.Thread(target=_free, args=(E, url), daemon=True).start()
+        else: T.pop(m, None)
+    for i in ids:
+        if i in bad and i not in told: told.add(i); E.db.x("UPDATE gen_jobs SET msg=? WHERE id=?", ('🚦 在效能調度按了「先停」，放行後自己接著做', i))
+        elif i not in bad and i in told: told.discard(i); E.db.x("UPDATE gen_jobs SET msg='' WHERE id=? AND msg LIKE '🚦%'", (i,))
+    return out
+
+
+def _free(E, url=''):
+    try:
+        import comfy
+        u = url or (E.comfy_status() or {}).get('url')
+        comfy.Comfy(u).free(); E.log.w('🚦 效能調度：先停超過 10 分鐘，叫 ComfyUI 把模型卸掉')
+        setattr(E, '_last_wf_h' if url else '_last_wf', None)
+    except Exception: pass
+
+
+# ---------- ⚡ Stable 分頁（stable-diffusion.cpp）：自己一個動作 gen_stable
+def sd_state(s): _S['sd'] = s; d = _S.get('D'); d is not None and d.poke()
+
+
+def sd_hold(E, J):
+    """按了「先停」：在這裡等，不佔顯示卡的位子（Comfy 那邊可以先做）."""
+    while central() and held('gen_stable'):
+        if J.get('stop'): raise InterruptedError
+        E.sd_busy = False
+        if _S.get('sd') != 'wait': sd_state('wait')
+        J['msg'] = '🚦 在效能調度按了「先停」，放行後自己接著做'; time.sleep(0.5)
+
+
+def sd_gate(E, J):
+    """開始前問中央。True＝可以跑；False＝等的時候被按了先停（回去 sd_hold 等）."""
+    d = _S.get('D')
+    if not central(): sd_state('run'); return True
+    sd_state('wait'); t0 = time.time()
+
+    def chk():
+        s = int(time.time() - t0)
+        if s >= 2: J['msg'] = f'🚦 等效能調度放行（{_why(d, "gen_stable")}，等了 {s} 秒）'
+        return bool(J.get('stop')) or d.held('gen_stable')
+    ok = d.wait_go('gen_stable', cancel=chk)
+    if J.get('stop'): raise InterruptedError
+    if ok: sd_state('run')
+    return ok
+
+
 def _prog(E, J, now):
     """正在算的這個：整體進度（%）和大概還要幾秒（給中央判斷「快做完的讓它做完」）."""
     try:
@@ -232,6 +330,7 @@ def _dl_row(E):
     o = {'id': 'dl_model', 'label': '下載模型', 'kind': 'cpu', 'state': 'idle'}
     try:
         R = [v for v in list(E.dl.values()) if v.get('state') == 'run']
+        if not R and held('dl_model') and any(v.get('state') == 'wait' for v in list(E.dl.values())): o['state'] = 'wait'
         if R:
             o['state'] = 'run'; sz = sum(float(v.get('size') or 0) for v in R); got = sum(float(v.get('got') or 0) for v in R)
             if sz > 0: o['prog'] = int(max(0, min(100, got * 100 / sz)))
@@ -252,8 +351,16 @@ def actions():
         for m, (base, until) in list(_S['linger'].items()):
             if until <= now: _S['linger'].pop(m, None)
             elif m not in cur: cur[m] = (base, 'wait', None)
-        if getattr(E, 'sd_busy', False) and me not in cur: cur[me] = ('gen_image', 'run', None)   # ⚡ Stable 分頁（stable-diffusion.cpp）正在用這台的顯示卡：照實報（這一版它還不會先問中央）
-        Q = _queued(E, d)
+        Q = _queued(E, d); KQ = _kinds(E, d) if d is not None and d.mode() == 'central' else {}
+
+        def queued(base, m, suf):
+            """沒在做、但排隊裡有這一種：什麼時候報「等著」。① 被按了先停（中央不會為它叫別人讓）② 它該排在現在這個前面（中央才會叫現在這個讓）③ 現在這個被停著。
+            其他的照原本的順序輪，不報等著（報了中央會以為兩個搶同一張卡，先後就亂了），只寫排隊幾個."""
+            if not (KQ.get(m) or {}).get(base): return False
+            if d.held(base + suf): return True
+            c = cur.get(m)
+            if c is None or (not suf and getattr(E, 'sd_busy', False)): return False
+            return d.held(c[0] + suf) or _key(d, base, suf, m) < _key(d, c[0], suf, m)
 
         def row(base, label, m, suf):
             o = {'id': base + suf, 'label': label + (f'（{m}）' if suf else ''), 'kind': 'compute', 'exclusive': True, 'state': 'idle'}
@@ -268,10 +375,14 @@ def actions():
                     if J.get('seg') and J.get('nseg'): nt.append(f"第 {int(J['seg'])}/{int(J['nseg'])} 段")
                 if Q.get(m): nt.append(f'排隊 {Q[m]}')
                 if nt: o['note'] = ' '.join(nt)[:24]
+            elif KQ.get(m, {}).get(base):
+                o['note'] = f'排隊 {KQ[m][base]}'
+                if queued(base, m, suf): o['state'] = 'wait'
             return o
         for base, label in BASE: out.append(row(base, label, me, ''))
         for _u, code in _helpers(E, d):
             for base, label in BASE: out.append(row(base, label, code, '_' + code))
+        out.append({'id': 'gen_stable', 'label': 'Stable 生圖', 'kind': 'compute', 'exclusive': True, 'state': _S.get('sd') or 'idle'})
         out.append(_dl_row(E))
     except Exception as ex:
         if time.time() - float(_S.get('act_err_t') or 0) > 60:
@@ -295,8 +406,9 @@ def sys_fn():
 
 
 # ---------- 照中央的：生圖的工作開始前、分段影片每一段之間 ----------
-def _why(d):
+def _why(d, aid=''):
     try:
+        if aid and d.reason(aid): return d.reason(aid)
         b = (d.r or {}).get('boost')
         if b and b.get('app') and b.get('app') != APP: return f"⚡ {str(b['app'])[:16]} 絕對優先中"
     except Exception: pass
@@ -319,16 +431,33 @@ def gate(E, J, C=None, again=False):
         try: d.pace(aid, float(w))
         except Exception: pass
 
+    def yield_():                                                               # 要不要把位子讓出來（工作放回排隊、不算失敗；分段影片記得做到哪）
+        if d.held(aid):
+            if not again: return True                                           # 還沒開始就被按先停：放回排隊
+            S['h'] = S.get('h') or time.time()
+            if time.time() - S['h'] > HOLD_FREE:
+                try: C.free()
+                except Exception: pass
+                return True
+        else: S.pop('h', None)
+        if time.time() < S.get('n', 0): return False
+        S['n'] = time.time() + 1.0
+        for k in (_kinds(E, d, m).get(m) or {}):                                # 排隊裡有另一種該先做、而且中央點頭了 → 換它
+            if k != base and d.acked.get(k + suf) == 'wait' and d.go(k + suf) and (d.held(aid) or _key(d, k, suf, m) < _key(d, base, suf, m)): return True
+        return False
+
     def chk():                                                                  # wait_go 每 0.2 秒來問一次「取消了嗎」：順便更新畫面上的字、照中央說的把模型從顯示卡卸掉
         now = time.time()
         if now - S['t'] >= 1.0:
             S['t'] = now; s = int(now - t0)
-            if s >= 2: J['msg'] = f'🚦 等效能調度放行（{_why(d)}，等了 {s} 秒）'
+            if s >= 2: J['msg'] = f'🚦 等效能調度放行（{_why(d, aid)}，等了 {s} 秒）'
             if not S['free'] and C is not None and d.unload(aid):
                 S['free'] = True
                 try: C.free(); E.log.w(f'🚦 效能調度：#{jid} 中央請這邊先放掉顯示卡記憶體，已經叫 ComfyUI 把模型卸掉')
                 except Exception: pass
-        return bool(J.get('cancel')) or bool(getattr(E, 'stop_all', False))
+        if J.get('cancel') or getattr(E, 'stop_all', False): return True
+        if yield_(): J['requeue'] = True; return True
+        return False
     ok = d.wait_go(aid, cancel=chk)
     if not ok:
         J['dsp'] = 'idle'; d.poke(); raise InterruptedError
@@ -355,7 +484,10 @@ def leave(E, J, worked=0.0):
     if base is None or m is None: return
     J['dsp'] = 'idle'
     try:
-        more = bool(_queued(E, d).get(m))
+        if d is not None and d.mode() == 'central':                             # 接下來該做哪一種：linger 就報那一種（被按先停的不算）
+            suf, _m = _lane(E, J, d); L = [k for k in (_kinds(E, d, m).get(m) or {}) if not d.held(k + suf)]
+            more = bool(L); L.sort(key=lambda k: (_key(d, k, suf, m), k != base)); base = L[0] if L else base
+        else: more = bool(_queued(E, d).get(m))
         if more and J.get('helper') is None and E.bg_hold('gen'): more = False  # 這台的生圖暫停／讓路中：排隊的不會馬上做，不要佔著
         if more:
             _S['linger'][m] = (base, time.time() + LINGER)

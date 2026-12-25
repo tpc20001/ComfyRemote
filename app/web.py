@@ -380,6 +380,9 @@ class WebServer:
                     files, unknown = E.helper_missing_src(h, str(d.get('wf') or ''))
                     if not files: return jresp({'ok': False, 'message': ('CR 不知道這些模型的網址，請在 4080 的 ComfyUI 範本頁按「全部下載」：' + '、'.join(unknown[:6])) if unknown else '這個流程要的模型，幫手都有了'})
                     r = E.helper_dl(url, files); return jresp({'ok': True, 'queued': r['n'], 'dup': r.get('dup', 0), 'unknown': unknown, 'on': E.helper_seen()['on'], 'old': E.helper_seen()['old']})
+                if a == 'memclear':                                          # V0.4.88 🧹 現在就清這一台的記憶體
+                    r = E.mem_clear(str(d.get('url') or ''), 8); g = lambda k, w: f'{(r[w][k] or 0) / 2**30:.1f}'
+                    return jresp({'ok': True, 'message': f'記憶體剩 {g("ram", "before")} → {g("ram", "after")} GB，顯存剩 {g("vram", "before")} → {g("vram", "after")} GB'})
                 if a == 'dlstop': return jresp({'ok': True, 'n': E.helper_dl_stop(d.get('url'), str(d.get('id') or ''))})   # V0.4.83 停掉幫手的下載（抓到一半的留著）
             except Exception as ex: return self._gen_err(ex)
             return jresp({'ok': True})
@@ -398,13 +401,13 @@ class WebServer:
         cs = E.comfy_status_bg(); pm = None
         try: pm = E.pc_mark()
         except Exception: pm = None
-        me = {'name': '本機', 'pc': (pm or {}).get('key') or '', 'url': cs.get('url'), 'online': bool(cs.get('ok')),
+        me = {'mem': E.mem_last.get(''), 'name': '本機', 'pc': (pm or {}).get('key') or '', 'url': cs.get('url'), 'online': bool(cs.get('ok')),
               'gpu': cs.get('gpu'), 'vram': cs.get('vram'), 'ram': cs.get('ram'), 'ver': cs.get('ver'), 'busy': any(not j.get('helper') for j in E.gen_active.values()), 'me': True}
         hs = E.helpers_status(); hj = {j.get('helper'): i for i, j in E.gen_active.items() if j.get('helper')}
         for h in hs:
             if h['url'] in hj: h['busy'] = True; h['job'] = hj[h['url']]
-            h['jobs'] = E.helper_jobs(h['url'])                                 # V0.4.79 這台幫手的下載佇列
-        return jresp({'ok': True, 'me': me, 'helpers': hs, 'dispatch': E.cfg.get('gpu_dispatch') or 'off', 'key': E.helper_key(), 'dlh': E.helper_seen(), 'wfs': [w['name'] for w in E.gen_workflows() if not w.get('err')]})
+            h['mem'] = E.mem_last.get(h['url']); h['jobs'] = E.helper_jobs(h['url'])                                 # V0.4.79 這台幫手的下載佇列
+        return jresp({'ok': True, 'me': me, 'helpers': hs, 'dispatch': E.cfg.get('gpu_dispatch') or 'off', 'key': E.helper_key(), 'dlh': E.helper_seen(), 'wfs': [w['name'] for w in E.gen_workflows() if not w.get('err') and not w.get('hide')]})
 
     def api_hwork(self, req):   # V0.4.79 幫手小程式（4080 上跑的 helper.py）來拿下載工作、回報進度。用通關密語認證，不走 PIN
         E = self.E()
@@ -424,20 +427,17 @@ class WebServer:
         if a in ('pause', 'resume', 'stop', 'up', 'down') and k not in {x[0] for x in E.BG_KINDS}: return jresp({'ok': False, 'message': '不認得的項目'}, 400)
         if a: E.log.w(f'📱 手機：後台 {a} {k or ""}')
         if a == 'guard':
-            if 'on' in d: E.cfg.set('cpu_guard', bool(d['on']))
-            if d.get('cpu_max'): E.cfg.set('cpu_max', max(50, min(100, int(d['cpu_max']))))
             if d.get('ramp_sec') is not None: E.cfg.set('bg_ramp_sec', max(0, min(300, int(d['ramp_sec']))))
         elif a == 'pause': E.bg_set_pause(k, True, '手機')
         elif a == 'resume': E.bg_set_pause(k, False, '手機')
         elif a == 'stop': E.bg_stop_now(k)
-        elif a in ('up', 'down'): E.bg_move(k, -1 if a == 'up' else 1)
         elif a == 'all_pause': E.bg_all(True)
         elif a == 'all_resume': E.bg_all(False)
         elif a == 'demo': E.demo_add(int(d.get('n') or 5), float(d.get('sec') or 8))
         self._ui(lambda: getattr(self.W(), 'bgp', None) and self.W().bgp.refresh())
         return jresp({'ok': True, 'ctl': E.bg_view()})
 
-    SETTABLE = {'pc_mark': str, 'lucy_side': int, 'h3_side': int, 'h3_fine': bool, 'lucy_up': bool, 'dl_rate': str, 'dl_proxy': str, 'dl_args': str, 'ytdlp_ch': str, 'ui_theme': str, 'cpu_guard': bool, 'cpu_max': int, 'bg_ramp_sec': int, 'demo_n': int, 'close_to_tray': bool, 'auto_restart': bool,
+    SETTABLE = {'pc_mark': str, 'lucy_side': int, 'h3_side': int, 'h3_fine': bool, 'lucy_up': bool, 'dl_rate': str, 'dl_proxy': str, 'dl_args': str, 'ytdlp_ch': str, 'ui_theme': str, 'bg_ramp_sec': int, 'demo_n': int, 'close_to_tray': bool, 'auto_restart': bool,
                 'comfy_url': str, 'gen_mp': float, 'gen_timeout_min': int, 'keep_awake': bool, 'hf_token': str, 'gen_free_idle': bool, 'gen_auto_retry': bool, 'comfy_restart_h': int, 'comfy_restart_stall': bool, 'comfy_exe': str, 'comfy_direct': bool, 'comfy_autostart': bool, 'buddy_on': bool, 'dl_to_gen': bool, 'comfy_min': bool, 'comfy_cmd': dict}   # 手機可以改的設定（新功能的設定加在這裡）
 
     def api_settings(self, req):
@@ -687,9 +687,12 @@ class WebServer:
                 if d.get('a') == 'slim_plan': return jresp(dict(E.slim_plan(d.get('extra') or []), ok=True))
                 if d.get('a') == 'slim':
                     n, fr, err = E.slim_do(d.get('extra') or []); return jresp({'ok': not err, 'message': f'收掉 {n} 個流程、省下 {fr / 1e9:.1f} GB' + (f'（{len(err)} 個沒刪成功：{err[0]}）' if err else '')})
+                if d.get('a') == 'arch_plan': return jresp(dict(E.arch_plan([str(x) for x in d.get('names') or []]), ok=True))   # V0.4.88 📦 封存
+                if d.get('a') == 'arch': return jresp(E.arch_do([str(x) for x in d.get('names') or []], [str(x) for x in d.get('ms') or []]))
+                if d.get('a') == 'back': return jresp(E.arch_back([str(x) for x in d.get('names') or []], [str(x) for x in d.get('ms') or []]))
                 if d.get('a') == 'del': sz = E.mdl_del(d.get('path')); return jresp({'ok': True, 'freed': sz, 'message': f'刪掉了，省下 {sz / 1e9:.1f} GB'})
                 return jresp({'ok': False, 'message': '不認得的動作'}, 400)
-            return jresp(dict(E.mdl_list(), ok=True))
+            AR = E._arch(); return jresp(dict(E.mdl_list(), ok=True, ms=E.arch_machines(), wfs=[{'name': w['name'], 'arch': (AR.get(w['name']) or {}).get('m') or [], 'hide': bool(w.get('hide'))} for w in E.gen_workflows()]))
         except Exception as ex: return self._gen_err(ex)
 
     def api_prompts(self, req):
@@ -852,7 +855,7 @@ class WebServer:
         import hslink
         if hslink._S.get('hs') is None: hslink.bind(eng=self.E(), ver=self.version, port=0)   # 沒有桌面視窗（測試）時
         if req.method != 'POST': return jresp(hslink.info())
-        return jresp(hslink.set_(req.json() or {}))
+        return jresp({'ok': False, 'message': '這裡不能調了：到 1060 的「效能調度」調'}, 400)   # V0.4.88 舊的 Lv 拿掉；握手留在背後當保底，只能看
 
     def api_dispatch(self, req):
         """V0.4.87 🚦 效能調度（公版 v3）。GET /api/dispatch/btn＝公版按鈕要的東西（mode、tip、dot、url；url 帶只能看的金鑰，當場算、不存）；

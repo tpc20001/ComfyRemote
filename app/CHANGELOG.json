@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.88",
+  "date": "2026-12-25",
+  "items": [
+   "🚦 舊的 Lv 等級、CPU 上限、自動讓路的設定全部拿掉，誰先做、先停、放行都由 1060 的調度 App 決定（公版客戶端換成修訂 3）：順位高的先做、按先停的留在排隊不佔位子、放行後自己接著做、停超過 10 分鐘把模型卸掉；Stable 分頁也會先問。以前的握手留在背後，連不到中央時才用。🧹 做完 1 分鐘自動清記憶體：3060、4080 各清各的，更新或重開程式也不會忘，沒清掉會再試；「兩台GPU」每張卡多一顆「清記憶體」，看得到清掉多少。📦 設定 → 模型：勾不要的流程按「封存」，主頁收起來、只有它在用的模型刪掉，別的也要用的留到最後才刪；3060、4080 同一種方式，按「還原」會重新下載|The old Lv, CPU cap and auto-yield settings are gone; order, hold and release now come only from the dispatch app (shared client revision 3): higher tiers run first, held work stays queued without blocking others and resumes on release, models unload after 10 minutes on hold; the Stable tab asks first too. The old handshake remains as fallback only. Memory is cleared one minute after work ends, per machine, surviving updates and restarts, with retries; each GPU card has a clear button showing the result. Settings > Models: archive workflows you do not need: hidden from the main page, models used only by them are deleted, shared ones stay until the last user is archived; same for both PCs, restore re-downloads"
+  ]
+ },
+ {
   "version": "0.4.87",
   "date": "2026-12-25",
   "items": [

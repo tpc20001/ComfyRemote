@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QMenu, QSystemTrayIcon, QFormLayout, QGroupBox,
                                QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QStyledItemDelegate, QStyle, QSlider, QInputDialog)
 
-APP_VERSION = '0.4.87'
+APP_VERSION = '0.4.88'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import core  # noqa: E402
@@ -1419,19 +1419,18 @@ class BgPage(QWidget):
     def __init__(self, win):
         super().__init__(); self.win = win; self.ct_sig = None; self.ct_w = {}
         v = QVBoxLayout(self); v.setContentsMargins(10, 10, 10, 10)
-        g = QGroupBox('⏯ 總控制：每一項都可以暫停／繼續／立刻停、調先後順序（電腦太忙時從最下面的先讓路）'); gv = QVBoxLayout(g); v.addWidget(g)
-        self.ct = QTableWidget(0, 9); self.ct.setHorizontalHeaderLabels(['順序', '項目', '狀態', '總進度', '停在／最近在做', '', '', '', ''])
+        g = QGroupBox('⏯ 總控制：每一項都可以暫停／繼續／立刻停（誰先用這台電腦由 🚦 效能調度決定）'); gv = QVBoxLayout(g); v.addWidget(g)
+        self.ct = QTableWidget(0, 7); self.ct.setHorizontalHeaderLabels(['順序', '項目', '狀態', '總進度', '停在／最近在做', '', ''])
         self.ct.verticalHeader().setVisible(False); self.ct.setEditTriggers(QAbstractItemView.NoEditTriggers); self.ct.setSelectionMode(QAbstractItemView.NoSelection)
-        for i, w in enumerate((50, 170, 120, 200, 260, 80, 90, 36, 36)): self.ct.setColumnWidth(i, w)
+        for i, w in enumerate((50, 170, 120, 200, 260, 80, 90)): self.ct.setColumnWidth(i, w)
         self.ct.setMinimumHeight(140); gv.addWidget(self.ct)
         r = QHBoxLayout(); gv.addLayout(r)
-        ba = QPushButton('⏸ 全部暫停'); bb = QPushButton('▶ 全部繼續（照順序慢慢加）'); self.guard = QCheckBox('電腦太忙自動讓路'); self.cmax = QSpinBox(); self.cmax.setRange(50, 100); self.cmax.setPrefix('CPU 超過 '); self.cmax.setSuffix('%')
+        ba = QPushButton('⏸ 全部暫停'); bb = QPushButton('▶ 全部繼續（照順序慢慢加）'); 
         self.ramp = QSpinBox(); self.ramp.setRange(0, 300); self.ramp.setPrefix('慢慢加速：每 '); self.ramp.setSuffix(' 秒多開 1 個')
-        for w_ in (ba, bb, self.guard, self.cmax, self.ramp): r.addWidget(w_)
+        for w_ in (ba, bb, self.ramp): r.addWidget(w_)
         r.addStretch(1)
         self.glog = QLabel(''); self.glog.setObjectName('muted'); self.glog.setWordWrap(True); gv.addWidget(self.glog)
         ba.clicked.connect(lambda: (ENG.bg_all(True), self.refresh())); bb.clicked.connect(lambda: (ENG.bg_all(False), self.refresh()))
-        self.guard.toggled.connect(lambda on: ENG.cfg.set('cpu_guard', bool(on))); self.cmax.valueChanged.connect(lambda x: ENG.cfg.set('cpu_max', int(x)))
         self.ramp.valueChanged.connect(lambda x: ENG.cfg.set('bg_ramp_sec', int(x)))
         g2 = QGroupBox('最近的工作'); g2v = QVBoxLayout(g2); v.addWidget(g2, 1)
         self.tb = QTableWidget(0, 5); self.tb.setHorizontalHeaderLabels(['時間', '工作', '狀態', '進度', '結果']); self.tb.verticalHeader().setVisible(False)
@@ -1441,7 +1440,7 @@ class BgPage(QWidget):
         self.load_guard(); self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(1000)
 
     def load_guard(self):
-        for w_, val in ((self.guard, ENG.cfg.get('cpu_guard') is not False), (self.cmax, int(ENG.cfg.get('cpu_max') or 90)), (self.ramp, int(ENG.cfg.get('bg_ramp_sec') if ENG.cfg.get('bg_ramp_sec') is not None else 20))):
+        for w_, val in ((self.ramp, int(ENG.cfg.get('bg_ramp_sec') if ENG.cfg.get('bg_ramp_sec') is not None else 20)),):
             w_.blockSignals(True); (w_.setChecked(val) if isinstance(w_, QCheckBox) else w_.setValue(val)); w_.blockSignals(False)
 
     def refresh(self):
@@ -1454,12 +1453,11 @@ class BgPage(QWidget):
             self.ct_sig = sig; self.ct.setRowCount(len(L)); self.ct_w = {}
             for i, k in enumerate(L):
                 pb = QProgressBar(); pb.setRange(0, 1000); pb.setTextVisible(True); self.ct.setCellWidget(i, 3, pb)
-                bp = QPushButton(); bs = QPushButton('⏹ 立刻停'); bu = QPushButton('↑'); bd = QPushButton('↓')
-                for c_, w_ in ((5, bp), (6, bs), (7, bu), (8, bd)): self.ct.setCellWidget(i, c_, w_)
+                bp = QPushButton(); bs = QPushButton('⏹ 立刻停')
+                for c_, w_ in ((5, bp), (6, bs)): self.ct.setCellWidget(i, c_, w_)
                 kk = k['k']
                 bp.clicked.connect(lambda _c=False, kk=kk: (ENG.bg_set_pause(kk, not ENG.bg_pause.get(kk)), self.refresh()))
                 bs.clicked.connect(lambda _c=False, kk=kk: (QMessageBox.question(self, '立刻停', '正在做的也停掉，放回排隊？') == QMessageBox.Yes) and (ENG.bg_stop_now(kk), self.refresh()))
-                bu.clicked.connect(lambda _c=False, kk=kk: (ENG.bg_move(kk, -1), self.refresh())); bd.clicked.connect(lambda _c=False, kk=kk: (ENG.bg_move(kk, 1), self.refresh()))
                 self.ct_w[i] = (pb, bp, bs)
         STN = {'run': ('▶ 進行中', '#45d483'), 'idle': ('— 沒事', '#7f8a99'), 'pause': ('⏸ 暫停中', '#ff4d6d'), 'hold': ('⚖ 讓路中', '#f0ad4e')}
         for i, k in enumerate(L):
@@ -2265,10 +2263,8 @@ class Main(QMainWindow):
         self.b_bgst = QPushButton(''); self.b_bgst.setObjectName('pill'); self.b_bgst.setToolTip('後台：暫停中／讓路中的項目（點一下到「後台狀態」）'); self.b_bgst.hide()
         self.b_bgst.clicked.connect(lambda: self.nav.setCurrentRow(1))
         self.b_dsp = make_dispatch_button(dsplink, lambda: QDesktopServices.openUrl(QUrl(f'http://127.0.0.1:{int(ENG.cfg.get("web_port") or BRAND["web_port"])}/?pc=1&dsp=1')))   # V0.4.87 🚦 效能調度（公版 v3）：放在 Lv 的位置；還沒設定時按下去開設定頁
-        self.b_hs = QPushButton('🤝 Lv'); self.b_hs.setObjectName('pill'); self.b_hs.setToolTip('🤝 跟 SortCut、GoPro Fusion 360 分電腦效能（Lv 1～10、誰參與、分配）')   # V0.3.40
-        self.b_hs.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(f'http://127.0.0.1:{int(ENG.cfg.get("web_port") or BRAND["web_port"])}/?pc=1&hs=1')))
         self._hs_t = QTimer(self); self._hs_t.timeout.connect(self._hs_paint); self._hs_t.start(5000)
-        for w_ in (self.b_dsp, self.b_hs, self.b_bgst, self.b_theme, zl, self.b_zm, self.zoom_l, self.b_zp): sb.addPermanentWidget(w_)
+        for w_ in (self.b_dsp, self.b_bgst, self.b_theme, zl, self.b_zm, self.zoom_l, self.b_zp): sb.addPermanentWidget(w_)
         self.b_theme.clicked.connect(lambda: self.set_theme('light' if THEME_MODE['mode'] == 'dark' else 'dark'))
         self.b_zm.clicked.connect(lambda: self.set_zoom(THEME_MODE['zoom'] - 10)); self.b_zp.clicked.connect(lambda: self.set_zoom(THEME_MODE['zoom'] + 10))
         self.pf = None
@@ -2410,10 +2406,6 @@ class Main(QMainWindow):
                     if self.tray: self.tray.showMessage(BRAND['name'] + ' · 生圖卡住了', m, QSystemTrayIcon.Warning, 15000)
                 except Exception: pass
             self._stall_told = key
-        except Exception: pass
-        try:
-            I = hslink.info()
-            if I.get('ok'): self.b_hs.setText(f"🤝 Lv{I['lv']}" + (f" · {I['cap']:.0f}%" if I.get('cap') is not None else '')); self.b_hs.setToolTip('🤝 ' + str(I.get('why') or '') + '\n點一下：Lv 1～10、這台有誰參與、分配')
         except Exception: pass
 
     def _cloud_bar(self, m):

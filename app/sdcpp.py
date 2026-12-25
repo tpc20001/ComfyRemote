@@ -279,6 +279,7 @@ class SDCPP:
             except Exception: pass
             if self.job: self.job['stop'] = True
             return {'ok': True, 'message': '停了'}
+        if self.job: self.job['stop'] = True; return {'ok': True, 'message': '停了'}   # 還在等（等 Comfy、等效能調度）的也停得掉
         return {'ok': True, 'message': '沒有在跑'}
 
     def delete(self, jid):
@@ -298,7 +299,10 @@ class SDCPP:
             self.E.sd_busy = True
             try: self._run(J)
             except Exception as ex: self.E.log.err('⚡ sd.cpp 工作'); J.update(state='fail', msg=str(ex))
-            finally: self.proc = None
+            finally:
+                self.proc = None
+                try: import dsplink; dsplink.sd_state('idle')
+                except Exception: pass
 
     def _wait_comfy(self, J):
         """Comfy 生圖還在做 → 等；做完叫 ComfyUI 把模型清出顯示卡."""
@@ -334,7 +338,11 @@ class SDCPP:
         J.update(state='run', msg='準備中…', pct=None, t0=time.time(), log=[], step=0, steps=0, speed='')
         t = self.E.task('gen', f'⚡ Stable：{P["name"]}')
         try:
-            self._wait_comfy(J)
+            import dsplink
+            while True:                                                         # V0.4.88 🚦 開始前問效能調度；按了先停就把位子讓給 Comfy
+                dsplink.sd_hold(self.E, J); self.E.sd_busy = True
+                self._wait_comfy(J)
+                if dsplink.sd_gate(self.E, J): break
             W, H = (P['sizes'].get(J['size']) or P['sizes'][P['size']])
             img = self._prep_img(J, W, H) if J['img'] else None
             cmd, W, H = self.build(J['preset'], J['prompt'], J['neg'], img, J['size'], J['frames'], J['seed'], raw)

@@ -34,6 +34,10 @@ def state():
     - 連不到 ComfyUI 超過 1 分鐘 → want 1（不跟別人要）
     - 卡住 8 分鐘：先請別人放掉顯示卡；再 10 分鐘還是沒動 → want 1（20 分鐘會自動中斷重來，有進度就馬上恢復 want 2）"""
     s = _state(); E = _S['ctx'].get('eng')
+    try:
+        import dsplink
+        if dsplink.central(): s = {**s, 'want': 0, 'what': '效能調度在管'}   # V0.4.88 中央在管：握手不插手（只當保底）
+    except Exception: pass
     k = (s['want'], s['what'][:12])
     if _S.get('last') != k:
         _S['last'] = k

@@ -7,7 +7,7 @@
 # ・之後會跟著 3060 的 ComfyRemote 自己更新，不用再手動換這個檔。
 # 只用 Python 內建的東西，不用另外裝套件。用法（整行在手機「🖥 兩台GPU」頁最下面，一鍵複製）：
 #   .\python_embeded\python.exe -s helper.py --cr <3060 的 ComfyRemote 網址> --key <通關密語>
-VER = '0.4.83'
+VER = '0.4.88'
 import argparse, hashlib, json, os, re, shutil, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 UA = 'ComfyRemote-helper/' + VER
@@ -220,6 +220,36 @@ def do_job(a, models, job):
         except Exception: time.sleep(10)
 
 
+ALIAS = {'diffusion_models': ('unet',), 'unet': ('diffusion_models',), 'text_encoders': ('clip',), 'clip': ('text_encoders',)}   # ComfyUI 舊名字和新名字的資料夾
+
+
+def do_delete(a, models, job):
+    """刪模型（手機按了「封存」）。只刪這台 ComfyUI 的 models 資料夾裡、名字完全一樣的模型檔；別的東西一律不碰。"""
+    files = [f for f in (job.get('files') or []) if isinstance(f, dict)]; n = len(files); done = 0; freed = 0; bad = []; root = os.path.realpath(models)
+    log(f'拿到刪除工作：共 {n} 個檔')
+    for f in files:
+        name = safe(os.path.basename(str(f.get('name') or '').replace('\\', '/'))); folder = safe(f.get('folder')).split(os.sep)[0]
+        if not name or not folder or not name.lower().endswith(OK_EXT[:-3]): bad.append(f'{name or "?"}：這個檔的資料不對，不刪'); continue
+        for fd in (folder,) + ALIAS.get(folder, ()):
+            for d, _s, L in os.walk(os.path.join(root, fd)):
+                for x in L:
+                    if x.lower() not in (name.lower(), name.lower() + '.part'): continue
+                    p = os.path.join(d, x)
+                    if os.path.commonpath([root, os.path.realpath(p)]) != root: continue
+                    for k in range(5):
+                        try: sz = os.path.getsize(p); os.remove(p); freed += sz; log(f'刪掉了：{x}（{fmt(sz)}）'); break
+                        except PermissionError:
+                            if k == 4: bad.append(f'{x}：ComfyUI 還開著它，把 ComfyUI 重開就刪得掉')
+                            else: time.sleep(WAIT / 5)
+                        except OSError as ex: bad.append(f'{x}：{short(ex)}'); break
+        done += 1
+    r = {'err': '；'.join(bad)[:300], 'done': n - len(bad), 'total': n} if bad else {'state': 'done', 'done': n, 'total': n, 'now': f'省下 {fmt(freed)}', 'pct': 100}
+    log('刪除做完了，省下', fmt(freed)) if not bad else log('有沒刪掉的：', r['err'])
+    for _ in range(6):
+        try: api(a.cr, '/api/hwork', data={'key': a.key, 'id': str(job.get('id')), 'data': r}, timeout=20); break
+        except Exception: time.sleep(10)
+
+
 def self_update(a):
     """跟 3060 的 ComfyRemote 要新版的自己：驗過內容和語法才換，換好重新啟動。"""
     j = api(a.cr, '/api/hwork', q={'key': a.key, 'get': 'helper'})
@@ -261,6 +291,7 @@ def main():
             if not up: up = True; log('連上 3060 了。這個視窗開著就好，手機那邊按「叫 4080 下載」就會開始。')
             new = job.get('selfupdate') or ''
             if job.get('kind') == 'download': do_job(a, models, job)
+            elif job.get('kind') == 'delete': do_delete(a, models, job)
             elif new and new not in (sha, a.updated):
                 a.updated = new                              # 這一版只試一次，不成功就先用現在的
                 if not a.cr.lower().startswith(('https://', LOCAL)): log('3060 那邊有新版的小程式。這條連線不是 https，不自動換；請到手機「🖥 兩台GPU」頁重新下載 helper.py。')
