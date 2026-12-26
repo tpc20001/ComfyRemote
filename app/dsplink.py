@@ -8,6 +8,9 @@
   ・中央沒設定、連不到、或總開關關著 → 全部照原本的方式跑，絕不卡住
 - 金鑰只存在這台的設定檔（dsp_key）：不寫進紀錄、不傳回手機、不進備份檔。帶 #v= 的公版畫面網址當場算、不存。
 - V0.4.88：舊的 Lv 和上限畫面拿掉（ui 報 3）；每個功能單獨聽中央的：先後（sort_ids）、先停／放行（被停的留在排隊、不佔位子）、先停超過 10 分鐘把模型卸掉。
+- V0.4.92（公版 REV 4，「停和繼續」）：先停不用等總開關；forced()＝使用者在調度按了「繼續」→ 自己的暫停通通解開（unlock）；
+  每個動作多報 q（還有幾件在等）、block（被誰停著）、for（在幫哪一台）；記得上次被停的（剛開程式、還沒連上中央的那幾十秒照樣停著）。
+  use.cpu＝整套含子程式用多少 CPU；子程式照 cpu_share 設硬上限（procs.py）。
 - 舊的握手（hslink／app_handshake）、自動讓路留在背後當保底：中央在管的時候都不插手。
 沒有 Qt。
 """
@@ -16,6 +19,8 @@ import json
 import re
 import threading
 import time
+
+import procs
 
 try:
     import sched_client as SC
@@ -31,6 +36,7 @@ URL_RE = r'https?://[\w.\-]{1,120}(:\d{1,5})?'
 KEY_RE = r'[0-9a-f]{32,64}'
 MACHS = ('1060', '3060', '4080')
 HOLD_FREE = 600.0                                                               # 按了「先停」這麼久：把模型從顯示卡卸掉
+BOOT_WAIT = 45.0                                                                # 剛開程式、還沒連上中央：上次被按「先停」的先停著，最多等這麼久
 LINGER = 8.0                                                                    # 同一台後面還有工作：兩個工作中間這幾秒照樣報「等著」，中央才不會以為做完了、把顯示卡分給別人又馬上要回來
 
 
@@ -63,6 +69,7 @@ def bind(**kw):
     _S['ctx'].update({k: v for k, v in kw.items() if v is not None})
     _S['gen'] = int(_S.get('gen') or 0) + 1
     threading.Thread(target=_build, args=(_S['gen'],), name='DispatchBind', daemon=True).start()
+    threading.Thread(target=_ticker, args=(_S['gen'],), name='DispatchTick', daemon=True).start()
 
 
 def _build(g=None):
@@ -79,7 +86,13 @@ def _build(g=None):
             if old is not None:
                 try: old.stop()
                 except Exception: pass
-            _S['D'] = d; d.start()
+            rep0 = d.report                                                     # 公版客戶端沒有 use 這一欄：在外面加，檔案一字不改
+
+            def report():
+                o = rep0(); c = procs.use_cpu()
+                if c is not None: o['use'] = {'cpu': round(c, 1)}
+                return o
+            d.report = report; _S['t0'] = time.time(); _S['D'] = d; d.start()
         return d
     except Exception as ex:
         try: E.log.w(f'🚦 效能調度：啟動失敗（照原本的方式跑）：{type(ex).__name__}: {ex}')
@@ -224,9 +237,75 @@ def central():
 
 
 def held(aid):
+    """使用者在效能調度按了「先停」（不用等總開關）。剛開程式、還沒連上中央：照上次記得的，最多等 BOOT_WAIT 秒."""
     d = _S.get('D')
-    try: return d is not None and bool(d.held(aid))
+    try:
+        if d is None: return False
+        if d.held(aid): return True
+        return bool(d.ready() and not d.ok_t and time.time() - float(_S.get('t0') or 0) < BOOT_WAIT and aid in (_E().cfg.get('dsp_holds') or []))
     except Exception: return False
+
+
+def active():
+    """要不要照中央排一下：中央在管，或有任何一個被按了先停（總開關關著也算）."""
+    d = _S.get('D')
+    return central() or bool(d is not None and any(held(a) for a in (list(d.mine) or _E().cfg.get('dsp_holds') or [])))
+
+
+# ---------- ▶ 繼續、⏸ 先停：每秒看一次（自己一條線，不管生圖那邊在忙什麼） ----------
+def _ticker(g):
+    while _S.get('gen') == g:
+        time.sleep(1.0)
+        try: tick()
+        except Exception as ex:
+            if time.time() - float(_S.get('tick_err') or 0) > 60:
+                _S['tick_err'] = time.time()
+                try: _E().log.w(f'🚦 效能調度：看先停／繼續時出錯：{type(ex).__name__}: {ex}')
+                except Exception: pass
+
+
+def tick():
+    """① 按了「繼續」（forced 的編號變大）→ 自己的暫停解開 ② 被停／放行寫一行紀錄、記下來（重開還記得） ③ 子程式的 CPU 上限照 cpu_share."""
+    E = _E(); d = _S.get('D')
+    if E is None or d is None or getattr(E, 'stop_all', False): return
+    if not (d.ready() and d.linked()): procs.set_cap(100); return
+    ids = list(d.mine); lab = _S.setdefault('lab', {}); SEEN = dict(E.cfg.get('dsp_forced') or {}); ch = False
+    for aid in ids:
+        f = d.forced(aid); old = SEEN.get(aid)
+        if not f or f <= int(old or 0): continue
+        SEEN[aid] = f; ch = True; pt = float((E.bg_who(_bgk(aid)) or {}).get('t') or 0)
+        if old is None and pt > f: continue                                     # 換新版後第一次看到、但那是在這邊按暫停之前按的：不算
+        unlock(E, aid, lab.get(aid, aid))
+    if ch: E.cfg.set('dsp_forced', SEEN)
+    H = sorted(a for a in ids if d.held(a)); H0 = sorted(E.cfg.get('dsp_holds') or [])
+    if ids and H != H0:
+        for a in H:
+            if a not in H0: E.log.w(f'🚦 {lab.get(a, a)}：使用者在效能調度按了「先停」→ 停（工作留在排隊）')
+        for a in H0:
+            if a not in H: E.log.w(f'🚦 {lab.get(a, a)}：效能調度放行了 → 接著做')
+        E.cfg.set('dsp_holds', H); d.poke()
+    if d.mode() == 'central':                                                   # 份量是整套加起來的：先扣掉主程式自己用的
+        c = d.cpu_share(); u = procs.use_cpu(); me = procs.self_cpu() if u is not None else 0.0
+        procs.set_cap(100 if c >= 100 else max(5, c - (me or 0)))
+    else: procs.set_cap(100)
+
+
+def _bgk(aid): return 'dl' if aid == 'dl_model' else 'gen'
+
+
+def unlock(E, aid, label=''):
+    """使用者在效能調度按了「繼續」：這個功能在這套軟體裡的暫停通通解開（跟自己按「繼續」一樣）。保護用的（硬碟滿、模型不知道去哪下載）不算暫停，照舊."""
+    k = _bgk(aid); did = []
+    if aid != 'gen_stable' and E.bg_hold(k): did.append(E.bg_by(k) or '暫停'); E.bg_set_pause(k, False, '效能調度按了繼續')
+    H = {c: u for u, c in _helpers(E, _S.get('D'))}
+    base, _x, c = aid.rpartition('_'); u = H.get(c) if base in dict(BASE) else None
+    if aid == 'dl_model': n = E.need_release('')
+    elif aid == 'gen_stable': n = 0
+    elif u: n = E.need_release(u, lambda wf: _kind(E, wf) == base); E.__dict__.get('_hbad', {}).pop(u, None)
+    else: n = E.need_release('', lambda wf: _kind(E, wf) == aid)
+    if n: did.append(f'{n} 個流程按過「先不要下載」')
+    E.log.w(f'🚦 {label or aid}：使用者在效能調度按了「繼續」' + ('，解開：' + '、'.join(did) if did else '（這邊沒有東西擋著）'))
+    d = _S.get('D'); d is not None and d.poke()
 
 
 def _boosted(d, base, m):
@@ -258,10 +337,10 @@ def _kinds(E, d, m0=None):
 def sort_ids(E, rows, url=''):
     """rows＝[(工作編號, 流程)]，同一台的（url＝幫手網址，空的＝這台）。照中央的先後排好、被「先停」的拿掉，回工作編號清單。中央沒在管 → 原本的順序."""
     d = _S.get('D'); told = _S.setdefault('told', set()); ids = [i for i, _w in rows]
-    if not central(): bad = set(); out = ids
+    if not active(): bad = set(); out = ids
     else:
         m = dict(_helpers(E, d)).get(url, 'helper') if url else (d.machine or ''); suf = '_' + m if url else ''
-        K = {i: _kind(E, w) for i, w in rows}; bad = {i for i in ids if d.held(K[i] + suf)}
+        K = {i: _kind(E, w) for i, w in rows}; bad = {i for i in ids if held(K[i] + suf)}
         out = sorted([i for i in ids if i not in bad], key=lambda i: _key(d, K[i], suf, m))     # sorted 不會打亂一樣的
         busy = any(str(J.get('helper') or '') == url for J in E.gen_active.values()); T = _S.setdefault('hold_t', {})
         if bad and not out and not busy:                                         # 這台剩下的全部被按了先停：太久就把顯示卡還出來
@@ -289,7 +368,7 @@ def sd_state(s): _S['sd'] = s; d = _S.get('D'); d is not None and d.poke()
 
 def sd_hold(E, J):
     """按了「先停」：在這裡等，不佔顯示卡的位子（Comfy 那邊可以先做）."""
-    while central() and held('gen_stable'):
+    while held('gen_stable'):
         if J.get('stop'): raise InterruptedError
         E.sd_busy = False
         if _S.get('sd') != 'wait': sd_state('wait')
@@ -305,7 +384,7 @@ def sd_gate(E, J):
     def chk():
         s = int(time.time() - t0)
         if s >= 2: J['msg'] = f'🚦 等效能調度放行（{_why(d, "gen_stable")}，等了 {s} 秒）'
-        return bool(J.get('stop')) or d.held('gen_stable')
+        return bool(J.get('stop')) or held('gen_stable')
     ok = d.wait_go('gen_stable', cancel=chk)
     if J.get('stop'): raise InterruptedError
     if ok: sd_state('run')
@@ -326,17 +405,60 @@ def _prog(E, J, now):
     except Exception: return None, None
 
 
-def _dl_row(E):
-    o = {'id': 'dl_model', 'label': '下載模型', 'kind': 'cpu', 'state': 'idle'}
+def _sd_row(E):
+    o = {'id': 'gen_stable', 'label': 'Stable 生圖', 'kind': 'compute', 'exclusive': True, 'state': _S.get('sd') or 'idle', 'q': 0}
     try:
-        R = [v for v in list(E.dl.values()) if v.get('state') == 'run']
-        if not R and held('dl_model') and any(v.get('state') == 'wait' for v in list(E.dl.values())): o['state'] = 'wait'
+        S = E.__dict__.get('_sd'); job = getattr(S, 'job', None); o['q'] = len(getattr(S, 'q', None) or []) + (1 if job is not None and o['state'] != 'run' else 0)
+        if o['q'] and o['state'] == 'idle' and E.gen_active: o['block'] = '等 Comfy 生圖那個做完'
+    except Exception: pass
+    _S.setdefault('lab', {})['gen_stable'] = o['label']; return o
+
+
+def _dl_row(E):
+    o = {'id': 'dl_model', 'label': '下載模型', 'kind': 'cpu', 'state': 'idle', 'q': 0}
+    try:
+        L = list(E.dl.values()); R = [v for v in L if v.get('state') == 'run']; q = sum(1 for v in L if v.get('state') in ('wait', 'retry')); no = E.need_held(''); o['q'] = q + no
         if R:
             o['state'] = 'run'; sz = sum(float(v.get('size') or 0) for v in R); got = sum(float(v.get('got') or 0) for v in R)
             if sz > 0: o['prog'] = int(max(0, min(100, got * 100 / sz)))
             o['note'] = f'{len(R)} 個檔'
+        elif held('dl_model'): o['state'] = 'wait' if o['q'] else 'idle'
+        elif q and E.bg_hold('dl'): o['block'] = E.bg_by('dl')[:40]
+        elif q and all(v.get('state') == 'retry' for v in L if v.get('state') in ('wait', 'retry')): o['block'] = '網路斷了 等一下自己再試'
+        elif q: o['state'] = 'wait'
+        elif no: o['block'] = '使用者按了先不要下載'
+        o['limit'] = {'unit': 'MB/s', 'now': round(sum(float(v.get('speed') or 0) for v in R) / (1 << 20), 1), 'cap': dl_limit(), 'set': [0, 10, 25, 50, 80, 100]}
     except Exception: pass
-    return o
+    _S.setdefault('lab', {})['dl_model'] = o['label']; return o
+
+
+def dl_limit():
+    """使用者在調度 App 設的下載速度上限（MB/s）；0＝沒設（照自己的）."""
+    d = _S.get('D')
+    try: return max(0, int(d._a('dl_model').get('limit') or 0)) if d is not None and d.linked() else 0
+    except Exception: return 0
+
+
+def _waits(E, d):
+    """真的還在等的：({(機器, 動作): 幾件}, {(機器, 動作): 有哪些流程})。不管現在做不做得了，全部都算."""
+    n = {}; w = {}; me = d.machine if d is not None else ''; H = dict(_helpers(E, d))
+    for r in E.db.q("SELECT wf, lane, COUNT(*) c FROM gen_jobs WHERE state='wait' GROUP BY wf, lane"):
+        k = (H.get(str(r['lane'] or ''), me or ''), _kind(E, r['wf'])); n[k] = n.get(k, 0) + int(r['c']); w.setdefault(k, set()).add(r['wf'])
+    return n, w
+
+
+def _block(E, m, url, wfs):
+    """被誰、為什麼停著（最多 40 字，沒有就回空的）。只寫這套自己的原因；被中央叫停的中央自己知道."""
+    if E.bg_hold('gen'): return E.bg_by('gen')
+    if url:
+        if (E.__dict__.get('_hstat') or {}).get(url) and not E.lane_online(url): return f'{m} 的 ComfyUI 沒開或電腦關著'
+    elif getattr(E, 'gen_wait', ''): return 'ComfyUI 沒開'
+    elif getattr(E, 'sd_busy', False): return '等 Stable 分頁那個做完'
+    N = [E.need.get((url, w)) for w in wfs]
+    if N and all(N):
+        S = {e['state'] for e in N}
+        return '缺模型 使用者按了先不要下載' if 'hold' in S else '缺模型 不知道去哪下載' if 'cant' in S else '缺的模型下載失敗' if 'fail' in S else '缺模型 正在下載'
+    return ''
 
 
 def actions():
@@ -351,18 +473,20 @@ def actions():
         for m, (base, until) in list(_S['linger'].items()):
             if until <= now: _S['linger'].pop(m, None)
             elif m not in cur: cur[m] = (base, 'wait', None)
+        try: WN, WF = _waits(E, d)
+        except Exception: WN, WF = {}, {}
         Q = _queued(E, d); KQ = _kinds(E, d) if d is not None and d.mode() == 'central' else {}
 
         def queued(base, m, suf):
             """沒在做、但排隊裡有這一種：什麼時候報「等著」。① 被按了先停（中央不會為它叫別人讓）② 它該排在現在這個前面（中央才會叫現在這個讓）③ 現在這個被停著。
             其他的照原本的順序輪，不報等著（報了中央會以為兩個搶同一張卡，先後就亂了），只寫排隊幾個."""
             if not (KQ.get(m) or {}).get(base): return False
-            if d.held(base + suf): return True
+            if held(base + suf): return True
             c = cur.get(m)
             if c is None or (not suf and getattr(E, 'sd_busy', False)): return False
-            return d.held(c[0] + suf) or _key(d, base, suf, m) < _key(d, c[0], suf, m)
+            return held(c[0] + suf) or _key(d, base, suf, m) < _key(d, c[0], suf, m)
 
-        def row(base, label, m, suf):
+        def row(base, label, m, suf, url=''):
             o = {'id': base + suf, 'label': label + (f'（{m}）' if suf else ''), 'kind': 'compute', 'exclusive': True, 'state': 'idle'}
             if suf: o['machine'] = m
             c = cur.get(m)
@@ -378,11 +502,21 @@ def actions():
             elif KQ.get(m, {}).get(base):
                 o['note'] = f'排隊 {KQ[m][base]}'
                 if queued(base, m, suf): o['state'] = 'wait'
+            q = WN.get((m, base), 0)
+            if c and c[0] == base and c[2] is not None and c[1] == 'wait': q += 1  # 在等放行的那一個也還沒做
+            o['q'] = q
+            if suf and me: o['for'] = me                                         # 這台派給那台幫忙算的
+            if held(base + suf):
+                if q and o['state'] != 'run': o['state'] = 'wait'                  # 被先停的：有東西在等就報 wait（中央不會為它叫別人讓）
+            elif q and o['state'] != 'run' and not (c and c[0] == base and c[2] is not None):
+                b = _block(E, m, url, WF.get((m, base)) or set())                 # 自己的原因做不了：只報 q 和 block，不報 wait（報了中央會叫別人讓出顯示卡，卻沒人用）
+                if b: o['block'] = b[:40]; o['state'] = 'idle'
+            _S.setdefault('lab', {})[o['id']] = o['label']
             return o
         for base, label in BASE: out.append(row(base, label, me, ''))
         for _u, code in _helpers(E, d):
-            for base, label in BASE: out.append(row(base, label, code, '_' + code))
-        out.append({'id': 'gen_stable', 'label': 'Stable 生圖', 'kind': 'compute', 'exclusive': True, 'state': _S.get('sd') or 'idle'})
+            for base, label in BASE: out.append(row(base, label, code, '_' + code, _u))
+        out.append(_sd_row(E))
         out.append(_dl_row(E))
     except Exception as ex:
         if time.time() - float(_S.get('act_err_t') or 0) > 60:
@@ -420,7 +554,7 @@ def gate(E, J, C=None, again=False):
     中央沒在管（沒設定／連不到／總開關關著）→ 馬上回，照原本的方式跑。使用者取消 → 丟 InterruptedError（走原本取消的路）."""
     d = _S.get('D'); suf, m = _lane(E, J, d); base = J.get('dsp_a') or _kind(E, J.get('wf')); aid = base + suf
     J['dsp_a'] = base; J['dsp_m'] = m; _S['linger'].pop(m, None); w = _S['worked'].pop(m, 0)
-    if d is None or d.mode() != 'central':
+    if d is None or (d.mode() != 'central' and not held(aid)):
         J['dsp'] = 'run'
         if d is not None: d.poke()
         return 0.0
@@ -432,7 +566,7 @@ def gate(E, J, C=None, again=False):
         except Exception: pass
 
     def yield_():                                                               # 要不要把位子讓出來（工作放回排隊、不算失敗；分段影片記得做到哪）
-        if d.held(aid):
+        if held(aid):
             if not again: return True                                           # 還沒開始就被按先停：放回排隊
             S['h'] = S.get('h') or time.time()
             if time.time() - S['h'] > HOLD_FREE:
@@ -443,7 +577,7 @@ def gate(E, J, C=None, again=False):
         if time.time() < S.get('n', 0): return False
         S['n'] = time.time() + 1.0
         for k in (_kinds(E, d, m).get(m) or {}):                                # 排隊裡有另一種該先做、而且中央點頭了 → 換它
-            if k != base and d.acked.get(k + suf) == 'wait' and d.go(k + suf) and (d.held(aid) or _key(d, k, suf, m) < _key(d, base, suf, m)): return True
+            if k != base and d.acked.get(k + suf) == 'wait' and d.go(k + suf) and (held(aid) or _key(d, k, suf, m) < _key(d, base, suf, m)): return True
         return False
 
     def chk():                                                                  # wait_go 每 0.2 秒來問一次「取消了嗎」：順便更新畫面上的字、照中央說的把模型從顯示卡卸掉
@@ -485,10 +619,10 @@ def leave(E, J, worked=0.0):
     J['dsp'] = 'idle'
     try:
         if d is not None and d.mode() == 'central':                             # 接下來該做哪一種：linger 就報那一種（被按先停的不算）
-            suf, _m = _lane(E, J, d); L = [k for k in (_kinds(E, d, m).get(m) or {}) if not d.held(k + suf)]
+            suf, _m = _lane(E, J, d); L = [k for k in (_kinds(E, d, m).get(m) or {}) if not held(k + suf)]
             more = bool(L); L.sort(key=lambda k: (_key(d, k, suf, m), k != base)); base = L[0] if L else base
         else: more = bool(_queued(E, d).get(m))
-        if more and J.get('helper') is None and E.bg_hold('gen'): more = False  # 這台的生圖暫停／讓路中：排隊的不會馬上做，不要佔著
+        if more and (E.bg_pause.get('gen') or (J.get('helper') is None and E.bg_hold('gen'))): more = False  # 生圖暫停中：排隊的不會馬上做，不要佔著
         if more:
             _S['linger'][m] = (base, time.time() + LINGER)
             if worked and worked > 0: _S['worked'][m] = float(worked)

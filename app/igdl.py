@@ -4,6 +4,7 @@
 import os, re, json, time, shutil, subprocess, threading
 from datetime import datetime
 from pathlib import Path
+import procs
 
 IS_WIN = os.name == 'nt'
 
@@ -18,7 +19,7 @@ def _no_window_kwargs(low_priority=False):
 def ffmpeg_info(ff, path, timeout=60):
     """(width, height, codec, duration_sec) from FFmpeg's stream summary; missing values are 0 / ''."""
     try:
-        r = subprocess.run([ff, '-hide_banner', '-nostdin', '-i', str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=timeout, **_no_window_kwargs())
+        r = procs.run([ff, '-hide_banner', '-nostdin', '-i', str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=timeout, **_no_window_kwargs())
         txt = r.stderr.decode('utf-8', 'ignore')
     except Exception:
         return 0, 0, '', 0.0
@@ -146,7 +147,7 @@ class IGDL:
         d = self._igdl_dir(); d.mkdir(parents=True, exist_ok=True); site = self._site(url); opt = opt or {}
         stamp = datetime.now().strftime('%Y%m%d_%H%M%S') + '%02d' % (int(time.time() * 100) % 100)
         base = f'{site}_%(uploader_id,uploader,channel_id,id)s_{stamp}_%(autonumber)s'
-        a = [str(y), '--no-progress', '--no-warnings', '--restrict-filenames', '--trim-filenames', '120', '-o', str(d / (base + '.%(ext)s')),
+        a = [str(y), '--no-progress', '--no-warnings', '--restrict-filenames', '--trim-filenames', '120', '--limit-rate', '50M', '-o', str(d / (base + '.%(ext)s')),
              '-o', 'chapter:' + str(d / (base + '_ch%(section_number)02d.%(ext)s')), '-o', 'thumbnail:' + str(d / (base + '.%(ext)s')), '--print', 'after_move:filepath']
         a += self._ytdlp_args(opt)
         ff = self._experiment_ffmpeg()
@@ -156,7 +157,7 @@ class IGDL:
         elif ck.is_file() and ck.stat().st_size > 20: a += ['--cookies', str(ck)]
         a.append(url)
         self.st['prog'] = {'msg': f'{site}：下載中…'}
-        try: r = subprocess.run(a, capture_output=True, timeout=10800 if opt.get('pl') else 3600, **_no_window_kwargs(low_priority=True))
+        try: r = procs.run(a, capture_output=True, timeout=10800 if opt.get('pl') else 3600, **_no_window_kwargs(low_priority=True))
         except subprocess.TimeoutExpired: return {'ok': False, 'url': url, 'message': f'{site}：下載太久，停掉了'}
         finally:
             self.st['prog'] = None
@@ -440,7 +441,7 @@ class IGDL:
         ff = self._experiment_ffmpeg()
         if not ff: return f if img else None
         th.parent.mkdir(parents=True, exist_ok=True); tmp = th.with_suffix('.tmp.jpg')
-        try: subprocess.run([ff, '-hide_banner', '-loglevel', 'error', '-nostdin', '-y'] + ([] if img else ['-ss', '1']) + ['-i', str(f), '-frames:v', '1', '-vf', 'scale=-2:480', '-q:v', '4', str(tmp)], stdin=subprocess.DEVNULL, capture_output=True, timeout=60, **_no_window_kwargs())
+        try: procs.run([ff, '-hide_banner', '-loglevel', 'error', '-nostdin', '-y'] + ([] if img else ['-ss', '1']) + ['-i', str(f), '-frames:v', '1', '-vf', 'scale=-2:480', '-q:v', '4', str(tmp)], stdin=subprocess.DEVNULL, capture_output=True, timeout=60, **_no_window_kwargs())
         except Exception: pass
         if tmp.exists() and tmp.stat().st_size > 0: os.replace(tmp, th); return th
         try: tmp.unlink()

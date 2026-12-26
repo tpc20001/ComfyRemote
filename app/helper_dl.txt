@@ -7,7 +7,7 @@
 # ・之後會跟著 3060 的 ComfyRemote 自己更新，不用再手動換這個檔。
 # 只用 Python 內建的東西，不用另外裝套件。用法（整行在手機「🖥 兩台GPU」頁最下面，一鍵複製）：
 #   .\python_embeded\python.exe -s helper.py --cr <3060 的 ComfyRemote 網址> --key <通關密語>
-VER = '0.4.88'
+VER = '0.4.92'
 import argparse, hashlib, json, os, re, shutil, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 UA = 'ComfyRemote-helper/' + VER
@@ -97,6 +97,26 @@ def finish(part, dest):
             time.sleep(2)
 
 
+CAP = 80 * MB            # 寫硬碟最快每秒多少（共用規則：搬檔案一定要慢，不能讓電腦卡死）
+STEP = 64 * MB           # 每寫這麼多就真的寫進硬碟一次，順便看硬碟有沒有變慢
+
+
+class Slow:
+    """每寫一塊叫一次：照上限放慢；硬碟明顯變慢（每秒不到 20 MB）就停下來休息，越來越久、最多 60 秒."""
+    def __init__(self): self.t = time.time(); self.n = 0; self.un = 0; self.bad = 0
+
+    def wrote(self, f, n):
+        self.n += n; self.un += n
+        if self.un >= STEP:
+            t0 = time.time(); f.flush(); os.fsync(f.fileno()); dt = time.time() - t0; un = self.un; self.un = 0
+            if dt > 1 and un / dt < 20 * MB:
+                self.bad += 1; z = min(60, 5 * 2 ** (self.bad - 1)); log(f'硬碟變慢，先休息 {z} 秒再接著下載'); time.sleep(z); self.t = time.time(); self.n = 0
+            else: self.bad = 0
+        z = self.n / CAP - (time.time() - self.t)
+        if z > 0: time.sleep(min(z, 5))
+        if time.time() - self.t > 3: self.t = time.time(); self.n = 0
+
+
 def fetch(url, dest, on_prog, hint=0):
     """下載一個檔：先寫 dest.part，整個抓完才改名成 dest。回實際大小。
     連線斷了會丟例外（外面再呼叫一次就從斷的地方接著）；沒抓完絕對不改名。"""
@@ -129,11 +149,11 @@ def fetch(url, dest, on_prog, hint=0):
         if total and total < MB and hint > 100 * MB: raise Fatal(f'伺服器給的檔只有 {total} 個位元組，不像模型檔（可能被網路擋住了）')
         if total and shutil.disk_usage(d).free < (total - have) + GB:
             raise Fatal(f'硬碟空間不夠：還要 {fmt(total - have)}，只剩 {fmt(shutil.disk_usage(d).free)}')
-        t1 = time.time(); g1 = have; speed = 0.0; b = r.read(1 << 20)
+        t1 = time.time(); g1 = have; speed = 0.0; sl = Slow(); b = r.read(1 << 20)
         if not have and b.lstrip()[:1] == b'<': raise Fatal('拿到的是網頁，不是模型檔（可能被網路擋住，或要先登入）')
         with open(part, 'ab' if have else 'wb') as f:
             while b:
-                f.write(b); have += len(b); now = time.time()
+                f.write(b); have += len(b); sl.wrote(f, len(b)); now = time.time()
                 if now - t1 >= 2: speed = (have - g1) / (now - t1); t1 = now; g1 = have
                 on_prog(have, total, speed)
                 b = r.read(1 << 20)

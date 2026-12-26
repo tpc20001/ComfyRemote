@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 def serve(port, key):
-    ST = {'enabled': False, 'go': {}, 'unload': {}, 'share': {}, 'hold': {}, 'tier': {}, 'reports': [], 'cpu': 100, 'peers': [], 'boost': None, 'n401': 0}
+    ST = {'enabled': False, 'go': {}, 'unload': {}, 'share': {}, 'hold': {}, 'force': {}, 'limit': {}, 'tier': {}, 'reports': [], 'cpu': 100, 'peers': [], 'boost': None, 'n401': 0}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -25,7 +25,7 @@ def serve(port, key):
             if self.path != '/api/sched/report': return self._j(404, {'ok': False, 'message': '沒有這一頁'})
             if self.headers.get('X-Sched-Key') != key: ST['n401'] += 1; return self._j(401, {'ok': False, 'message': '金鑰不對'})
             d = json.loads(body.decode('utf-8')); d['_t'] = __import__('time').time(); ST['reports'].append(d); on = bool(ST['enabled'])
-            acts = {a['id']: {'hold': bool(on and ST['hold'].get(a['id'])), 'tier': ST['tier'].get(a['id'], 2), 'rank': 9, 'why': '', 'go': bool(ST['go'].get(a['id'], True) and not ST['hold'].get(a['id'])) if on else True, 'share': int(ST['share'].get(a['id'], 100)), 'unload': bool(on and ST['unload'].get(a['id'], False))} for a in d.get('actions') or []}
+            acts = {a['id']: {'hold': bool(ST['hold'].get(a['id'])), 'force': int(ST['force'].get(a['id'], 0)), 'limit': int(ST['limit'].get(a['id'], 0)), 'tier': ST['tier'].get(a['id'], 2), 'rank': 9, 'why': '', 'go': bool(ST['go'].get(a['id'], True) and not ST['hold'].get(a['id'])) if on else True, 'share': int(ST['share'].get(a['id'], 100)), 'unload': bool(on and ST['unload'].get(a['id'], False))} for a in d.get('actions') or []}
             self._j(200, {'ok': True, 'v': 2, 't': 0, 'enabled': on, 'next_s': 2, 'sys_ok': False, 'reserve_now': 5, 'safe_cap': 80, 'spec': 3, 'cpu_share': ST['cpu'], 'actions': acts, 'boost': ST['boost'], 'peers': list(ST['peers'])})
 
     ThreadingHTTPServer.allow_reuse_address = True

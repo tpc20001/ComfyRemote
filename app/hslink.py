@@ -64,6 +64,8 @@ def _state():
         if (now - min(J['stall'] for J in stall)) / 60 >= 10:
             return {**base, 'want': 1, 'what': 'ComfyUI 卡住沒進度（已請別人讓顯示卡 10 分鐘還是沒動）：先不跟別人要效能，會自動中斷重來'}
         return {**base, 'want': 2, 'what': what + '（卡住：請別人先讓顯示卡）', 'need': {'starved': True, 'why': 'ComfyUI 卡住沒進度', 'vram_free_gb': _vram(st)}}
+    if a and all(now - float(J.get('t0') or now) > 600 for J in A):              # V0.4.92 叫別人讓最多 10 分鐘：手上這個做更久就先還一點（下一個工作重新算）
+        return {**base, 'want': 1, 'what': '這一個做超過 10 分鐘：先還一點給別人'}
     vf = _vram(st)
     if a and vf is not None and vf < 1.0:
         return {**base, 'want': 2, 'what': what, 'need': {'starved': True, 'vram_free_gb': vf, 'why': f'顯示卡記憶體只剩 {vf:.1f} GB'}}

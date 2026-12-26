@@ -144,16 +144,16 @@ def t_ig():
             o = [x for x in a][a.index('-o') + 1].replace('%(uploader_id,uploader,channel_id,id)s', 'chan').replace('%(autonumber)s', '00001').replace('%(ext)s', 'mp4')
             pathlib.Path(o).parent.mkdir(parents=True, exist_ok=True); pathlib.Path(o).write_bytes(b'0' * 100)
             return types.SimpleNamespace(stdout=(o + '\n').encode(), stderr=b'')
-        import igdl as _ig; old_run = _ig.subprocess.run; _ig.subprocess.run = fake_run
+        import igdl as _ig; old_run = _ig.subprocess.run; old_pr = _ig.procs.run; _ig.subprocess.run = _ig.procs.run = fake_run
         try: r = G._ytdlp_one('https://www.tiktok.com/@a/video/1')
-        finally: _ig.subprocess.run = old_run
+        finally: _ig.subprocess.run = old_run; _ig.procs.run = old_pr
         assert r['ok'] and r['files'][0].startswith('tiktok_chan_') and r['files'][0].endswith('.mp4'), r
         A = G._ytdlp_args({'mode': 'mp3', 'sec': '1:20-2:45', 'sb': 1, 'pl': 1}); assert '-x' in A and '*1:20-2:45' in A and '--yes-playlist' in A and '--sponsorblock-remove' in A, A   # V0.4.04
         A = G._ytdlp_args({'mode': '720', 'sec': 'rm -rf'}); assert '--no-playlist' in A and '--download-sections' not in A and any('height<=720' in x for x in A), A
         assert '--split-chapters' in G._ytdlp_args({'chap': 1}) and '--write-thumbnail' in G._ytdlp_args({'mode': 'thumb'}) and G._site('https://t.me/c/1') == 'telegram'
         _ig.subprocess.run = lambda a, **k: types.SimpleNamespace(stdout=json.dumps({'entries': [{'id': 'abc', 'url': 'abc', 'title': 'T', 'channel': 'C', 'duration': 61}]}).encode(), stderr=b'')
         try: j = json.loads(call('/api/dlsearch?q=' + urllib.parse.quote('貓'))[1])
-        finally: _ig.subprocess.run = old_run
+        finally: _ig.subprocess.run = old_run; _ig.procs.run = old_pr
         assert j['ok'] and j['items'][0]['url'] == 'https://www.youtube.com/watch?v=abc' and j['items'][0]['dur'] == 61, j
         assert G._site('https://youtu.be/x') == 'youtube' and G._site('https://www.xiaohongshu.com/x') == 'xhs'
         assert G.split('看 https://youtu.be/abc，跟 https://www.instagram.com/p/XYZ_12345/。') == ['https://youtu.be/abc', 'https://www.instagram.com/p/XYZ_12345/']
@@ -574,6 +574,7 @@ def t_gen():
     t_fastimg(E, F, img)
     t_lineup()
     t_launch()
+    t_procs(); t_boot()
     c = E.people_new('測試'); E.people_add_photo(c, F.png()); n0 = len(F.STATE['prompts']); (jid,) = E.gen_add('GROK 改圖', f'圖一女生與{c}喝著咖啡', img)   # 👤 人物庫
     for _ in range(100):
         if E.db.one('SELECT state FROM gen_jobs WHERE id=?', (jid,))[0] in ('done', 'fail'): break
@@ -809,11 +810,54 @@ def t_up4k(E, F, img, call, tok):
         E.dl_add = dl0; F.STATE['info'].clear(); F.STATE['info'].update(KEEP); F.STATE['templates'].clear(); F.STATE['templates'].update(KT); E.comfy_info.clear(); E.info_fresh.clear(); E._upm_t = 0
 
 
+def t_procs():
+    """V0.4.92 procs：量得到自己＋子程式的 CPU；寫檔照上限、硬碟變慢就休息、要停馬上停."""
+    import procs, subprocess
+    procs._S.update(t=0.0, prev={}); procs.use_cpu(); p = subprocess.Popen([sys.executable, '-c', 'while 1: pass']); time.sleep(1.6); u = procs.use_cpu(); p.kill(); p.wait()
+    assert 60 / os.cpu_count() < u <= 100 and procs.self_cpu() < u, u
+    time.sleep(1.1); assert procs.use_cpu() < u, '子程式結束不可以變成負的或亂跳'
+    r = procs.run([sys.executable, '-c', 'import sys;print(sys.stdin.read()+"b")'], input=b'a', capture_output=True, timeout=20); assert r.returncode == 0 and r.stdout.strip() == b'ab'
+    try: procs.run([sys.executable, '-c', 'import time;time.sleep(9)'], timeout=0.3); raise AssertionError('要逾時')
+    except subprocess.TimeoutExpired: pass
+    class FF:
+        def flush(self): pass
+        def fileno(self): return 0
+    def go(n, slow=0.0, **k):
+        P = procs.Pace(**k); Z = []; P._sleep = Z.append; fs = os.fsync; os.fsync = lambda _f: time.sleep(slow)
+        try: [P.wrote(FF(), procs.MB) for _ in range(n)]
+        finally: os.fsync = fs
+        return P, Z
+    P, Z = go(10, cap=lambda: 100); assert max(Z) > 0.05; P, Z = go(10, cap=lambda: 0); assert not Z
+    P, Z = go(10, cap=lambda: 0, busy=lambda: True); assert max(Z) > 0.4 and '忙' in P.why
+    st = procs.Pace.STEP; procs.Pace.STEP = 4 * procs.MB
+    try: P, Z = go(8, 1.1, cap=lambda: 0); assert Z[0] == 5 and Z[1] == 10 and '硬碟' in P.why, Z
+    finally: procs.Pace.STEP = st
+    t = time.time(); procs.Pace(lambda: 1, stop=lambda: True)._sleep(9); assert time.time() - t < 1
+    print('    ✔ 用量、限速、硬碟變慢就休息')
+
+
+def t_boot():
+    """V0.4.92 當機後重開：不暫停、做到一半的自己重做；同一個工作 2 次才跳過；幫手那台算的不算."""
+    import core
+    d = pathlib.Path(tempfile.mkdtemp()); hu = 'http://127.0.0.1:9'; ids = []
+    for k in range(3):
+        E = core.Engine(str(d), version='0.0.1', start=False)
+        if k == 0:
+            E.cfg.set('helpers', [{'url': hu, 'name': '幫手'}])
+            for lane in ('', hu, ''): E.db.x('INSERT INTO gen_jobs(t,wf,prompt,state,lane) VALUES(?,?,?,?,?)', (time.time(), 'GROK 改圖', 'x', 'wait', lane))
+            ids = [r[0] for r in E.db.q('SELECT id FROM gen_jobs ORDER BY id')]
+        E.gen_q.clear(); E.gen_boot(); S = [E.db.one('SELECT state FROM gen_jobs WHERE id=?', (i,))[0] for i in ids]
+        assert S == (['fail', 'wait', 'wait'] if k == 2 else ['wait'] * 3) and not E.bg_pause.get('gen'), (k, S)
+        for i in ids[:2]: E.db.x("UPDATE gen_jobs SET state='run' WHERE id=? AND state='wait'", (i,))
+        (d / 'Data' / 'run_state.json').write_text('{"clean": false}'); E.stop_all = True; E.discard() if hasattr(E, 'discard') else None
+    print('    ✔ 當機重開自己接著做、2 次才跳過')
+
+
 def t_dsp(E, F, img, call, tok):
     """🚦 效能調度（公版 v3，V0.4.87／88）：公版客戶端一字不差；設定只進不出；沒設定／只看／連不到 → 照原本的跑；
     照中央的 → 送給 ComfyUI 之前先等放行、叫卸模型就卸、等的時候可以取消；所有動作都回報（含丟給幫手那台的）；說明不含檔名；金鑰不進紀錄."""
     import dsplink, sched_client as SC, fake_central as FC, hashlib, hmac, threading
-    assert hashlib.sha256((APP / 'sched_client.py').read_bytes()).hexdigest() == '3c8619d5866b269a0c17b2a9c6cefdaf1611eaa0bb12ce9189a40da6245fbc9d' and (SC.SPEC, SC.REV) == (3, 3), \
+    assert hashlib.sha256((APP / 'sched_client.py').read_bytes()).hexdigest() == 'b3e7a26fd962edf1de031c31f7b7b182152e6a5a6a87ad81f6bfe599bba4eccf' and (SC.SPEC, SC.REV) == (3, 4), \
         '公版客戶端要跟 TikLive 倉庫的 app/sched_client.py 一字不差（TikLive 出新版：整個檔照抄過來，再改這裡的指紋）'
     KEY = '0a1b2c3d' * 6; port = 24500 + os.getpid() % 400; U = f'http://127.0.0.1:{port}'; srv, ST = FC.serve(port, KEY); dead0 = SC.DEAD; H0 = E.cfg.get('helpers'); E.cfg.set('helpers', [])
     ss0 = F.STATE['step_sec']; F.STATE['step_sec'] = 0.35                         # 每個工作算久一點（約 2 秒）：公版客戶端最快半秒報一次，太快做完會來不及報到「正在做」
@@ -827,7 +871,7 @@ def t_dsp(E, F, img, call, tok):
         # ① 還沒設定：按鈕是「還沒設定」、沒登入拿不到、工作照原本的跑
         b = call('/api/dispatch/btn', tok=tok); assert b == {'mode': 'off', 'tip': SC.BTN['tip']['off'], 'dot': '#6b7280', 'url': '', 'icon': '🚦'}, b
         assert call('/api/dispatch/btn').get('login') and call('/api/dispatch').get('login'), '沒登入不可以拿（裡面有只能看的金鑰）'
-        I = call('/api/dispatch', tok=tok); assert I['ok'] and I['mode'] == 'off' and not I['key_set'] and I['urls'] == [] and (I['spec'], I['rev']) == (3, 3), I
+        I = call('/api/dispatch', tok=tok); assert I['ok'] and I['mode'] == 'off' and not I['key_set'] and I['urls'] == [] and (I['spec'], I['rev']) == (3, 4), I
         (j0,) = E.gen_add('GROK 改圖', 'dsp0', img); assert done(j0) and job(j0)['state'] == 'done'
         # ② 設定：格式不對的不收；金鑰只進不出
         for bad, word in (({'urls': 'ftp://a.b:1'}, '網址格式不對'), ({'urls': U + '/view#v=abc'}, '網址格式不對'), ({'urls': [U] * 1 + [f'http://h{i}:1' for i in range(6)]}, '最多'), ({'key': 'not-a-key'}, '金鑰格式不對'), ({'key': KEY[:20]}, '金鑰格式不對')):
@@ -889,6 +933,41 @@ def t_dsp(E, F, img, call, tok):
         # Stable 分頁：自己一格，先停就讓出位子、放行才問中央
         J_ = {}; E.sd_busy = True; ST['hold']['gen_stable'] = True; assert until(lambda: D.held('gen_stable')); th = threading.Thread(target=lambda: (dsplink.sd_hold(E, J_), J_.update(ok=dsplink.sd_gate(E, J_))), daemon=True); th.start()
         assert until(lambda: act(last(), 'gen_stable')['state'] == 'wait' and not E.sd_busy) and '先停' in J_['msg']; ST['hold'].clear(); assert until(lambda: J_.get('ok') and act(last(), 'gen_stable')['state'] == 'run'); dsplink.sd_state('idle')
+        # ④c 停和繼續（V0.4.92，公版 REV 4）
+        tk = threading.Thread(target=dsplink._ticker, args=(dsplink._S['gen'],), daemon=True); tk.start(); GI = lambda: act(last(), 'gen_image') or {}
+        assert last()['rev'] == 4 and all('q' in a for a in last()['actions']) and isinstance((last().get('use') or {}).get('cpu'), (int, float)), last()
+        # 總開關關著，按先停也要停；q 報真的、重開還記得
+        ST['enabled'] = False; assert until(lambda: dsplink.btn()['mode'] == 'view'); ST['hold']['gen_image'] = True; assert until(lambda: D.held('gen_image'))
+        s1, s2, s3 = E.gen_add('GROK 改圖', 'dspS', img, n=3); assert until(lambda: GI().get('q') == 3 and GI()['state'] == 'wait' and 'block' not in GI()), GI()
+        time.sleep(1.5); assert [job(i)['state'] for i in (s1, s2, s3)] == ['wait'] * 3 and until(lambda: E.cfg.get('dsp_holds') == ['gen_image'])
+        ok0, D.ok_t = D.ok_t, 0.0; t00 = dsplink._S['t0']; dsplink._S['t0'] = time.time(); r0, D.r = D.r, None; h_ = dsplink.held('gen_image'); g_ = dsplink.held('gen_video'); dsplink._S['t0'] = time.time() - 60; h2_ = dsplink.held('gen_image'); D.r, D.ok_t = r0, ok0; dsplink._S['t0'] = t00
+        assert h_ and not g_ and not h2_, '剛開程式、還沒連上：上次被停的照樣停著；連不到太久就不再擋'
+        ST['hold'].clear(); assert all(done(i) and job(i)['state'] == 'done' for i in (s1, s2, s3)) and until(lambda: GI().get('q') == 0 and GI()['state'] == 'idle'), '放行：自己接著做完'
+        # 自己的暫停：報 q、報是誰（不報 wait，免得別人白白讓出顯示卡）；調度按繼續 → 自己解開；在這邊又按暫停 → 停；再按一次繼續（編號變大）→ 又解開
+        ST['enabled'] = True; assert until(lambda: dsplink.btn()['mode'] == 'central')
+        call('/api/bgctl', {'a': 'pause', 'k': 'gen'}, tok=tok); (u1,) = E.gen_add('GROK 改圖', 'dspU', img)
+        assert until(lambda: GI().get('q') == 1 and '使用者在手機按了暫停' in GI().get('block', '')) and GI()['state'] == 'idle' and len(GI()['block']) <= 40, GI()
+        assert '手機' in call('/api/gen', tok=tok)['pby'] and job(u1)['state'] == 'wait'
+        ST['force']['gen_image'] = int(time.time()); assert done(u1, 15) and job(u1)['state'] == 'done' and not E.bg_pause.get('gen') and 'block' not in GI(), tuple(job(u1))
+        E.bg_set_pause('gen', True); (u2,) = E.gen_add('GROK 改圖', 'dspU2', img); time.sleep(3); assert job(u2)['state'] == 'wait' and '在電腦按了暫停' in E.bg_by('gen'), '沒有再按繼續：這邊按的暫停算數'
+        ST['force']['gen_image'] += 5; assert done(u2, 15) and job(u2)['state'] == 'done' and until(lambda: E.cfg.get('dsp_forced', {}).get('gen_image') == ST['force']['gen_image'])
+        # 停生圖不等於停下載；下載模型：先不要下載的也解得開；速度上限照調度給的
+        E._need_scan = lambda: None; E.need[('', 'x9')] = {'m': '', 'wf': 'x9', 'state': 'hold', 'files': [{'name': 'n', 'file': 'n', 'size': 1}], 'seen': time.time()}; NG = []; ng0 = E._need_go; E._need_go = lambda e, auto=True: NG.append((e['wf'], auto))
+        assert dsplink._dl_row(E)['q'] == 1 and '先不要下載' in dsplink._dl_row(E)['block']; ST['limit']['dl_model'] = 25; ST['force']['dl_model'] = int(time.time()) + 9; assert until(lambda: NG == [('x9', False)]) and until(lambda: E._dl_cap() == 25), NG
+        E._need_go = ng0; E.need.pop(('', 'x9'), None); E.__dict__.pop('_need_scan'); ST['limit'].clear(); assert until(lambda: E._dl_cap() == 80)
+        # ComfyUI 沒開：寫得出來
+        E.gen_wait = 'x'; assert dsplink._block(E, '3060', '', set()) == 'ComfyUI 沒開'; E.gen_wait = ''
+        # 被停的排在前面再多也不擋後面別種的；這台停、幫手沒停：沒指定哪台的改派給幫手，指定這台的等著
+        E.cfg.set('helpers', [{'url': 'http://127.0.0.1:9', 'name': '幫手', 'gpu': 'NVIDIA GeForce RTX 4080'}]); G_ = []; k0 = (E.helper_pick, E.helper_can, E._helper_give, E.helpers_status); ON = {'url': 'http://127.0.0.1:9', 'name': '幫手', 'online': True, 'vram': [1, 12]}
+        E.helpers_status = lambda *a, **k: [ON]; E.helper_can = lambda *a, **k: {'ok': True, 'miss': [], 'nodes': [], 'err': ''}; E._helper_give = lambda jid, r, h: G_.append(jid) or True
+        ST['hold']['gen_image'] = True; assert until(lambda: D.held('gen_image')); L1 = E.gen_add('GROK 改圖', 'dspR', img, n=14, lane='local'); (r1,) = E.gen_add('GROK 改圖', 'dspR2', img)
+        assert until(lambda: r1 in G_) and not set(L1) & set(G_), G_; ST['hold']['gen_image_4080'] = True; assert until(lambda: D.held('gen_image_4080')); G_.clear(); time.sleep(1.5); assert not G_, '兩台都停：整個等'
+        (E.helper_pick, E.helper_can, E._helper_give, E.helpers_status) = k0
+        for n_ in ('helper_pick', 'helper_can', '_helper_give', 'helpers_status', '_need_go'): E.__dict__.pop(n_, None)
+        for i in L1 + [r1]: E.gen_cancel(i)
+        ST['hold'].clear(); E.cfg.set('helpers', []); assert until(lambda: not D.held('gen_image') and E.cfg.get('dsp_holds') == [])
+        # 幫手關機：不算這個工作的錯；它的小程式還在回報＝ComfyUI 自己當掉，2 次才跳過
+        E._hseen = {'t': time.time() - 99}; E._helper_gone(-77, time.time(), 0.2); assert -77 not in E.gen_crash; E._hseen = {'t': time.time() + 9}; E._helper_gone(-77, time.time(), 0.2); assert E.gen_crash.pop(-77) == 1; E.__dict__.pop('_hseen')
         # ⑤ 中央不見了（連不到 20 秒；測試縮成 1.5 秒）：等著的工作自己放行、照原本的跑；中央回來自動接回去
         SC.DEAD = 1.5; ST['go']['gen_image'] = False; ST['share'].clear(); p0 = len(F.STATE['prompts']); (j5,) = E.gen_add('GROK 改圖', 'dsp5', img)
         assert until(lambda: (E.gen_active.get(j5) or {}).get('dsp') == 'wait'); srv.shutdown(); srv.server_close()

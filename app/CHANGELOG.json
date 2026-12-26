@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.4.92",
+  "date": "2026-12-26",
+  "items": [
+   "🚦 停和繼續，通通聽效能調度：每個功能（生圖、生影片、放大、Stable、下載模型，4080 的三個）都能在調度單獨停、單獨繼續，總開關關著也算。在調度按「繼續」，這邊自己的暫停也會一起解開。被停的還有幾件在等、是誰停的，調度看得到；主頁「生圖被暫停了」也會寫是誰、什麼時候按的。這台被停、4080 沒停：沒指定哪台的工作改派給 4080。電腦當機或斷電後重開：排隊的自己接著做，不用再按繼續；同一個工作 2 次都這樣才跳過它。4080 關機不算工作失敗，等它回來再接。🐢 下載模型寫硬碟有上限（每秒 80 MB，調度可以改），電腦忙就放慢、硬碟變慢就休息；自動清理改成開程式 10 分鐘後才慢慢做。CPU：回報整套實際用多少，子程式照分到的份量設硬上限|Dispatch stop/continue: every function can be stopped and resumed on its own from the Dispatch app, even when its master switch is off. Pressing Continue there also releases ComfyRemote's own pauses. Queue counts and who paused what are reported. Jobs without a chosen PC move to the 4080 when this PC is stopped. After a crash or power cut the queue continues by itself; a job is skipped only after two crashes. Model downloads write at a capped speed and rest when the disk slows down. CPU use is reported for the whole app, and child processes get a hard cap"
+  ]
+ },
+ {
   "version": "0.4.91",
   "date": "2026-12-25",
   "items": [

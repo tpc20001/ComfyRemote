@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 _HJ_LOCK = threading.Lock()                                               # V0.4.83 幫手下載佇列（好幾條連線同時來問／回報）
 if str(HERE) not in sys.path: sys.path.insert(0, str(HERE))
 import comfy  # noqa: E402
+import procs  # noqa: E402
 
 
 def load_brand():
@@ -502,9 +503,26 @@ class Engine:
 
     def bg_mark(self, kind, name): self.bg_last[kind] = str(name or '')[:200]
 
+    def bg_who(self, kind):
+        """V0.4.92 這一項的暫停是誰、什麼時候按的：{'t','by'}；沒暫停、或舊版留下來沒記的回 None."""
+        return (self.cfg.get('bg_why') or {}).get(kind) if self.bg_pause.get(kind) else None
+
+    def bg_by(self, kind):
+        """一行字：誰、什麼時候暫停的（給畫面和效能調度看，40 字內）."""
+        if self.bg_pause.get(kind):
+            w = self.bg_who(kind)
+            return f'{w["by"]} {time.strftime("%m/%d %H:%M", time.localtime(w["t"]))}' if w else '以前的版本暫停的（沒記是誰）'
+        return '電腦太忙 自動讓路' if kind in self.bg_auto else ''
+
+    BG_BY = {'手機': '使用者在手機按了暫停', '你按的': '使用者在電腦按了暫停', '立刻停': '使用者按了立刻停', '全部暫停': '使用者按了全部暫停'}
+
     def bg_set_pause(self, kind, on, why='你按的'):
-        on = bool(on); was = bool(self.bg_pause.get(kind))
+        on = bool(on); was = bool(self.bg_pause.get(kind)); Y = dict(self.cfg.get('bg_why') or {})
         if on: self.bg_pause[kind] = True
+        if on and not was: Y[kind] = {'t': time.time(), 'by': self.BG_BY.get(why, str(why))[:24]}
+        elif not on: Y.pop(kind, None)
+        if Y != (self.cfg.get('bg_why') or {}): self.cfg.set('bg_why', Y)
+        if on: pass
         else: self.bg_pause.pop(kind, None); self.bg_auto.pop(kind, None); self.bg_ramp[kind] = time.time()
         try: self.cfg.set('bg_pause', dict(self.bg_pause)); self.cfg.set('bg_last', dict(self.bg_last))
         except Exception: pass
@@ -543,7 +561,7 @@ class Engine:
         for idx, k in enumerate(self.bg_prio()):
             d, tot = P.get(k, (0, 0)); run_ = self.bg_running(k)
             st = 'pause' if self.bg_pause.get(k) else ('hold' if k in self.bg_auto else ('run' if run_ else 'idle'))
-            L.append({'k': k, 'icon': nm[k][0], 'name': nm[k][1], 'state': st, 'running': run_, 'prio': idx + 1, 'held': self.bg_auto.get(k, ''),
+            L.append({'k': k, 'icon': nm[k][0], 'name': nm[k][1], 'state': st, 'running': run_, 'prio': idx + 1, 'held': self.bg_auto.get(k, ''), 'by': self.bg_by(k),
                       'last': self.bg_last.get(k, ''), 'done': d, 'total': tot, 'pct': round(d * 100 / tot, 1) if tot else None,
                       'ramp': (self.bg_cap(k, 99) if self.bg_ramp.get(k) else None), 'slow': self.bg_slow.get(k)})
         G = self.bg_gov
@@ -668,27 +686,53 @@ class Engine:
     def gen_boot(self):
         """剛開程式：預設流程放進 Data\\workflows；上次沒做完的工作接著排隊."""
         self.gen_presets()
-        try: self.gen_trash_purge_old()
-        except Exception: self.log.err('回收桶清理')
-        try:                                                                 # V0.2.15 縮圖快取：60 天沒用到的清掉（要看會再做）
-            td = self.data / 'thumbs'; old = time.time() - 60 * 86400
-            for f in (td.glob('*.jpg') if td.is_dir() else []):
-                if f.stat().st_atime < old and f.stat().st_mtime < old: f.unlink()
-        except Exception: pass
+        threading.Thread(target=self._late_clean, name='LateClean', daemon=True).start()   # V0.4.92 清理改成開程式 10 分鐘後才慢慢做（共用規則 3：不要一開就大量讀寫）
         try: crashed = json.loads((self.data / 'run_state.json').read_text(encoding='utf-8')).get('clean') is False   # 上次是當機／閃退（不是正常關掉）
         except Exception: crashed = False
         run = self.db.q("SELECT id FROM gen_jobs WHERE state='run'")
-        if crashed and run:                                                    # 當機前正在跑的：不自動重跑（可能就是它把電腦弄當的），後面的先暫停，等你決定
-            ids = [int(r['id']) for r in run]
-            self.db.xm("UPDATE gen_jobs SET state='fail', msg=? WHERE id=?", [('上次電腦／程式意外關閉時正在跑這個（可能就是它把電腦弄當的），先不自動重跑；要的話按「↻ 再跑一次」，或先把寬高、每段幾格調小', i) for i in ids])
-            self.bg_set_pause('gen', True, '上次意外關閉')
-            self.log.w(f'⚠ 生圖：上次意外關閉時正在跑 #{"、#".join(map(str, ids))} → 標成失敗、不自動重跑；排隊的先暫停（到「🖥 後台」按繼續）')
+        CN = {k: int(v) for k, v in dict(self.cfg.get('gen_crash_n') or {}).items()}; ids = []
+        if crashed and run:                                                    # V0.4.92 當機／斷電：排隊的不暫停，自己接著做；做到一半的放回去重來。同一個工作 2 次都這樣 → 多半是它把電腦弄當的，跳過它（保護）
+            HU = self._helper_urls()
+            for r in run:
+                i = int(r['id']); lane = str((self.db.one('SELECT lane FROM gen_jobs WHERE id=?', (i,)) or {'lane': ''})['lane'] or '')
+                if lane in HU: continue                                        # 在幫手那台算的：跟這台當機沒關係
+                CN[str(i)] = CN.get(str(i), 0) + 1
+                if CN[str(i)] >= 2: ids.append(i)
+            self.log.w(f'⚠ 生圖：上次意外關閉時正在跑 {len(run)} 個 → 放回排隊自己重做' + (f'；#{"、#".join(map(str, ids))} 已經 2 次，跳過' if ids else ''))
+        if ids:
+            self.db.xm("UPDATE gen_jobs SET state='fail', msg=? WHERE id=?", [('電腦／程式 2 次意外關閉時都正在跑這個（可能就是它把電腦弄當的），先跳過，後面的照做；要的話按「↻ 再跑一次」，或先把寬高、每段幾格調小', i) for i in ids])
         rows = self.db.q("SELECT id FROM gen_jobs WHERE state IN ('wait','run') ORDER BY id")
+        live = {str(int(r['id'])) for r in rows}; CN = {k: v for k, v in CN.items() if k in live}
+        if CN != (self.cfg.get('gen_crash_n') or {}): self.cfg.set('gen_crash_n', CN)
         if rows:
             self.db.x("UPDATE gen_jobs SET state='wait', msg='' WHERE state IN ('wait','run')")
             with self.lock:
                 for r in rows: self.gen_q.append(int(r['id']))
             self.log.w(f'生圖：上次沒做完的 {len(rows)} 個接著排隊')
+
+    LATE_WAIT = 600
+
+    def _late_clean(self):
+        """自己會跑的清理（回收桶過期的、很久沒看的縮圖）：開程式 10 分鐘後才開始，一個一個慢慢刪，電腦忙就等."""
+        t0 = time.time()
+        while time.time() - t0 < self.LATE_WAIT:
+            if self.stop_all: return
+            time.sleep(1)
+        idle = lambda: self._wait_quiet(3600)
+        try: self.gen_trash_purge_old(idle)
+        except Exception: self.log.err('回收桶清理')
+        try:                                                                 # V0.2.15 縮圖快取：60 天沒用到的清掉（要看會再做）
+            td = self.data / 'thumbs'; old = time.time() - 60 * 86400
+            for k, f in enumerate(td.glob('*.jpg') if td.is_dir() else []):
+                if self.stop_all: return
+                if k % 50 == 0: idle(); time.sleep(0.2)
+                if f.stat().st_atime < old and f.stat().st_mtime < old: f.unlink(); time.sleep(0.02)
+        except Exception: pass
+
+    def _wait_quiet(self, sec=60, cpu=60):
+        """等到這台不忙（CPU 低於 cpu %）再往下做，最多等 sec 秒."""
+        t0 = time.time()
+        while float(self.perf.cpu or 0) >= cpu and time.time() - t0 < sec and not self.stop_all: time.sleep(1)
 
     def gen_presets(self):
         """內建的流程放進 Data\\workflows（每個只放一次，你改過、刪掉都不會再蓋回來；熱更新進來的新流程也會放）."""
@@ -1503,6 +1547,14 @@ class Engine:
         except Exception: pass
         return None
 
+    DL_CAP = 80                                                              # 下載模型寫硬碟最快幾 MB/s（在調度 App 設了就照設的）
+
+    def _dl_cap(self):
+        try:
+            import dsplink
+            return dsplink.dl_limit() or self.DL_CAP
+        except Exception: return self.DL_CAP
+
     def _dl_job(self, D):
         """下載一個模型：先寫 .part（中斷了下次從斷的地方接著下載），完成才改名。下載好 ComfyUI 不用重開."""
         import urllib.request
@@ -1540,15 +1592,16 @@ class Engine:
                 total = got + int(r.headers.get('Content-Length') or 0); D['size'] = total or D['size']
                 with open(part, 'ab' if got else 'wb') as f:
                     t1 = time.time(); g1 = got
+                    PC = procs.Pace(self._dl_cap, lambda: float(self.perf.cpu or 0) >= 85, lambda: bool(D.get('cancel') or self.stop_all or self._dsp_held('dl_model')), self.log.w)   # V0.4.92 慢慢寫：有上限、電腦忙放慢、硬碟變慢就休息
                     while True:
                         if D.get('cancel') or self.stop_all: raise InterruptedError
                         if self._dsp_held('dl_model'): D['held'] = True; raise InterruptedError   # V0.4.88 🚦 按了先停：抓到一半的留著，放行後接著抓
                         b = r.read(1 << 20)
                         if not b: break
-                        f.write(b); got += len(b); D['got'] = got
+                        f.write(b); got += len(b); D['got'] = got; PC.wrote(f, len(b))
                         if time.time() - t1 >= 1:
                             D['speed'] = (got - g1) / (time.time() - t1); t1 = time.time(); g1 = got
-                            D['msg'] = f'{fmt_b(got)}／{fmt_b(total)}　{fmt_b(D["speed"])}/s'; t['pct'] = round(got * 100 / total) if total else None
+                            D['msg'] = f'{fmt_b(got)}／{fmt_b(total)}　{fmt_b(D["speed"])}/s' + (f'（{PC.why}）' if PC.why else ''); t['pct'] = round(got * 100 / total) if total else None
             if total and got < total: raise RuntimeError(f'只下載到 {fmt_b(got)}／{fmt_b(total)}（網路斷了？再按一次會接著下載）')
             os.replace(str(part), str(dst)); D.update(state='done', msg=f'好了（{fmt_b(got)}）'); self._dl_pend(D['file'], False)
             self._models_changed(); self.done(t, 'done', fmt_b(got)); self.log.w(f'⬇ 下載好了：{dst}（{fmt_b(got)}）')
@@ -2090,6 +2143,18 @@ class Engine:
             if not lane or lane == 'local' or lane not in urls: return True
         return False
 
+    def _helper_gone(self, jid, t0, wait=90):
+        """幫手算到一半不見了：過一會兒看它的小程式還有沒有在回報。還在＝電腦沒關、是 ComfyUI 自己當掉 → 記一次（同一個工作 2 次就跳過）；也不見了＝關機、睡著 → 不記，等它回來."""
+        time.sleep(wait)
+        if float((self.__dict__.get('_hseen') or {}).get('t') or 0) < t0 + wait / 2: return
+        n = self.gen_crash[jid] = self.gen_crash.get(jid, 0) + 1
+        self.log.w(f'生圖：#{jid} 在幫手那台算到一半 ComfyUI 當掉（第 {n} 次）')
+        if n < 2: return
+        with self.lock:
+            if jid not in self.gen_q: return
+            self.gen_q.remove(jid)
+        self.db.x("UPDATE gen_jobs SET state='fail', msg=?, t1=? WHERE id=?", ('幫手的 ComfyUI 跑這個工作時當掉 2 次（多半是顯存或記憶體不夠：把寬高、每段幾格調小再試），先跳過，後面的繼續', time.time(), jid))
+
     def _helper_why(self, h, busy):
         """這台幫手現在為什麼不能接工作（可以接回空字串）."""
         if not h.get('online'): return '那台沒開或連不到（它上線就會開始）'
@@ -2115,9 +2180,13 @@ class Engine:
         if not Q: return False
         busy = {j.get('helper') for j in self.gen_active.values() if j.get('helper')}
         H = {h['url']: h for h in self.helpers_status()}; rows = []
-        for jid in Q[:13]:
-            r = self.db.one('SELECT * FROM gen_jobs WHERE id=?', (jid,))
-            if r and r['state'] in ('wait', 'run'): rows.append((jid, r, (r['lane'] if 'lane' in r.keys() else '') or ''))
+        import dsplink
+        nk = {}; R_ = {r['id']: r for i in range(0, min(len(Q), 2000), 500) for r in self.db.q(f'SELECT * FROM gen_jobs WHERE id IN ({",".join("?" * len(Q[i:i + 500]))})', Q[i:i + 500])}
+        for jid in Q:                                                         # V0.4.92 每一台、每一種各看前面 13 個：排在前面的被「先停」時，後面別種、別台的照樣輪得到
+            r = R_.get(jid)
+            if r is None or r['state'] not in ('wait', 'run'): continue
+            lane = (r['lane'] if 'lane' in r.keys() else '') or ''; k = (lane, dsplink._kind(self, r['wf'])); nk[k] = nk.get(k, 0) + 1
+            if nk[k] <= 13: rows.append((jid, r, lane))
         HR = []                                                               # V0.4.88 🚦 每一台照中央的先後排、被按「先停」的不交
         for u in H:
             W = {j: (j, r, l) for j, r, l in rows if l == u}
@@ -2139,17 +2208,19 @@ class Engine:
                     elif not why: why = ('它的 ComfyUI 沒有這個流程要的節點：' + '、'.join(c['nodes'][:3])) if c['nodes'] else ('問不到它：' + str(c['err'] or '')[:80])
             msg = f'等{h.get("name") or "幫手"}：{why}'
             if r['msg'] != msg: self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (msg, jid))
-        h = self.helper_pick()                                               # ② 自動借
+        here = lambda r_: dsplink.held(dsplink._kind(self, r_['wf']))          # 這台的這一種被按了「先停」
+        h = self.helper_pick(); only = False                                 # ② 自動借
+        if not h and any(not l and here(r_) for _j, r_, l in rows): h = self.helper_pick(True); only = True   # V0.4.92 這台被先停、幫手沒停：沒指定哪台的改派給幫手（沒勾「兩台分著跑」也可以）
         if not h or h['url'] in busy: return False
         reserve = None
         if not any(not j.get('helper') for j in self.gen_active.values()) and not self.bg_hold('gen'):   # V0.4.76 這台有空：留「一個這台自己跑得了的工作」（自動／指定本機）給它。V0.4.84 這台正在讓路就不留了（留了它也不會做）
             NC = self.__dict__.get('_needc', {})                                # V0.4.89 這台缺模型、跑不了的不算（不然留給這台、這台又不做，兩邊都不動）
-            reserve = next((jid for jid, r_, lane in rows if lane in ('', 'local') and not (NC.get(r_['wf']) or (0, []))[1]), None)
+            reserve = next((jid for jid, r_, lane in rows if lane in ('', 'local') and not here(r_) and not (NC.get(r_['wf']) or (0, []))[1]), None)
         for jid, r, lane in rows:
+            if only and not here(r): continue
             if jid == reserve or lane: continue                               # 指定這台的幫手不碰；指定幫手的上面處理過了
             if not self.helper_can(h, r['wf'])['ok']: continue
-            if self._dsp_central():
-                import dsplink
+            if self._dsp_active():
                 if dsplink.held(dsplink._kind(self, r['wf']) + '_' + dict(dsplink._helpers(self, dsplink._S.get('D'))).get(h['url'], 'helper')): continue   # 那台的這一種被按了先停
             if self._helper_give(jid, r, h): return True
         return False
@@ -2165,15 +2236,15 @@ class Engine:
         """指定的幫手現在上線嗎（看最近一次問到的現況，不另外連線）."""
         return bool((self.__dict__.get('_hstat') or {}).get(url, {}).get('online'))
 
-    def helper_pick(self):
+    def helper_pick(self, force=False):
         """要借哪一台幫手跑（在線、現在不忙的第一台）。沒有就回 None（用本機）."""
-        if (self.cfg.get('gpu_dispatch') or 'off') == 'off': return None
+        if (self.cfg.get('gpu_dispatch') or 'off') == 'off' and not force: return None
         bad = self.__dict__.setdefault('_hbad', {})
         for h in self.helpers_status():
             if not h.get('online') or h.get('busy') or h.get('pend'): continue
             if time.time() - bad.get(h['url'], 0) < 300: continue               # 剛斷線過：5 分鐘內先不借
             v = h.get('vram')
-            if v and v[1] and (v[0] or 0) / v[1] < 0.6: continue                # 它的顯示卡已經被別的程式用掉一大半（例如 SortCut 在跑）：不搶
+            if v and v[1] and (v[0] or 0) / v[1] < 0.6 and not self._dsp_central(): continue   # V0.4.92 中央在管就不用自己看：它會叫別人讓                # 它的顯示卡已經被別的程式用掉一大半（例如 SortCut 在跑）：不搶
             return h
         return None
 
@@ -2445,7 +2516,7 @@ class Engine:
             for f in M['files']:
                 for k_ in [k_ for k_ in list(self.dl) if os.path.basename(k_.replace('\\', '/')).lower() == f['name'].lower()]: self.dl_cancel(k_)
                 for i in range(4):
-                    try: fr += self.mdl_del(f['path']); k += 1; break
+                    try: fr += self.mdl_del(f['path']); k += 1; time.sleep(0.3); break   # 一個一個刪、中間歇一下
                     except Exception as ex:
                         if i == 3: bad.append(f'{f["name"]}：{"ComfyUI 還開著它，重開 ComfyUI 再按一次封存" if isinstance(ex, PermissionError) else ex}')
                         else: time.sleep(1.5)
@@ -3414,10 +3485,16 @@ class Engine:
             except Exception: self.log.err(f'還原 #{jid}：搬回 {rel}')
         self.db.x("UPDATE gen_jobs SET deleted=0, trash='{}' WHERE id=?", (jid,)); return 1
 
-    def gen_trash_purge_old(self):
+    def gen_trash_purge_old(self, slow=None):
         """回收桶放超過 30 天的：真的刪掉."""
         old = [int(r['id']) for r in self.db.q('SELECT id FROM gen_jobs WHERE deleted>0 AND deleted<?', (time.time() - self.TRASH_DAYS * 86400,))]
-        if old: n = self.gen_hist_act(old, 'purge'); self.log.w(f'回收桶：超過 {self.TRASH_DAYS} 天的 {n} 筆永久刪除')
+        if old:
+            n = 0
+            for i in old:
+                if self.stop_all: break
+                if slow: slow(); time.sleep(0.5)
+                n += self.gen_hist_act([i], 'purge')
+            self.log.w(f'回收桶：超過 {self.TRASH_DAYS} 天的 {n} 筆永久刪除')
 
     def gen_stats(self):
         """時間統計：每個「流程＋設定」跑了幾次、平均（中位數）運算時間，冷啟動（要載入模型）分開算."""
@@ -3602,6 +3679,18 @@ class Engine:
             H = [list(x) for x in (self.cfg.get('need_hold') or []) if isinstance(x, (list, tuple)) and len(x) == 2]; K = [x for x in H if tuple(x) in want]
             if len(K) != len(self.cfg.get('need_hold') or []): self.cfg.set('need_hold', K)
 
+    def need_held(self, m=''):
+        """按了「先不要下載」、還有工作在等的那幾筆，一共幾個檔."""
+        return sum(len(e.get('files') or []) for k, e in list(self.need.items()) if k[0] == m and e.get('state') == 'hold')
+
+    def need_release(self, m, want=None):
+        """效能調度按了「繼續」：m 這台按過「先不要下載」的（want(流程) 為真的那幾個）解開、開始下載。回幾個流程."""
+        ok = lambda wf: want is None or want(wf); S = {wf for k, wf in ((x[0], x[1]) for x in (self.cfg.get('need_hold') or []) if isinstance(x, (list, tuple)) and len(x) == 2) if k == m and ok(wf)}
+        for (u, wf), e in list(self.need.items()):
+            if u == m and e.get('state') == 'hold' and ok(wf): S.add(wf); self._need_go(e, auto=False)
+        if S: self.cfg.set('need_hold', [x for x in (self.cfg.get('need_hold') or []) if not (isinstance(x, (list, tuple)) and len(x) == 2 and x[0] == m and x[1] in S)])
+        return len(S)
+
     def _need_drop(self, e):
         """沒有工作在等這些模型了（都取消了）：倒數完「自己開始」的下載也停掉，不要白抓幾十 GB（抓到一半的留著，下次接著抓）。
         你自己按「下載」的不停；別的工作也在等同一個檔的不停."""
@@ -3668,11 +3757,11 @@ class Engine:
             cm = {r[0]: r[1] for r in self.db.q(f'SELECT id, cmp FROM gen_jobs WHERE id IN ({",".join("?" * len(Q))})', Q)}
             Q = [j for j in Q if not cm.get(j)] + [j for j in Q if cm.get(j)]
         kd = {}
-        if Q and self._dsp_central(True):                                                                # V0.4.88 🚦 中央在管：順位高的那一種先做，被按「先停」的留在排隊
+        if Q and self._dsp_active():                                                                # V0.4.88 🚦 中央在管：順位高的那一種先做，被按「先停」的留在排隊
             R = {r['id']: r for r in self.db.q(f'SELECT id, wf, lane FROM gen_jobs WHERE id IN ({",".join("?" * len(Q[:500]))})', Q[:500])}; HU = self._helper_urls()
             loc = [(j, R[j]['wf']) for j in Q if j in R and str(R[j]['lane'] or '') not in HU]
             Q = self._dsp_sort(loc)
-            if self._dsp_central():
+            if self._dsp_central() or self._dsp_active():
                 import dsplink
                 kd = {j: dsplink._kind(self, w) for j, w in loc}
         ok = []; nmsg = {}
@@ -3714,6 +3803,13 @@ class Engine:
         try:
             import dsplink
             return dsplink.central() or bool(told and dsplink._S.get('told'))
+        except Exception: return False
+
+    def _dsp_active(self):
+        """要照中央排一下嗎：中央在管、有被按「先停」的（總開關關著也算），或剛剛還有工作寫著「先停」（要把那行字拿掉）."""
+        try:
+            import dsplink
+            return dsplink.active() or bool(dsplink._S.get('told'))
         except Exception: return False
 
     def _dsp_sort(self, rows, url=''):
@@ -3959,7 +4055,7 @@ class Engine:
         p = self.gen_file(rel); ff = self._ffmpeg()
         if p is None or not ff: raise comfy.ComfyError('取不到影片最後一格（沒有 ffmpeg？）')
         tmp = p.with_name(p.stem + '_last.png')
-        subprocess.run([ff, '-v', 'error', '-y', '-sseof', '-0.2', '-i', str(p), '-frames:v', '1', '-update', '1', str(tmp)], capture_output=True, timeout=120, **({'creationflags': 0x08000000} if IS_WIN else {}))
+        procs.run([ff, '-v', 'error', '-y', '-sseof', '-0.2', '-i', str(p), '-frames:v', '1', '-update', '1', str(tmp)], capture_output=True, timeout=120, **({'creationflags': 0x08000000} if IS_WIN else {}))
         if not tmp.is_file(): raise comfy.ComfyError('取不到影片最後一格')
         try: return self.gen_save_input(tmp.read_bytes(), '長片接續')
         finally:
@@ -3973,9 +4069,9 @@ class Engine:
         out = P[-1].with_name(f'長片_{len(P)}段_{time.strftime("%H%M%S")}.mp4'); lst = out.with_suffix('.txt')
         lst.write_text(''.join(f"file '{str(x).replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'\n" for x in P), encoding='utf-8')
         kw = {'creationflags': 0x08000000} if IS_WIN else {}
-        r = subprocess.run([ff, '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', str(lst), '-c', 'copy', str(out)], capture_output=True, timeout=600, **kw)
+        r = procs.run([ff, '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', str(lst), '-c', 'copy', str(out)], capture_output=True, timeout=600, **kw)
         if r.returncode or not out.is_file():
-            subprocess.run([ff, '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', str(lst), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(out)], capture_output=True, timeout=1200, **kw)
+            procs.run([ff, '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', str(lst), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(out)], capture_output=True, timeout=1200, **kw)
         try: lst.unlink()
         except Exception: pass
         if not out.is_file(): raise comfy.ComfyError('接影片失敗')
@@ -3986,7 +4082,7 @@ class Engine:
         ff = self._ffmpeg(); p = self.gen_file(rel); src = self.data / 'inputs' / str(orig or '')
         if not ff or p is None or not orig or not src.is_file(): return rel
         out = p.with_name(p.stem + '_有聲.mp4'); kw = {'creationflags': 0x08000000} if IS_WIN else {}
-        r = subprocess.run([ff, '-v', 'error', '-y', '-i', str(p), '-i', str(src), '-map', '0:v:0', '-map', '1:a:0?', '-c:v', 'copy', '-c:a', 'aac', '-shortest', str(out)], capture_output=True, timeout=600, **kw)
+        r = procs.run([ff, '-v', 'error', '-y', '-i', str(p), '-i', str(src), '-map', '0:v:0', '-map', '1:a:0?', '-c:v', 'copy', '-c:a', 'aac', '-shortest', str(out)], capture_output=True, timeout=600, **kw)
         if r.returncode or not out.is_file(): return rel
         return str(out.relative_to(self.data)).replace('\\', '/')
 
@@ -3999,7 +4095,7 @@ class Engine:
         out = p.with_name(p.stem + f'_{int(width)}.gif')
         if not out.is_file():
             vf = f'fps={int(fps)},scale={int(width)}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=192[p];[b][p]paletteuse=dither=bayer:bayer_scale=4'
-            r = subprocess.run([ff, '-v', 'error', '-y', '-i', str(p), '-vf', vf, '-loop', '0', str(out)], capture_output=True, timeout=300, **({'creationflags': 0x08000000} if IS_WIN else {}))
+            r = procs.run([ff, '-v', 'error', '-y', '-i', str(p), '-vf', vf, '-loop', '0', str(out)], capture_output=True, timeout=300, **({'creationflags': 0x08000000} if IS_WIN else {}))
             if r.returncode or not out.is_file(): raise comfy.ComfyError('轉 GIF 失敗：' + (r.stderr.decode('utf-8', 'replace')[-200:] if r.stderr else ''))
         return str(out.relative_to(self.data)).replace('\\', '/')
 
@@ -4334,7 +4430,7 @@ class Engine:
         ff = self._ffmpeg()
         if not ff: raise comfy.ComfyError('找不到 ffmpeg.exe')
         t = max(0.0, (int(n) + 0.5) / max(1e-6, float(fps)))
-        p = subprocess.run([ff, '-v', 'error', '-ss', f'{t:.4f}', '-i', str(path), '-frames:v', '1', '-vf', f"scale='min({side},iw)':-2", '-q:v', '3', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-'],
+        p = procs.run([ff, '-v', 'error', '-ss', f'{t:.4f}', '-i', str(path), '-frames:v', '1', '-vf', f"scale='min({side},iw)':-2", '-q:v', '3', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-'],
                            capture_output=True, timeout=60, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
         if not p.stdout: raise comfy.ComfyError('這一格讀不到：' + p.stderr.decode('utf-8', 'replace')[-200:])
         return p.stdout
@@ -4801,7 +4897,8 @@ class Engine:
         except comfy.ComfyDown as ex:                                       # ComfyUI 關掉了：放回排隊最前面，等它回來
             if J.get('helper'): self.__dict__.setdefault('_hstat', {}).pop(J['helper'], None); self.__dict__.setdefault('_hbad', {})[J['helper']] = time.time()   # 幫手斷線：5 分鐘內先不借它，工作放回排隊（這台自己做也行）
             else: self.comfy_st.update(t=0, ok_t=0, bad=max(1, self.comfy_st.get('bad', 0))); self.gen_hot = None
-            n = self.gen_crash.get(jid, 0) + (1 if J.get('submitted') else 0); self.gen_crash[jid] = n
+            if J.get('helper') and J.get('submitted'): threading.Thread(target=self._helper_gone, args=(jid, time.time()), daemon=True).start(); n = 0   # V0.4.92 幫手那台關機不算這個工作的錯：等它回來再接
+            else: n = self.gen_crash.get(jid, 0) + (1 if J.get('submitted') else 0); self.gen_crash[jid] = n
             if n >= 2:                                                         # 同一個工作跑到一半 ComfyUI 不見 2 次：多半是這個工作把它弄當了（顯存／記憶體不夠），跳過它
                 msg = 'ComfyUI 跑這個工作時關掉／當掉了 2 次（多半是顯存或記憶體不夠：把寬高、每段幾格調小再試），先跳過，後面的繼續'
                 self.log.w(f'生圖：#{jid} 失敗：{msg}')

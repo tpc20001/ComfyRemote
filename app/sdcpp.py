@@ -7,6 +7,7 @@
 - 一次只跑一個；結果放 Data\\outputs\\stable\\，記錄在 Data\\sdcpp\\results.json（用了幾秒、每步幾秒，方便跟 Comfy 比）。"""
 import os, re, json, time, shutil, zipfile, threading, subprocess, urllib.request
 from pathlib import Path
+import procs
 
 IS_WIN = os.name == 'nt'
 REPO = 'leejet/stable-diffusion.cpp'
@@ -327,7 +328,7 @@ class SDCPP:
         """照片裁成剛好的尺寸（sd.cpp 不會自己裁）."""
         src = self.E.data / 'inputs' / J['img']; ff = self.E._ffmpeg(); dst = self.home / 'in.png'
         if not ff: return src
-        r = subprocess.run([ff, '-v', 'error', '-y', '-i', str(src), '-vf', f'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}', '-frames:v', '1', str(dst)],
+        r = procs.run([ff, '-v', 'error', '-y', '-i', str(src), '-vf', f'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}', '-frames:v', '1', str(dst)],
                            capture_output=True, timeout=120, **_nowin())
         return dst if dst.is_file() and r.returncode == 0 else src
 
@@ -348,7 +349,7 @@ class SDCPP:
             cmd, W, H = self.build(J['preset'], J['prompt'], J['neg'], img, J['size'], J['frames'], J['seed'], raw)
             self.E.log.w(f'⚡ sd.cpp 開始：{P["name"]} {W}×{H}' + (f' {J["frames"]} 格' if vid else '') + f' seed {J["seed"]}')
             J['msg'] = '載入模型…'; t_start = time.time(); J['t_run'] = t_start; t_first = 0
-            self.proc = p = subprocess.Popen(cmd, cwd=str(Path(cmd[0]).parent), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **_nowin())
+            self.proc = p = subprocess.Popen(cmd, cwd=str(Path(cmd[0]).parent), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **_nowin()); procs.adopt(p)
             buf = b''; L = J['log']
             while True:
                 c = p.stdout.read1(4096) if hasattr(p.stdout, 'read1') else p.stdout.read(256)
@@ -376,7 +377,7 @@ class SDCPP:
                 ff = self.E._ffmpeg()
                 if ff:
                     mp4 = raw.with_suffix('.mp4')
-                    r = subprocess.run([ff, '-v', 'error', '-y', '-i', str(raw), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(mp4)],
+                    r = procs.run([ff, '-v', 'error', '-y', '-i', str(raw), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(mp4)],
                                        capture_output=True, timeout=600, **_nowin())
                     if r.returncode == 0 and mp4.is_file(): raw.unlink(); fin = mp4
             R = self._results()

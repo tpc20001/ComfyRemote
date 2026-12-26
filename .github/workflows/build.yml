@@ -48,6 +48,9 @@ jobs:
           python -m pip install --disable-pip-version-check -q "PySide6>=6.8,<7" pyinstaller certifi telethon
       - name: 檢查程式檔
         run: python -c "import py_compile,pathlib,json; [py_compile.compile(str(f), doraise=True) for f in list(pathlib.Path('app').glob('*.py'))+list(pathlib.Path('build').glob('*.py'))+list(pathlib.Path('tools').glob('*.py'))]; [json.loads(f.read_text(encoding='utf-8-sig')) for f in pathlib.Path('app').glob('*.json')]; print('all program files OK')"
+      - name: CPU 上限在真的 Windows 上量一次
+        timeout-minutes: 5
+        run: python tools/wintest.py
       - name: 打包 EXE（外殼）
         run: >
           python -m PyInstaller --noconfirm --clean --onedir --windowed --name ComfyRemote
