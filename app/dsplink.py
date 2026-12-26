@@ -11,6 +11,7 @@
 - V0.4.92（公版 REV 4，「停和繼續」）：先停不用等總開關；forced()＝使用者在調度按了「繼續」→ 自己的暫停通通解開（unlock）；
   每個動作多報 q（還有幾件在等）、block（被誰停著）、for（在幫哪一台）；記得上次被停的（剛開程式、還沒連上中央的那幾十秒照樣停著）。
   use.cpu＝整套含子程式用多少 CPU；子程式照 cpu_share 設硬上限（procs.py）。
+- V0.4.93（共用規則 6「老闆的總覽」）：每個動作多報 speed、cur、work、left_s、about（整理在 dspwork.py）；幫手那台自己的下載多一格 dl_model_4080，一樣聽先停／放行。
 - 舊的握手（hslink／app_handshake）、自動讓路留在背後當保底：中央在管的時候都不插手。
 沒有 Qt。
 """
@@ -20,6 +21,7 @@ import re
 import threading
 import time
 
+import dspwork
 import procs
 
 try:
@@ -290,17 +292,18 @@ def tick():
     else: procs.set_cap(100)
 
 
-def _bgk(aid): return 'dl' if aid == 'dl_model' else 'gen'
+def _bgk(aid): return 'dl' if aid == 'dl_model' else '' if aid.startswith('dl_model_') else 'gen'      # 幫手那台的下載在這邊沒有自己的暫停
 
 
 def unlock(E, aid, label=''):
     """使用者在效能調度按了「繼續」：這個功能在這套軟體裡的暫停通通解開（跟自己按「繼續」一樣）。保護用的（硬碟滿、模型不知道去哪下載）不算暫停，照舊."""
     k = _bgk(aid); did = []
-    if aid != 'gen_stable' and E.bg_hold(k): did.append(E.bg_by(k) or '暫停'); E.bg_set_pause(k, False, '效能調度按了繼續')
+    if k and aid != 'gen_stable' and E.bg_hold(k): did.append(E.bg_by(k) or '暫停'); E.bg_set_pause(k, False, '效能調度按了繼續')
     H = {c: u for u, c in _helpers(E, _S.get('D'))}
-    base, _x, c = aid.rpartition('_'); u = H.get(c) if base in dict(BASE) else None
+    base, _x, c = aid.rpartition('_'); u = H.get(c) if base in dict(BASE) or base == 'dl_model' else None
     if aid == 'dl_model': n = E.need_release('')
-    elif aid == 'gen_stable': n = 0
+    elif aid == 'gen_stable' or (base == 'dl_model' and not u): n = 0
+    elif base == 'dl_model': n = E.need_release(u)
     elif u: n = E.need_release(u, lambda wf: _kind(E, wf) == base); E.__dict__.get('_hbad', {}).pop(u, None)
     else: n = E.need_release('', lambda wf: _kind(E, wf) == aid)
     if n: did.append(f'{n} 個流程按過「先不要下載」')
@@ -398,6 +401,7 @@ def _prog(E, J, now):
         except Exception: P = {}
         try: est = E.gen_estimate(J.get('wf'), J.get('ekey'), J.get('mkey'), P, J.get('in_w'), J.get('in_h'))
         except Exception: est = None
+        if J.get('stall'): est = None                                           # V0.4.93 卡住了：進度照 ComfyUI 真的做到哪，不要照時間一直往上爬（看起來像有在動）
         p = E._prog(dict(J, est=est), now).get('prog'); ts = float(J.get('t_start') or 0); sec = (est or {}).get('sec'); eta = None
         if ts and sec: eta = max(0.0, float(sec) - (now - ts))
         elif ts and p and float(p) >= 5: eta = (now - ts) * (100 - float(p)) / float(p)
@@ -512,18 +516,32 @@ def actions():
                 b = _block(E, m, url, WF.get((m, base)) or set())                 # 自己的原因做不了：只報 q 和 block，不報 wait（報了中央會叫別人讓出顯示卡，卻沒人用）
                 if b: o['block'] = b[:40]; o['state'] = 'idle'
             _S.setdefault('lab', {})[o['id']] = o['label']
-            return o
+            return more(o, dspwork.add, base, m, url, c[2] if c and c[0] == base else None, HM, me)
+
+        def more(o, f, *a):
+            """V0.4.93 加上總覽要的（在做什麼、多快、還有多少）。整理失敗就照原本的報，不能因為這個少報一格."""
+            b = dict(o)
+            try: return f(E, o, *a)
+            except Exception as ex: _warn(E, f'整理 {o["id"]} 的速度和數量出錯（照舊報）：{type(ex).__name__}: {ex}'); return b
+        HL = _helpers(E, d); HM = dict(HL)
         for base, label in BASE: out.append(row(base, label, me, ''))
-        for _u, code in _helpers(E, d):
+        for _u, code in HL:
             for base, label in BASE: out.append(row(base, label, code, '_' + code, _u))
-        out.append(_sd_row(E))
-        out.append(_dl_row(E))
-    except Exception as ex:
-        if time.time() - float(_S.get('act_err_t') or 0) > 60:
-            _S['act_err_t'] = time.time()
-            try: E.log.w(f'🚦 效能調度：整理動作清單出錯（這次少報）：{type(ex).__name__}: {ex}')
-            except Exception: pass
+        out.append(more(_sd_row(E), dspwork.stable))
+        out.append(more(_dl_row(E), dspwork.dl_local))
+        for _u, code in HL:                                                       # 幫手那台自己的下載（它的小程式在抓）
+            a = 'dl_model_' + code
+            try: out.append(dspwork.dl_helper(E, code, _u, me, held(a))); _S.setdefault('lab', {})[a] = out[-1]['label']
+            except Exception as ex: _warn(E, f'整理 {a} 出錯：{type(ex).__name__}: {ex}')
+    except Exception as ex: _warn(E, f'整理動作清單出錯（這次少報）：{type(ex).__name__}: {ex}')
     return out
+
+
+def _warn(E, s):
+    if time.time() - float(_S.get('act_err_t') or 0) < 60: return
+    _S['act_err_t'] = time.time()
+    try: E.log.w('🚦 效能調度：' + s)
+    except Exception: pass
 
 
 def sys_fn():

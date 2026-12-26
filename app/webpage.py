@@ -2557,6 +2557,7 @@ function hjLine(m){const j=(m.jobs||[]).slice(-1)[0];if(!j)return '';const S='cl
   if(j.state==='done')return `<div class="mu" style="font-size:12px;margin-top:4px;color:#45d483">⬇ 模型下載完成 ${j.total}/${j.total}</div>`;
   if(j.state==='stop')return `<div ${S}>⬇ 下載停了（${n}）。再按一次「叫它下載」會從斷的地方接著抓。</div>`;
   if(j.state==='fail')return `<div ${S}>⬇ 下載模型 ${n}　<b style="color:#ff6b6b">${esc(j.err||'失敗')}</b><br>${j.retry?'小程式會自動再試，從斷的地方接著抓。'+stop:'這個要先處理好，再按一次「叫它下載」。'}</div>`;
+  if(j.held)return `<div ${S}>🚦 效能調度按了「先停」：下載模型先停著（${n}），放行後自己接著抓${stop}</div>`;
   if(j.state==='wait')return `<div ${S}>⬇ 排好了，等那台的小程式來拿${m.dlh&&m.dlh.on&&m.dlh.old?'。<b style="color:#ffb454">那台的小程式是舊版，要先換成新的 helper.py 才會開始</b>（這頁最下面可以下載；舊版斷線時會把沒抓完的檔當成完成）':m.dlh&&!m.dlh.on?'。<b style="color:#ffb454">它還沒連上</b>：到那台點兩下 run_dl_helper.bat 就會開始':'…'}${stop}</div>`;
   return `<div ${S}>⬇ 下載模型 ${n}${j.now?'　'+esc(j.now):''}${j.quiet>90?`　<b style="color:#ffb454">${j.quiet} 秒沒消息（小程式關了？再打開它會接著抓）</b>`:''}${stop}${bar}</div>`}
 async function rGpu(again){

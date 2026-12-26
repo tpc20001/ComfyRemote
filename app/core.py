@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 _HJ_LOCK = threading.Lock()                                               # V0.4.83 幫手下載佇列（好幾條連線同時來問／回報）
 if str(HERE) not in sys.path: sys.path.insert(0, str(HERE))
 import comfy  # noqa: E402
+import dspwork  # noqa: E402
 import procs  # noqa: E402
 
 
@@ -206,7 +207,8 @@ MIGRATE = [('items', 'tag', "TEXT DEFAULT ''"),
            ('gen_jobs', 'hist_hidden', 'INTEGER DEFAULT 0'), ('gen_jobs', 'deleted', 'REAL DEFAULT 0'), ('gen_jobs', 'trash', "TEXT DEFAULT '{}'"),   # V0.1.11 歷史：隱藏、刪除（回收桶）                          # V0.1.07 一個流程好幾張照片（圖一、圖二…）
            ('gen_jobs', 'in_w', 'INTEGER DEFAULT 0'), ('gen_jobs', 'in_h', 'INTEGER DEFAULT 0'), ('gen_jobs', 'out_w', 'INTEGER DEFAULT 0'), ('gen_jobs', 'out_h', 'INTEGER DEFAULT 0'),
            ('gen_jobs', 'batch', 'INTEGER DEFAULT 0'), ('gen_jobs', 'prof', "TEXT DEFAULT ''"), ('gen_jobs', 'diag', "TEXT DEFAULT ''"),   # V0.4.48 🩺 紀錄自動診斷
-           ('gen_jobs', 'vote', 'INTEGER DEFAULT 0'), ('gen_jobs', 'cmp', 'INTEGER DEFAULT 0'), ('gen_jobs', 'cmp_col', "TEXT DEFAULT ''"), ('gen_jobs', 'mask', "TEXT DEFAULT ''"), ('gen_jobs', 'ref', "TEXT DEFAULT ''"), ('gen_jobs', 'chain', "TEXT DEFAULT ''"), ('gen_jobs', 'cue', "TEXT DEFAULT ''"), ('gen_jobs', 'lane', "TEXT DEFAULT ''")]   # V0.4.76 指定算哪台：''＝自動、'local'＝這台、幫手網址＝那台幫手   # V0.2.64 局部的提示方式（gray＝消除、red＝放東西）   # V0.2.54 做完接著排下一個（改圖 → 首尾幀影片）   # V0.2.08 📎 參考圖   # V0.1.90 🖌 只改塗到的地方（遮罩圖檔名，在 inputs）   # V0.1.34 🧪 比較：你給的分數（0 沒評、1～5 星）、屬於第幾次比較   # V0.1.27 每一步花幾秒（找慢在哪）                                   # V0.1.14 同一次送出的一批（批量照片、影片挑的好幾格）：歷史紀錄收成一組，可以合併成一張
+           ('gen_jobs', 'vote', 'INTEGER DEFAULT 0'), ('gen_jobs', 'cmp', 'INTEGER DEFAULT 0'), ('gen_jobs', 'cmp_col', "TEXT DEFAULT ''"), ('gen_jobs', 'mask', "TEXT DEFAULT ''"), ('gen_jobs', 'ref', "TEXT DEFAULT ''"), ('gen_jobs', 'chain', "TEXT DEFAULT ''"), ('gen_jobs', 'cue', "TEXT DEFAULT ''"), ('gen_jobs', 'lane', "TEXT DEFAULT ''"),
+           ('gen_jobs', 'mach', "TEXT DEFAULT ''"), ('gen_jobs', 'out_s', 'REAL DEFAULT 0')]   # V0.4.93 真的在哪台算的（local＝這台、幫手網址）、做出來的影片共幾秒（0＝沒量、-1＝量不到）：給效能調度算速度用   # V0.4.76 指定算哪台：''＝自動、'local'＝這台、幫手網址＝那台幫手   # V0.2.64 局部的提示方式（gray＝消除、red＝放東西）   # V0.2.54 做完接著排下一個（改圖 → 首尾幀影片）   # V0.2.08 📎 參考圖   # V0.1.90 🖌 只改塗到的地方（遮罩圖檔名，在 inputs）   # V0.1.34 🧪 比較：你給的分數（0 沒評、1～5 星）、屬於第幾次比較   # V0.1.27 每一步花幾秒（找慢在哪）                                   # V0.1.14 同一次送出的一批（批量照片、影片挑的好幾格）：歷史紀錄收成一組，可以合併成一張
 
 
 def migrate_db(db):
@@ -1590,6 +1592,7 @@ class Engine:
             with r0 as r:
                 if got and r.status != 206: self.log.w(f'⬇ {D["file"]}：伺服器不給接著下載（{r.status}），只好從頭'); got = 0   # 伺服器不給接續：重新下載
                 total = got + int(r.headers.get('Content-Length') or 0); D['size'] = total or D['size']
+                g0 = got; t0_ = time.time()
                 with open(part, 'ab' if got else 'wb') as f:
                     t1 = time.time(); g1 = got
                     PC = procs.Pace(self._dl_cap, lambda: float(self.perf.cpu or 0) >= 85, lambda: bool(D.get('cancel') or self.stop_all or self._dsp_held('dl_model')), self.log.w)   # V0.4.92 慢慢寫：有上限、電腦忙放慢、硬碟變慢就休息
@@ -1603,7 +1606,7 @@ class Engine:
                             D['speed'] = (got - g1) / (time.time() - t1); t1 = time.time(); g1 = got
                             D['msg'] = f'{fmt_b(got)}／{fmt_b(total)}　{fmt_b(D["speed"])}/s' + (f'（{PC.why}）' if PC.why else ''); t['pct'] = round(got * 100 / total) if total else None
             if total and got < total: raise RuntimeError(f'只下載到 {fmt_b(got)}／{fmt_b(total)}（網路斷了？再按一次會接著下載）')
-            os.replace(str(part), str(dst)); D.update(state='done', msg=f'好了（{fmt_b(got)}）'); self._dl_pend(D['file'], False)
+            os.replace(str(part), str(dst)); D.update(state='done', msg=f'好了（{fmt_b(got)}）'); self._dl_pend(D['file'], False); dspwork.dl_log(self, got - g0, time.time() - t0_)
             self._models_changed(); self.done(t, 'done', fmt_b(got)); self.log.w(f'⬇ 下載好了：{dst}（{fmt_b(got)}）')
         except InterruptedError:
             if D.pop('held', None) and not D.get('cancel') and not self.stop_all: D.update(state='wait', msg='🚦 在效能調度按了「先停」，放行後接著下載'); self.done(t, 'stop', '先停'); return
@@ -1961,6 +1964,13 @@ class Engine:
             self._hj_save()
         return {'id': jid, 'n': len(new), 'dup': len(files) - len(new)}
 
+    def _hdl_held(self, url):
+        """這台幫手自己的下載，在效能調度被按了「先停」嗎（dl_model_4080）."""
+        try:
+            import dsplink
+            c = dict(dsplink._helpers(self, dsplink._S.get('D'))).get(str(url or '')); return bool(c) and dsplink.held('dl_model_' + c)
+        except Exception: return False
+
     def helper_dl_stop(self, url, jid=''):
         """停掉某台幫手的下載（沒給 id＝那台全部還在跑的）。抓到一半的檔留著，之後再按下載會接著抓。回停了幾個."""
         n = 0
@@ -1972,11 +1982,12 @@ class Engine:
 
     def helper_jobs(self, url):
         """某台幫手的下載佇列現況（給畫面看）。只留最近 10 筆。"""
-        Q = self._hj().get(str(url or '')) or []; now = time.time(); out = []
+        Q = self._hj().get(str(url or '')) or []; now = time.time(); out = []; hd = bool(Q) and self._hdl_held(url)
         for j in Q[-10:]:
             d = {k: j.get(k) for k in ('id', 'kind', 'state', 'done', 'total', 'now', 'pct', 'err', 'tries', 'final')}
             d['retry'] = j.get('state') == 'fail' and self._hj_live(j)        # 失敗了，但小程式下次來問會自動再試
             d['quiet'] = int(now - float(j.get('t') or now)) if j.get('state') == 'run' else 0   # 「下載中」多久沒消息了
+            d['held'] = hd and j.get('kind') != 'delete' and self._hj_live(j)
             out.append(d)
         return out
 
@@ -2020,9 +2031,10 @@ class Engine:
                     st = j.get('state'); age = now - float(j.get('t') or 0); n = int(j.get('tries') or 0)
                     again = (st == 'run' and age > self.HJ_STALE) or (st == 'fail' and self._hj_live(j) and age > min(300, 30 * (n + 1)))
                     if j.get('kind') == 'delete' and [int(x) for x in re.findall(r'\d+', str(hv))[:3]] < [0, 4, 88]: continue   # 舊的小程式不會刪檔
+                    if j.get('kind') != 'delete' and self._hdl_held(url): continue   # V0.4.93 🚦 效能調度按了「先停」：放行後才交給它
                     if st == 'wait' or again:
                         if again: j['tries'] = n + 1; j['err'] = ''; self.log.w(f'⬇ 幫手下載 #{j["id"]}：{"失敗過" if st == "fail" else "中斷過"}，再交給小程式接著抓（第 {n + 1} 次）')
-                        j['state'] = 'run'; j['t'] = now; self._hj_save()
+                        j['state'] = 'run'; j['t'] = now; j.pop('held', None); self._hj_save()
                         return {'id': j['id'], 'from': url, 'kind': j.get('kind') or 'download', 'files': j['files']}
         return {}
 
@@ -2031,10 +2043,15 @@ class Engine:
         if not key or key != self.helper_key(): raise comfy.ComfyError('密語不對')
         data = data if isinstance(data, dict) else {}; now = time.time(); self.__dict__.setdefault('_hseen', {})['t'] = now
         with _HJ_LOCK:
-            for Q in self._hj().values():
+            for u_, Q in self._hj().items():
                 for j in Q:
                     if j['id'] != str(jid): continue
                     if j.get('state') == 'stop': return {'ok': True, 'stop': True}
+                    if j.get('kind') != 'delete' and data.get('state') != 'done' and not data.get('err') and (j.get('held') or self._hdl_held(u_)):   # V0.4.93 🚦 抓到一半被按先停：叫它停手、放回排隊；放行後它來問就再交給它，從斷的地方接著
+                        if not j.get('held'): self.log.w(f'⬇ 幫手下載 #{j["id"]}：效能調度按了「先停」，抓到一半的留著，放行後接著抓')
+                        if data.get('pct') is not None: j['pct'] = data['pct']
+                        if data.get('done') is not None: j['done'] = data['done']
+                        j.update(state='wait', held=True, t=now); self._hj_save(); return {'ok': True, 'stop': True}
                     old = (j.get('state'), j.get('done'))
                     for f in ('done', 'total', 'now', 'pct'):
                         if data.get(f) is not None: j[f] = data[f]
@@ -3547,7 +3564,7 @@ class Engine:
             if J:
                 j = list(J.values())[-1]; s = j.get('state')
                 R['pct'] = int(j.get('pct') or 0) if s == 'run' else 0
-                R['now'] = str(j.get('now') or '') if s == 'run' else ('剛剛沒抓成，會自己再試：' + str(j.get('err') or '')[:80]) if s == 'fail' else ''
+                R['now'] = str(j.get('now') or '') if s == 'run' else ('剛剛沒抓成，會自己再試：' + str(j.get('err') or '')[:80]) if s == 'fail' else '🚦 效能調度按了「先停」：放行後才會抓' if self._hdl_held(m) else ''
         else:
             got = tot = 0; cur = {f['name'] for f in fs}
             for f in fs:
@@ -4621,7 +4638,7 @@ class Engine:
         try: jl = self._joblog_start(J)
         except Exception: jl = None; self.log.err('工作紀錄')
         try:
-            self.db.x("UPDATE gen_jobs SET state='run', msg='' WHERE id=?", (jid,))
+            self.db.x("UPDATE gen_jobs SET state='run', msg='', mach=? WHERE id=?", (str(J.get('helper') or 'local'), jid))
             hu = J.get('helper')                                             # V0.4.68 🖥 這個工作交給幫手（別台電腦的 ComfyUI）算：照片／影片傳過去、成品抓回這台，紀錄都在這台
             if hu:
                 try: comfy.Comfy(hu).get_json('/system_stats', timeout=8)
@@ -4801,6 +4818,9 @@ class Engine:
                       (f'{len(outs)} {"支影片" if any(self.is_video_name(o) for o in outs) else "張"}', json.dumps(outs), dur, time.time(), run_s, ts, cold, ow, oh, jid))
             try: self.db.x('UPDATE gen_jobs SET prof=? WHERE id=?', (json.dumps({k: round(v, 2) for k, v in (J.get('_prof') or {}).items() if k}), jid))
             except Exception: pass
+            try:
+                if any(self.is_video_name(o) for o in outs): self.db.x('UPDATE gen_jobs SET out_s=? WHERE id=?', (dspwork.vid_sec(self, outs, True) or -1.0, jid))
+            except Exception: self.log.err('量影片幾秒')
             if not J.get('helper'): self.gen_hot = J.get('mkey') or self.gen_hot
             self.est_cache.clear()
             if J.get('chain'):                                               # V0.2.54 🪄 一鍵首尾幀：改好的圖當尾幀，原圖當首幀，接著排影片

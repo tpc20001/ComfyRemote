@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.4.93",
+  "date": "2026-12-27",
+  "items": [
+   "🚦 效能調度的總覽：每個功能都寫得出在做什麼、還有幾件、大約還要多久、一小時做出多少、最近一天做了幾件|🚦 Dispatch overview: every task now reports what it is doing, how much is left, time left, output per hour, and the last 24 hours",
+   "⬇ 4080 自己在下載模型的時候，效能調度也看得到，可以先停、放行（從斷的地方接著抓）|⬇ Model downloads on the 4080 now show in Dispatch and can be stopped and resumed where they left off",
+   "生圖卡住的時候，進度不會再自己往上爬|A stuck job no longer shows its progress creeping up"
+  ]
+ },
+ {
   "version": "0.4.92",
   "date": "2026-12-26",
   "items": [

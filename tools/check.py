@@ -697,7 +697,7 @@ def t_gen():
     assert E.db.one("SELECT COUNT(*) FROM gen_jobs WHERE prompt='MXP2' AND state='done'")[0] == 2, [tuple(r) for r in E.db.q("SELECT id, state, msg, prompt FROM gen_jobs ORDER BY id DESC LIMIT 6")]
     print('    ✔ 🖼 手機送出「要加什麼」：兩張人物照各自做完兩步')
     t_up4k(E, F, img, call, tok)
-    t_dsp(E, F, img, call, tok)
+    t_dsp(E, F, img, call, tok); t_over(E, F, img)
     t_arch(E, F, call, tok)
     t_need(E, F, call, tok, wp)
     t_hdl(E, call, tok, wp)
@@ -892,6 +892,9 @@ def t_dsp(E, F, img, call, tok):
         assert call('/api/dispatch/btn?griddeck=1', tok=tok)['url'] == f'{U}/view?griddeck=1#v={VK}'
         n0 = len(ST['reports']); (j1,) = E.gen_add('GROK 改圖', 'dsp1', img); assert done(j1) and job(j1)['state'] == 'done'
         assert until(lambda: seen('gen_image', 'run', n0) and act(last(), 'gen_image')['state'] == 'idle'), ('做的時候報「正在做」，做完報「閒著」', [act(r, 'gen_image')['state'] for r in ST['reports'][n0:]])
+        # V0.4.93 老闆的總覽（共用規則 6）：每個動作都有一句白話；在做的時候報手上是什麼，做完記得是哪一台算的、近一天幾件
+        G1 = [act(r, 'gen_image') for r in ST['reports'][n0:]]; assert all(a.get('about') for a in last()['actions']) and any(a['state'] == 'run' and a.get('cur') == {'what': '改照片', 'n': 1} for a in G1), G1
+        assert job(j1)['mach'] == 'local' and until(lambda: (act(last(), 'gen_image').get('speed') or {}).get('n', 0) >= 2) and act(last(), 'gen_image')['speed']['unit'] == '張/小時' and act(last(), 'gen_image')['speed']['avg'] > 0, act(last(), 'gen_image')
         # ④ 照中央的：別人要整張顯示卡 → 不送給 ComfyUI、在原地等、叫卸模型就卸；放行了才做
         ST['enabled'] = True; ST['go']['gen_image'] = False; ST['unload']['gen_image'] = True
         assert until(lambda: dsplink.btn()['mode'] == 'central') and dsplink.btn()['tip'] == SC.BTN['tip']['central'] and dsplink.btn()['dot'] == '#22c55e'
@@ -983,7 +986,7 @@ def t_dsp(E, F, img, call, tok):
         E.cfg.set('helpers', [{'url': 'http://127.0.0.1:9', 'name': '幫手', 'gpu': 'NVIDIA GeForce RTX 4080 Laptop GPU'}, {'url': 'http://127.0.0.1:10', 'name': '二號', 'gpu': 'NVIDIA GeForce RTX 4080'}, {'url': 'http://127.0.0.1:11', 'name': '三號', 'gpu': ''}])
         E.gen_active[-5] = {'id': -5, 'wf': 'GROK 改圖', 'helper': 'http://127.0.0.1:9', 'dsp': 'run', 'dsp_a': 'gen_image', 'pct': 40, 't_start': time.time() - 10, 'seg': 2, 'nseg': 5, 'ntot': 0, 'prompt': '秘密的提示詞 secret_prompt.png', 'img': 'C:\\Users\\me\\photo_secret.jpg'}
         A = {a['id']: a for a in dsplink.actions()}; E.gen_active.pop(-5, None)
-        assert list(A) == ['gen_image', 'gen_video', 'upscale'] + [f'{b_}_{c}' for c in ('4080', '4080b', 'helper') for b_ in ('gen_image', 'gen_video', 'upscale')] + ['gen_stable', 'dl_model'], list(A)
+        assert list(A) == ['gen_image', 'gen_video', 'upscale'] + [f'{b_}_{c}' for c in ('4080', '4080b', 'helper') for b_ in ('gen_image', 'gen_video', 'upscale')] + ['gen_stable', 'dl_model', 'dl_model_4080', 'dl_model_4080b', 'dl_model_helper'], list(A)
         g = A['gen_image_4080']; assert g['machine'] == '4080' and g['label'] == '生圖（4080）' and g['state'] == 'run' and g['exclusive'] and g['note'].startswith('第 2/5 段') and 0 <= g['eta_s'] <= 3600 and A['gen_image']['state'] == 'idle' and A['gen_image_4080b']['machine'] == '4080b', g
         E.cfg.set('helpers', [])
         # ⑦ 說明只有數字類的（照中央的規矩篩一次，要原封不動通過）；回報裡沒有提示詞、檔名、路徑、金鑰
@@ -1010,6 +1013,114 @@ def t_dsp(E, F, img, call, tok):
         dsplink.stop(); dsplink._S['ctx'].clear(); dsplink._S['linger'].clear(); dsplink._S['worked'].clear(); dsplink._S.pop('auto_m', None)
         for k in ('dsp_urls', 'dsp_key', 'dsp_machine'): E.cfg.set(k, [] if k == 'dsp_urls' else '')
         E.cfg.set('helpers', H0 or [])
+
+
+def t_over(E, F, img):
+    """🚦 老闆的總覽（V0.4.93，共用規則 6）：每個功能報得清楚——在做什麼、多快、還有多少、大概還要多久、一句白話；卡住多久、失敗幾件、要使用者做什麼；幫手那台自己的下載也看得到、也停得住."""
+    import dspwork as W, dsplink, sdcpp, types
+    U = 'http://127.0.0.1:9'; HOLD = set(); now = time.time(); hp0 = E.cfg.get('helpers'); S0 = dict(dsplink._S); D0 = dict(E.dl); N0 = dict(E.need); st0 = E.__dict__.get('_sd'); hj0 = E.__dict__.get('_hjobs'); act0 = dict(E.gen_active)
+    top = E.db.one('SELECT COALESCE(MAX(id),0) m FROM gen_jobs')['m']; keep = [tuple(r) for r in E.db.q('SELECT id, t1 FROM gen_jobs')]; E.db.x('UPDATE gen_jobs SET t1=0')    # 前面的測試做過的先不算
+    def put(wf, state, **k):
+        d = dict(dict(t=now, wf=wf, state=state, ekey='k1', mkey='m1', params='{}', outs='[]', t1=now - 60 if state in ('done', 'fail') else 0), **k)
+        E.db.x(f"INSERT INTO gen_jobs({','.join(d)}) VALUES({','.join('?' * len(d))})", tuple(d.values())); W._C.clear(); return E.db.one('SELECT MAX(id) m FROM gen_jobs')['m']
+    acts = lambda: (W._C.clear(), {a['id']: a for a in dsplink.actions()})[1]
+    try:
+        E.cfg.set('helpers', [{'url': U, 'name': '幫手', 'gpu': 'NVIDIA GeForce RTX 4080 Laptop GPU'}]); E.__dict__['_hstat'] = {U: {'online': True}}; E.gen_active.clear(); E.dl.clear(); E.need.clear(); E._hjobs = {}; E.__dict__.pop('_sd', None)
+        dsplink._S.update(ctx={'eng': E}, linger={}, t0=0, D=types.SimpleNamespace(machine='3060', mode=lambda: 'view', held=lambda a: a in HOLD, ready=lambda: True, linked=lambda: True, ok_t=now, mine={}, r={}, _a=lambda a: {}, tier=lambda a: 2, poke=lambda: None))
+        # ① 影片幾秒：只讀 MP4 檔頭（大小寫在 32／64 位元、舊／新版檔頭、檔頭在最後面都看得懂）；壞檔不會出錯
+        box = lambda k, b, big=False: ((1).to_bytes(4, 'big') + k + (len(b) + 16).to_bytes(8, 'big') if big else (len(b) + 8).to_bytes(4, 'big') + k) + b; I = lambda v, n=4: int(v).to_bytes(n, 'big')
+        h0 = box(b'mvhd', bytes(12) + I(1000) + I(5040) + bytes(80)); h1 = box(b'mvhd', b'\x01' + bytes(19) + I(24000) + I(120000, 8) + bytes(80)); vp = E.data / 'outputs' / 'over'; vp.mkdir(parents=True, exist_ok=True)
+        for nm, b, want in (('a.mp4', box(b'ftyp', b'isom') + box(b'mdat', bytes(5000), True) + box(b'moov', box(b'udta', b'x' * 30) + h0), 5.04), ('b.mp4', box(b'ftyp', b'isom') + box(b'moov', h1), 5.0), ('c.mp4', b'not a video at all', 0.0), ('d.mp4', b'', 0.0)):
+            (vp / nm).write_bytes(b); assert abs(W.mp4_sec(vp / nm) - want) < 1e-6, (nm, W.mp4_sec(vp / nm))
+        assert W.vid_sec(E, ['outputs/over/a.mp4', 'outputs/over/b.mp4', 'outputs/over/c.mp4', 'outputs/x.png', 'outputs/none.mp4']) == 10.04
+        # ② 什麼都沒做過：不亂填，只有一句白話；每一句中央都原封不動收得下（60 字內）
+        c_txt = lambda v, n: re.sub(r'[^\w\u3000-\u9fff %./+×\-()（）·、:：]', '', str(v))[:n].strip(); c_what = lambda v: re.sub(r'[^0-9A-Za-z \u4e00-\u9fff]', '', str(v)).strip()[:12]; c_unit = lambda v: re.sub(r'[^0-9A-Za-z/%\u4e00-\u9fff]', '', str(v))[:8]
+        def clean(A):
+            """照中央收資料的規矩過一次：每一欄都要一字不差（少一個字使用者就看不懂），也不可以有流程名字、檔名、網址."""
+            for a in A.values():
+                assert a['about'] and a['about'] == c_txt(a['about'], 60), a['about']
+                sp = a.get('speed'); assert sp is None or (c_unit(sp['unit']) == sp['unit'] and set(sp) <= {'now', 'avg', 'n', 'unit'} and all(isinstance(sp[k], (int, float)) and sp[k] >= 0 for k in sp if k != 'unit')), sp
+                for z in ([a['cur']] if 'cur' in a else []) + (a.get('work') or []): assert c_what(z['what']) == z['what'] and z['n'] >= 1 and set(z) <= {'what', 'n', 'gb'}, z
+                assert len(a.get('work') or []) <= 6 and (a.get('left_s') is None or (isinstance(a['left_s'], int) and a['left_s'] >= 0)) and (not a.get('ask') or a['ask'] == c_txt(a['ask'], 40)), a
+            assert not any(w in json.dumps(A, ensure_ascii=False) for w in ('GROK', 'H3 ', 'RTX', 'http', '.mp4', '.safetensors', 'secret', '127.0')), '只放數字和種類'
+            return A
+        A = clean(acts()); assert all(set(a) & {'speed', 'cur', 'work', 'left_s', 'still', 'bad', 'ask'} == set() for a in A.values()), A
+        assert list(A)[-1] == 'dl_model_4080' and A['dl_model_4080']['machine'] == '4080' and A['dl_model_4080']['for'] == '3060' and A['gen_video_4080']['about'].startswith('3060 派給 4080 算的。')
+        # ③ 最近 24 小時：生圖幾張、生影片一小時做出幾秒（5 秒的影片算 6 分半 → 倍速是 0，寫秒/小時才看得懂）；哪一台做的算哪一台；失敗的另外算；一天以前的、刪掉的失敗不算
+        VW = 'H3 照片動起來'; dsplink._S['kinds'] = {VW: 'gen_video'}; wf0 = E.gen_workflows; WF = [{'name': VW, 'kinds': ['image'], 'video_out': True}, {'name': '🕺 影片換角色（測試）', 'kinds': ['image', 'video'], 'video_out': True}, {'name': 'SeedVR2 影片放大（測試）', 'kinds': ['video'], 'video_out': True}]
+        E.gen_workflows = lambda: [w for w in wf0() if w['name'] not in {x['name'] for x in WF}] + WF
+        for i in range(3): put('GROK 改圖', 'done', dur=60, run_s=50, mach='local', outs='["outputs/x.png"]')
+        put('GROK 改圖', 'done', dur=60, run_s=50, mach=U, outs='["outputs/x.png", "outputs/y.png"]'); put('GROK 改圖', 'done', dur=1, mach='local', outs='["outputs/x.png"]', t1=now - 90000)
+        put('GROK 改圖', 'fail', mach='local'); put('GROK 改圖', 'fail', mach='local', deleted=now); put('GROK 改圖', 'fail', mach='http://gone:1')
+        for i in range(2): put(VW, 'done', dur=390, run_s=380, mach=U, out_s=5.0, outs='["outputs/over/b.mp4"]')
+        old = put(VW, 'done', dur=390, run_s=380, lane=U, outs='["outputs/over/a.mp4"]'); A = clean(acts())            # 舊版做的：沒記哪一台、幾秒 → 照當初指定的那台、補量一次
+        assert A['gen_image']['speed'] == {'avg': 60.0, 'n': 3, 'unit': '張/小時'} and A['gen_image']['bad'] == 1 and A['gen_image_4080']['speed'] == {'avg': 120.0, 'n': 1, 'unit': '張/小時'} and 'bad' not in A['gen_image_4080'], (A['gen_image'], A['gen_image_4080'])
+        assert A['gen_video_4080']['speed'] == {'avg': 46.3, 'n': 3, 'unit': '秒/小時'} and 'speed' not in A['gen_video'] and abs(E.db.one('SELECT out_s FROM gen_jobs WHERE id=?', (old,))['out_s'] - 5.04) < 0.01, A['gen_video_4080']
+        # ④ 還在等的：一種一行、寫白話的種類（不是流程名字）；同一台、同樣設定跑過兩次以上 → 估得出全部還要多久；有一種算不準就不寫
+        for i in range(4): put('GROK 改圖', 'wait')
+        put('兩張圖合併（INT8 快）', 'wait'); put(VW, 'wait', lane=U); put(VW, 'wait', lane=U); A = clean(acts())
+        assert A['gen_image']['work'] == [{'what': '改照片', 'n': 4}, {'what': '合併照片', 'n': 1}] and A['gen_image']['q'] == 5 and 'left_s' not in A['gen_image'], A['gen_image']
+        assert A['gen_video_4080']['work'] == [{'what': '照片變 5 秒影片', 'n': 2}] and A['gen_video_4080']['left_s'] == 760 and A['gen_video_4080']['q'] == 2, A['gen_video_4080']
+        E.db.x("UPDATE gen_jobs SET state='stop' WHERE state='wait' AND wf LIKE '兩張%'"); assert acts()['gen_image']['left_s'] == 200
+        HOLD.add('gen_video_4080'); a = acts()['gen_video_4080']; assert a['state'] == 'wait' and a['work'] and a['left_s'] == 760, '被停著的時候也要報還有多少'; HOLD.clear()
+        for i in range(8): put(f'流程{i}', 'wait', ekey=f'z{i}'); dsplink._S['kinds'][f'流程{i}'] = 'upscale'
+        assert W.lines({f'k{i}': 9 - i for i in range(8)}) == [{'what': f'k{i}', 'n': 9 - i} for i in range(5)] + [{'what': '其他', 'n': 4 + 3 + 2}] and acts()['upscale']['work'] == [{'what': '圖片放大', 'n': 8}]
+        # ⑤ 正在做：手上是什麼、現在多快（比平常久就算久的那個）、全部還要多久；分段的寫第幾段
+        J = {'id': -5, 'wf': VW, 'ekey': 'k1', 'mkey': 'm1', 'params': '{}', 'in_w': 0, 'in_h': 0, 'helper': U, 'dsp': 'run', 'dsp_a': 'gen_video', 't_start': time.time() - 190, 'prompt': 'secret', 'ntot': 10, 'ndone': 3, 'act_t': time.time()}; E.gen_active[-5] = J
+        a = clean(acts())['gen_video_4080']; assert a['state'] == 'run' and a['cur'] == {'what': '照片變 5 秒影片', 'n': 1} and abs(a['speed']['now'] - 47.7) < 0.3 and 945 <= a['left_s'] <= 951 and 'still' not in a, a
+        J['t_start'] = time.time() - 760; a = acts()['gen_video_4080']; assert abs(a['speed']['now'] - 23.9) < 0.2 and a['left_s'] == 760 + 19, ('已經比平常久一倍：速度要跟著掉', a)
+        J.update(stall=time.time() - 60, act_t=time.time() - 17 * 60); a = clean(acts())['gen_video_4080']; p1 = a['prog']; assert a['still'] == 17 and a['speed']['now'] == 0 and p1 == 30 and 'eta_s' in a, ('卡住：進度照真的做到哪，不照時間爬', a)
+        J.update(seg=2, nseg=5); J.pop('stall'); a = clean(acts())['gen_video_4080']; assert a['cur'] == {'what': '影片第2段共5段', 'n': 1} and a['note'].startswith('第 2/5 段')
+        J.update(dsp='wait', seg=0, nseg=0); a = clean(acts())['gen_video_4080']; assert a['state'] == 'wait' and 'cur' not in a and a['work'] == [{'what': '照片變 5 秒影片', 'n': 3}] and a['left_s'] == 1140 and 'now' not in a['speed'], a; E.gen_active.clear()
+        # 種類認得出來
+        KW = {('🕺 影片換角色（測試）', 'gen_video', True): '影片換人', ('👗 Lucy 只換衣服（測試）', 'gen_video', True): '影片換衣服', ('SeedVR2 影片放大（測試）', 'upscale', True): '影片放大', ('FILM 補幀', 'upscale', True): '影片補幀', ('NVIDIA RTX 放大到 4K', 'upscale', False): '圖片放大', ('沒看過的', 'gen_image', False): '打字生圖', ('🗣 照聲音對嘴', 'gen_video', True): '對嘴影片'}
+        assert all(W._word(E, *k) == v for k, v in KW.items()), {k: W._word(E, *k) for k in KW}
+        # 放大修復：圖和影片都有 → 看最近一天花比較多時間的那一種
+        for i in range(8): E.db.x("UPDATE gen_jobs SET state='stop' WHERE state='wait'")
+        put('NVIDIA RTX 放大到 4K', 'done', dur=30, mach='local', outs='["outputs/x.png"]'); assert acts()['upscale']['speed'] == {'avg': 120.0, 'n': 1, 'unit': '張/小時'}
+        put('SeedVR2 影片放大（測試）', 'done', dur=600, mach='local', out_s=10.0, outs='["outputs/over/a.mp4"]'); assert acts()['upscale']['speed'] == {'avg': 60.0, 'n': 2, 'unit': '秒/小時'}
+        for i in range(30): put('NVIDIA RTX 放大到 4K', 'done', dur=30, run_s=30, mach='local', outs='["outputs/x.png"]')
+        E.gen_active[-6] = {'id': -6, 'wf': 'NVIDIA RTX 放大到 4K', 'ekey': 'k1', 'mkey': 'm1', 'params': '{}', 'in_w': 0, 'in_h': 0, 'dsp': 'run', 'dsp_a': 'upscale', 't_start': time.time() - 5}; a = clean(acts())['upscale']; E.gen_active.clear()
+        assert a['cur'] == {'what': '圖片放大', 'n': 1} and a['speed'] == {'now': 120.0, 'avg': 120.0, 'n': 32, 'unit': '張/小時'}, ('混著做過影片，一件還是算一張', a)
+        # ⑥ 要使用者動手的：幫手的 ComfyUI 沒開、缺的模型不知道去哪下載；這邊自己會開 ComfyUI 的不用叫他
+        put(VW, 'wait', lane=U); E._hstat[U]['online'] = False; assert clean(acts())['gen_video_4080']['ask'] == '打開 4080 的 ComfyUI' and '沒開' in acts()['gen_video_4080']['block']; E._hstat[U]['online'] = True
+        E.need[(U, VW)] = {'m': U, 'wf': VW, 'state': 'cant', 'files': []}; assert clean(acts())['gen_video_4080']['ask'].startswith('4080 缺模型'); E.need[(U, VW)]['state'] = 'dl'; E.__dict__['_hseen'] = {}; assert acts()['gen_video_4080']['ask'] == '打開 4080 的下載小程式'
+        E.need[(U, VW)].update(state='hold', files=[{'name': 'm', 'size': 1}]); assert acts()['gen_video_4080']['ask'] == '缺模型 到 ComfyRemote 按下載'; E.need.clear(); assert 'ask' not in acts()['gen_video_4080']
+        cc = E.comfy_can; put('GROK 改圖', 'wait'); E.gen_wait = 'x'; E.comfy_can = lambda: True; assert 'ask' not in acts()['gen_image']; E.comfy_can = lambda: False; assert acts()['gen_image']['ask'] == '打開 3060 的 ComfyUI'; E.gen_wait = ''; E.comfy_can = cc
+        # ⑦ 下載模型：幾個、幾 GB、每秒幾 MB、大概還要多久；平均照這 24 小時真的抓的
+        E.db.x("DELETE FROM kv WHERE k='dl_hist'"); W.dl_log(E, 100, 5); W.dl_log(E, 10 * W.MB * 60, 60); W.dl_log(E, 30 * W.MB * 60, 60); assert len(W.dl_hist(E)) == 2, '太小的檔不記'
+        E.dl.update(a={'state': 'run', 'size': 4 * 10**9, 'got': 10**9, 'speed': 50 * W.MB, 'file': 'secret.safetensors'}, b={'state': 'wait', 'size': 6 * 10**9}); a = clean(acts())['dl_model']
+        assert a['speed'] == {'now': 50.0, 'avg': 20.0, 'n': 2, 'unit': 'MB/s'} and a['cur'] == {'what': '模型', 'n': 1, 'gb': 4.0} and a['work'] == [{'what': '模型', 'n': 1, 'gb': 6.0}] and a['left_s'] == int(9e9 / (50 * W.MB)), a
+        E.dl['b']['size'] = 0; a = acts()['dl_model']; assert 'left_s' not in a and a['work'] == [{'what': '模型', 'n': 1}], '有一個不知道多大：不猜'; E.dl['a']['state'] = 'fail'; a = clean(acts())['dl_model']; assert a['bad'] == 1 and '再下載' in a['ask']; E.dl.clear()
+        # ⑧ 幫手那台自己的下載：以前看不到。進度、GB、速度都有；小程式沒開寫得出來；先停 → 不交給它、抓到一半叫它停手；放行 → 從斷的地方接著
+        k_ = E.helper_key(); G = 10**9; take = lambda: E.hwork_take(k_, '0.4.93', '', 'x', 1); rpt = lambda **d: E.hwork_report(k_, hid, d); fs = [{'url': 'https://huggingface.co/x', 'folder': 'vae', 'name': f'secret{i}.safetensors', 'size': (i + 1) * G} for i in range(3)]
+        E._hseen = {}; hid = E.helper_dl(U, fs)['id']; a = clean(acts())['dl_model_4080']; assert a['state'] == 'idle' and a['q'] == 3 and a['work'] == [{'what': '模型', 'n': 3, 'gb': 6.0}] and a['block'] == '4080 的下載小程式沒開' and a['ask'] == '打開 4080 的下載小程式', a
+        HOLD.add('dl_model_4080'); assert take() == {}, '被停的不交給它'; a = acts()['dl_model_4080']; assert a['state'] == 'wait' and 'block' not in a and 'ask' not in a and E.helper_jobs(U)[0]['held'], a; HOLD.clear()
+        assert take().get('id') == hid; rpt(done=1, total=3, pct=33, now='secret1.safetensors　1.0 GB／2.0 GB　80 MB/秒　約剩 12 秒'); a = clean(acts())['dl_model_4080']
+        assert (a['state'], a['prog'], a['note'], a['q']) == ('run', 33, '1/3 個檔', 1) and a['cur'] == {'what': '模型', 'n': 1, 'gb': 2.0} and a['work'] == [{'what': '模型', 'n': 1, 'gb': 3.0}] and a['speed'] == {'now': 80.0, 'unit': 'MB/s'} and abs(a['left_s'] - 4.02e9 / (80 * W.MB)) < 2, a
+        HOLD.add('dl_model_4080'); assert rpt(done=1, total=3, pct=40).get('stop') and rpt(done=1, total=3, pct=41).get('stop') and take() == {}; a = clean(acts())['dl_model_4080']; assert a['state'] == 'wait' and a['q'] == 2 and a['work'][0]['gb'] == 5.0, a
+        HOLD.clear(); assert rpt(done=1, total=3, pct=41).get('stop'), '放行了，但它剛剛停手的那一次還在收尾：不要被晚到的回報搞亂'; j = take(); assert j.get('id') == hid and 'stop' not in rpt(done=2, total=3, pct=60), j
+        HOLD.add('dl_model_4080'); assert rpt(state='done', done=3, total=3) == {'ok': True} and E.helper_jobs(U)[0]['state'] == 'done' and acts()['dl_model_4080']['state'] == 'idle', '剛好抓完就算做完'; HOLD.clear()
+        # 放行（強制繼續）只解開那台「先不要下載」的；這邊的暫停不動
+        rel = []; nr0 = E.need_release; E.need_release = lambda m, want=None: rel.append((m, want)) or 1; E.bg_set_pause('gen', True, '手機'); dsplink.unlock(E, 'dl_model_4080'); assert rel == [(U, None)] and E.bg_pause.get('gen'), rel; dsplink.unlock(E, 'gen_image_4080'); assert not E.bg_pause.get('gen') and rel[1][0] == U; E.need_release = nr0
+        # ⑨ Stable 分頁
+        k = next(x for x, p in sdcpp.PRESETS.items() if p['kind'] == 'vid'); i_ = next(x for x, p in sdcpp.PRESETS.items() if p['kind'] != 'vid'); fps = sdcpp.PRESETS[k].get('fps') or 16; sh = pathlib.Path(tempfile.mkdtemp()); (sh / 'results.json').write_text('[]')
+        E._sd = types.SimpleNamespace(home=sh, job={'preset': k, 'frames': fps * 3, 't_run': time.time() - 30}, q=[{'preset': i_, 'frames': 0}, {'preset': i_, 'frames': 0}], _results=lambda: [{'t': now, 'preset': i_, 'frames': 1, 'secs': 20.0}, {'t': now, 'preset': i_, 'frames': 1, 'secs': 20.0}, {'t': now, 'preset': k, 'frames': fps * 3, 'secs': 120.0}, {'t': now, 'preset': k, 'fail': 'secret'}, {'t': now - 90000, 'preset': i_, 'secs': 1.0}])
+        sd_, dsplink._S['sd'] = dsplink._S.get('sd'), 'run'; a = clean(acts())['gen_stable']; dsplink._S['sd'] = sd_
+        assert a['cur'] == {'what': '3 秒影片', 'n': 1} and a['work'] == [{'what': '圖片', 'n': 2}] and a['speed'] == {'now': 90.0, 'avg': 90.0, 'n': 3, 'unit': '秒/小時'} and 128 <= a['left_s'] <= 130 and a['bad'] == 1, a
+        # ⑩ 整理的時候出錯：照原本的報，一格都不能少
+        d0, W.day = W.day, lambda *a: 1 / 0; dsplink._S['act_err_t'] = 0; A = acts(); W.day = d0; assert len(A) == 9 and A['gen_image']['state'] == 'idle' and A['gen_image']['q'] == 1 and 'about' not in A['gen_image'] and any('照舊報' in str(x) for x in list(E.log.tail)[-8:]), A
+        print('    ✔ 🚦 老闆的總覽：在做什麼、多快、還有多少、還要多久、卡多久、失敗幾件、要你做什麼；4080 自己的下載也看得到、停得住')
+    finally:
+        for n_ in ('gen_workflows', 'comfy_can', 'need_release'): E.__dict__.pop(n_, None)
+        E.db.x('DELETE FROM gen_jobs WHERE id>?', (top,)); [E.db.x('UPDATE gen_jobs SET t1=? WHERE id=?', (t, i)) for i, t in keep]; E.db.x("DELETE FROM kv WHERE k='dl_hist'")
+        E.dl.clear(); E.dl.update(D0); E.need.clear(); E.need.update(N0); E.gen_active.clear(); E.gen_active.update(act0); E.gen_wait = ''; E._hjobs = hj0 if hj0 is not None else {}; E.__dict__.pop('_hstat', None); E.__dict__.pop('_hseen', None); W._C.clear(); E.bg_set_pause('gen', False)
+        if st0 is not None: E._sd = st0
+        else: E.__dict__.pop('_sd', None)
+        for k in ('ctx', 'linger', 'D', 'kinds', 't0', 'sd', 'act_err_t'):
+            if k in S0: dsplink._S[k] = S0[k]
+            else: dsplink._S.pop(k, None)
+        dsplink._S['kinds'] = {}; E.cfg.set('helpers', hp0 or [])
 
 
 def t_arch(E, F, call, tok):
