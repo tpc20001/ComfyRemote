@@ -1249,6 +1249,18 @@ def t_need(E, F, call, tok, wp):
     assert comfy.analyze({'1': {'class_type': 'VAEDecode', 'inputs': {}}, '2': {'class_type': 'MyVideoOut', 'inputs': {'images': ['1', 0]}}})['outputs'] == []
     ua = {str(i): {'class_type': 'LoadImage', 'inputs': {'image': 'a.png'}} for i in (1, 2)}; ua['3'] = {'class_type': 'SaveImage', 'inputs': {'images': ['1', 0], 'b': ['2', 0], 'mask': ['1', 1], 'filename_prefix': 'x'}}
     assert imp(ua)['ok'] and any('遮罩' in x for x in lab()['warn']); r = lab(a='slot', i=1, title=' 衣服 '); assert r['ok'] and r['slots'][1] == '衣服' and lab(a='slot', i=5, title='x').get('ok') is False and lab(a='slot', i=0, title=' ').get('ok') is False, r
+    g = lab(a='graph', wf='兩張圖合併（Qwen 2.1 省顯存）'); T = {x['type']: x for x in g['nodes']}; assert g['ok'] and g['steps'] == 8 and {m['kind'] for m in g['models']} == {'主模型', '文字模型', 'VAE'} and ['samples', '10', 0] in T['VAEDecode']['in'] and '（你打的字）' in str(T['TextEncodeQwenImage21']['f']), g
+    g = lab(a='graph', wf='兩張圖合併（INT8 快）'); assert g['ok'] and g['models'] and all({l[1] for l in n['in']} <= {x['id'] for x in g['nodes']} for n in g['nodes']) and any(m['kind'] == 'LoRA' and m['str'] is not None for m in g['models']), g['models']
+    fk = 'flux3-image-klein-int8-convrot.safetensors'; h0 = E.cfg.get('hf_token'); o0 = E._hf_opener; Z = {'c': 403}
+    class OP:
+        def open(self, req, timeout=0):
+            assert req.get_header('Authorization') == 'Bearer hf_abcdefghijkl'
+            if Z['c'] != 200: raise urllib.error.HTTPError(req.full_url, Z['c'], 'x', {}, None)
+            return open(os.devnull, 'rb')
+    E._hf_opener = lambda: OP(); r = lab(a='hf', file=fk); assert not r['ok'] and '還沒貼' in r['message'] and r['page'].endswith('/flux-3-image-klein-comfy'), r
+    assert '不像金鑰' in lab(a='hf', file=fk, tok='abc')['message'] and '還沒按同意' in lab(a='hf', file=fk, tok=' hf_abcdefghijkl ')['message']; Z['c'] = 401; assert '金鑰不對' in lab(a='hf', file=fk)['message']; Z['c'] = 200; r = lab(a='hf', file=fk); assert r['ok'] and 'hf_abc' not in json.dumps(r), r
+    E._hf_opener = o0; E.cfg.set('hf_token', h0 or ''); fm = [{'file': fk, 'folder': 'diffusion_models'}]; assert E._need_files(hu, fm)[0][0]['url'].startswith('https'); (md / 'diffusion_models' / fk).write_bytes(b'x' * 99); E.__dict__.pop('_mloc', None)
+    assert E._need_files(hu, fm)[0][0]['url'] == 'cr://model' and E._need_files('', fm)[0][0]['url'].startswith('https'), '4080 要授權的：這台有就跟這台拿'; (md / 'diffusion_models' / fk).unlink(); E.__dict__.pop('_mloc', None)
     e0 = E._hf_find; E._hf_find = lambda repo, rev, fn: f'https://huggingface.co/{repo}/resolve/{rev}/sub/{fn}'; assert lab(a='link', file='lab_z.safetensors', folder='vae', url='https://huggingface.co/a/b/tree/main')['ok'] and E.model_src('lab_z.safetensors')[1] == 'https://huggingface.co/a/b/resolve/main/sub/lab_z.safetensors'; E._hf_find = e0
     G = {'o': bytes(1024), 'p': bytes([90] * 1024), 'q': bytes([90] * 1000 + [140] * 24)}; g0 = E._gray32; E._gray32 = lambda p: G.get(p); assert '全黑' in E.out_warn('o', 'p') and '一樣' in E.out_warn('p', 'p') and not E.out_warn('q', 'p') and not E.out_warn('zz'); E._gray32 = g0
     J9 = {'id': -9, 't_start': 1}; W9 = {'J': J9, 'vram': 0.0, 'ram': 0.0}; E.gen_active[-9] = J9; threading.Timer(0.4, lambda: E.gen_active.pop(-9, None)).start(); E._hwatch(W9, hu, 0.1); assert W9['vram'] > 0, W9

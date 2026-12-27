@@ -762,6 +762,8 @@ class WebServer:
             if d.get('a') == 'link': E.model_link(d.get('file'), d.get('url'), str(d.get('folder') or ''))
             if d.get('a') == 'pos': E.wf_pos(str(d.get('wf') or ''), d.get('n'), d.get('t')); self._gen_refresh()
             if d.get('a') == 'slot': E.wf_title(str(d.get('wf') or ''), d.get('i'), d.get('title')); self._gen_refresh()
+            if d.get('a') == 'hf': r = E.hf_test(d.get('file'), d.get('tok')); return jresp({'ok': r[0], 'message': r[1], 'page': r[2]})
+            if d.get('a') == 'graph': return jresp(dict(E.wf_graph(str(d.get('wf') or ''), d.get('params')), ok=True))
             if d.get('a') == 'codes': return jresp({'ok': True, 'items': E.ecodes()})
             if d.get('a') == 'stat': return jresp({'ok': True, 'items': E.fast_stat([str(x) for x in d.get('names') or []][:8])})
             if d.get('a') == 'del':                                                 # 只搬到 workflows\\_old，找得回來

@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.4.97",
+  "date": "2026-12-28",
+  "items": [
+   "🔍 看流程圖和模型：跳出跟電腦版一樣的節點和連線，每一塊有中文標題，可以兩指放大；上面列出主模型、文字模型、VAE、LoRA 和強度、步數|Workflow viewer: nodes, wires, plain titles, pinch zoom, models/LoRA/steps listed on top",
+   "🔑 要同意授權的模型：下載失敗的地方多一顆按鈕，手機上三步做完，檢查過了自己接著下載|Gated models: a 3-step consent flow right in the app",
+   "4080 缺要授權的模型：3060 有的話直接跟 3060 拿，金鑰不會傳出去|Gated models reach the 4080 from the 3060; the key never leaves the PC"
+  ]
+ },
+ {
   "version": "0.4.96",
   "date": "2026-12-28",
   "items": [

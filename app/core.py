@@ -2225,6 +2225,47 @@ class Engine:
         if folder not in self.MDL_FOLDERS: raise comfy.ComfyError('不知道這個模型要放哪個資料夾，這一個沒辦法自動下載')
         X = dict(self.cfg.get('model_src_x') or {}); X[b] = [folder, u, 0]; self.cfg.set('model_src_x', X); self.log.w(f'⬇ 記下模型的下載連結：{b}')
 
+    def wf_graph(self, name, params=None):
+        """V0.4.97 🔍 流程圖：真的會送出去的那一份（子圖展開、關著的分支拿掉、手機調過的參數套上去）。回節點、連線、用到的模型."""
+        wf = self.gen_wf_load(name); api, A, _n = comfy._build(wf, '', '', '', self._obj_info(None), need_image=False)
+        if isinstance(params, dict) and params: comfy.apply_params(api, params)
+        api = comfy.fold_switches(api); pos = tuple(A['pos']) if A.get('pos') else None; N = []; steps = 0
+        for k, v in api.items():
+            ins = v.get('inputs') or {}; f = []; L = []
+            for t, x in ins.items():
+                if comfy.is_link(x):
+                    if str(x[0]) in api: L.append([t, str(x[0]), int(x[1] or 0)])
+                elif pos == (k, t): f.append([t, '（你打的字）', ''])
+                elif isinstance(x, str) and x.lower().endswith(comfy.MODEL_EXT): f.append([t, os.path.basename(x.replace('\\', '/')), 'm'])
+                elif isinstance(x, (str, int, float, bool)): f.append([t, str(x)[:200], ''])
+            s = ins.get('steps')
+            if isinstance(s, int) and not isinstance(s, bool): steps = max(steps, s)
+            elif isinstance(ins.get('sigmas'), str): steps = max(steps, len([y for y in ins['sigmas'].split(',') if y.strip()]) - 1)
+            N.append({'id': k, 'type': str(v.get('class_type')), 'title': str((v.get('_meta') or {}).get('title') or v.get('class_type')), 'f': f, 'in': L, 'miss': bool(v.get('_missing'))})
+        KD = {'diffusion_models': '主模型', 'unet': '主模型', 'checkpoints': '主模型', 'text_encoders': '文字模型', 'clip': '文字模型', 'vae': 'VAE', 'loras': 'LoRA', 'upscale_models': '放大', 'clip_vision': '看圖', 'controlnet': 'ControlNet', 'model_patches': '補丁'}; M = []
+        for m in self.gen_models(name):
+            b = os.path.basename(m['file'].replace('\\', '/')); st = next((v['inputs'].get('strength_model', v['inputs'].get('strength')) for v in api.values() if any(isinstance(x, str) and os.path.basename(x.replace('\\', '/')) == b for x in (v.get('inputs') or {}).values())), None)
+            M.append({'file': b, 'kind': KD.get(m['folder'], '其他'), 'size': m.get('size') or 0, 'ok': bool(m['ok']) and not m.get('unknown'), 'unknown': bool(m.get('unknown')), 'str': st if isinstance(st, (int, float)) else None, 'fast': bool(re.search(r'lightning|turbo|distill|lcm|hyper|[48][-_ ]?steps?', b, re.I))})
+        return {'name': name, 'nodes': N, 'models': M, 'steps': steps}
+
+    def hf_test(self, fn, tok=''):
+        """V0.4.97 🔑 在手機上過授權：（有貼金鑰就先存）→ 真的去問那個檔給不給抓。回 (可以了嗎, 白話, 同意頁)."""
+        import urllib.request
+        src = self.model_src(str(fn or '')); url = str(src[1]) if src and str(src[1] or '').startswith('https://huggingface.co/') else ''
+        m = re.match(r'https://huggingface\.co/[^/]+/[^/]+', url); page = m.group(0) if m else ''; tok = str(tok or '').strip()
+        if tok:
+            if not re.fullmatch(r'hf_[A-Za-z0-9]{10,}', tok): return False, '這串不像金鑰：要 hf_ 開頭，中間沒有空格', page
+            self.cfg.set('hf_token', tok)
+        if not page: return False, '這個模型不是從 Hugging Face 抓的', ''
+        if not self.cfg.get('hf_token'): return False, '還沒貼金鑰', page
+        try:
+            with self._hf_opener().open(urllib.request.Request(url, method='HEAD', headers=dict(self._hf_auth(url), **{'User-Agent': 'ComfyRemote'})), timeout=20): return True, '✔ 可以下載了', page
+        except urllib.error.HTTPError as ex:
+            if ex.code == 401: return False, '金鑰不對或過期了：重新做一把 Read 的再貼', page
+            if ex.code == 403: return False, '金鑰有了，但這個模型還沒按同意（或帳號不一樣）：做第 1 步，再按一次「檢查」', page
+            return False, f'Hugging Face 回 HTTP {ex.code}，等一下再試', page
+        except Exception as ex: return False, f'連不到 Hugging Face：{str(ex)[:80]}', page
+
     def _hf_find(self, repo, rev, fn):
         """Hugging Face 模型頁裡找同名的檔 → 下載連結。沒有就講裡面有哪些."""
         import urllib.request
@@ -3746,6 +3787,8 @@ class Engine:
         files = []; unk = []
         for x in miss:
             fn = str(x['file']); b = os.path.basename(fn.replace('\\', '/')); src = self.model_src(fn); url = str(src[1] or '') if src and len(src) > 1 else ''
+            if m and '/black-forest-labs/' in url and (src[0] or '') in self.MDL_FOLDERS and self.mdl_local(b, src[0]):   # V0.4.97 要同意授權的：幫手沒有金鑰（也不把金鑰傳出去），這台有就直接跟這台拿
+                files.append({'file': fn, 'name': b, 'folder': src[0], 'url': 'cr://model', 'size': os.path.getsize(self.mdl_local(b, src[0]))}); continue
             if url and (not m or url.startswith('https://')):
                 files.append({'file': fn, 'name': b, 'folder': str(src[0] or x.get('folder') or ''), 'url': url, 'size': int((src[2] if len(src) > 2 else 0) or x.get('size') or 0)}); continue
             p = self.mdl_local(b, x.get('folder') or '') if m and (x.get('folder') or '') in self.MDL_FOLDERS else None   # V0.4.94 不知道網址、可是這台有 → 幫手直接跟這台拿
