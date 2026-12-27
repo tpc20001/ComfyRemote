@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.4.95",
+  "date": "2026-12-28",
+  "items": [
+   "實驗工作區：有好幾個打字的框，可以自己選哪一個是提示詞|Lab: choose which text box is the prompt",
+   "缺模型可以貼 Hugging Face 整個模型頁，自己找同名的檔；缺節點有連結可以點|Paste a whole Hugging Face repo page; missing nodes link to their page",
+   "匯入時先提醒：電腦版關著的節點、寫死別人資料夾的節點|Import warnings for disabled nodes and hard-coded folders",
+   "顯存不夠失敗：可以按「換省顯存那套重跑」|Out of memory: one tap to rerun with a low-VRAM flow",
+   "結果全黑、跟原圖一樣會先提醒|Warns when a result is black or unchanged",
+   "4080 算的也會寫顯存、記憶體最高多少，跟 3060 分開比|Peak VRAM/RAM for the helper too, compared separately",
+   "錯誤代碼說明放在實驗工作區最下面，寫近 7 天各出現幾次|Error code guide with 7-day counts"
+  ]
+ },
+ {
   "version": "0.4.94",
   "date": "2026-12-28",
   "items": [

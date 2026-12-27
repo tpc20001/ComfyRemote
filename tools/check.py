@@ -1232,6 +1232,20 @@ def t_need(E, F, call, tok, wp):
         try: urllib.request.urlopen(f'http://127.0.0.1:{wp}/api/hwork?' + urllib.parse.urlencode(dict(q, get='model')), timeout=5); raise AssertionError(f'不該給：{q}')
         except urllib.error.HTTPError as e: assert e.code in (403, 404)
     assert [E.ecode(x) for x in ('ComfyUI 沒有這些節點（缺自訂節點？）：A', '缺模型 a', '連不到 ComfyUI', '怪怪的')] == ['E02', 'E03', 'E04', 'E99']
+    # V0.4.95 選打字的框、整頁連結找檔、關著的節點和寫死的路徑、代碼表、全黑／沒改到、幫手的顯存
+    assert E.ecode('超過 30 分鐘沒有做完') == 'E13' and {x['c'] for x in lab(a='codes')['items']} >= {'E01', 'E13', 'E99'}
+    sub = {'id': 'sg', 'name': 'S', 'inputs': [], 'outputs': [{'name': 'o', 'type': 'C', 'linkIds': [1]}], 'links': [{'id': 1, 'origin_id': 1, 'origin_slot': 0, 'target_id': -20, 'target_slot': 0, 'type': 'C'}], 'outputNode': {'id': -20}, 'inputNode': {'id': -10}, 'nodes': [dict(id=1, type='CLIPTextEncode', title='裡面的', inputs=[w('text')], outputs=[{'name': 'C', 'type': 'C', 'links': [1]}], properties={}, widgets_values=['deep box prompt text here'])]}
+    ub = {'nodes': [{'id': 1, 'type': 'CLIPTextEncode', 'title': '甲', 'inputs': [w('text')], 'outputs': [{'name': 'C', 'type': 'C', 'links': [1]}], 'properties': {}, 'widgets_values': ['first box prompt text here']},
+                    {'id': 9, 'type': 'sg', 'inputs': [], 'outputs': [{'name': 'o', 'type': 'C', 'links': [2]}], 'properties': {}, 'widgets_values': []},
+                    {'id': 3, 'type': 'SaveImage', 'inputs': [{'name': 'images', 'type': 'C', 'link': 1}, {'name': 'b', 'type': 'C', 'link': 2}, w('filename_prefix')], 'outputs': [], 'properties': {}, 'widgets_values': ['C:\\Users\\x\\a']},
+                    {'id': 8, 'type': 'SaveImage', 'mode': 4, 'inputs': [], 'outputs': [], 'properties': {}, 'widgets_values': ['x']}], 'links': [[1, 1, 0, 3, 0, 'C'], [2, 9, 0, 3, 1, 'C']], 'definitions': {'subgraphs': [sub]}, 'version': 0.4}
+    assert imp(ub)['ok']; r = lab(); B = r['boxes']; assert len(B) == 2 and [x['on'] for x in B] == [True, False] and any('關著' in x for x in r['warn']) and any('寫死' in x for x in r['warn']), r
+    r = lab(a='pos', n=B[1]['n'], t=B[1]['t']); assert r['ok'] and [x['on'] for x in r['boxes']] == [False, True], r['boxes']
+    ap, _i = comfy.prepare(E.gen_wf_load('朋友的'), prompt='換這個', get_info=E._obj_info(None)); assert ap[B[1]['n']]['inputs']['text'] == '換這個' and ap[B[0]['n']]['inputs']['text'].startswith('first'), ap
+    assert lab(a='pos', n='99', t='text').get('ok') is False
+    e0 = E._hf_find; E._hf_find = lambda repo, rev, fn: f'https://huggingface.co/{repo}/resolve/{rev}/sub/{fn}'; assert lab(a='link', file='lab_z.safetensors', folder='vae', url='https://huggingface.co/a/b/tree/main')['ok'] and E.model_src('lab_z.safetensors')[1] == 'https://huggingface.co/a/b/resolve/main/sub/lab_z.safetensors'; E._hf_find = e0
+    G = {'o': bytes(1024), 'p': bytes([90] * 1024), 'q': bytes([90] * 1000 + [140] * 24)}; g0 = E._gray32; E._gray32 = lambda p: G.get(p); assert '全黑' in E.out_warn('o', 'p') and '一樣' in E.out_warn('p', 'p') and not E.out_warn('q', 'p') and not E.out_warn('zz'); E._gray32 = g0
+    J9 = {'id': -9, 't_start': 1}; W9 = {'J': J9, 'vram': 0.0, 'ram': 0.0}; E.gen_active[-9] = J9; threading.Timer(0.4, lambda: E.gen_active.pop(-9, None)).start(); E._hwatch(W9, hu, 0.1); assert W9['vram'] > 0, W9
     for f in (md / 'diffusion_models' / 'lab_c.safetensors', hm / 'diffusion_models' / 'lab_c.safetensors', wd / '朋友的.json'): f.unlink()
     E._hj().clear(); E.cfg.set('model_src_x', X0 or {}); E.__dict__.pop('_mloc', None)
     E.cfg.set('model_src_x', dict(X0 or {}, **{'need_a.safetensors': ['diffusion_models', base + '/need_a.safetensors', len(blob)], 'need_h.safetensors': ['diffusion_models', 'https://example.invalid/need_h.safetensors', 4000]}))

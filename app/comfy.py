@@ -423,6 +423,7 @@ def ui_to_api(ui, get_info=None):
             if r is None: continue
             inputs[nm] = [r[0], r[1]]
         api[nid] = {'class_type': t, 'inputs': inputs, '_meta': {'title': n.get('title') or t}}
+        if str((ui.get('extra') or {}).get('cr_pos') or '').startswith(nid + '|'): api[nid]['_meta']['cr_pos'] = ui['extra']['cr_pos'].split('|', 1)[1]   # V0.4.95 你自己選的「打字的框」
         if missing: api[nid]['_missing'] = True
     for n in ui.get('nodes') or []:                                         # V0.4.26 子圖插座沒值：拿同一個子圖輸入接到的那個欄位的值（或線）
         for k, (sid, wn) in ((n.get('_wfrom') or {}).items()):
@@ -479,6 +480,9 @@ def analyze(api):
     keys = sorted(api.keys(), key=_nid_key)
     imgs = [k for k in keys if _media_kind(api[k].get('class_type'))]               # 讀圖、讀影片節點（照編號：圖一、圖二…）
     pos = neg = None
+    for k in keys:                                                         # V0.4.95 你自己選過的最優先
+        f = (api[k].get('_meta') or {}).get('cr_pos')
+        if f and isinstance((api[k].get('inputs') or {}).get(f), str): pos = (k, f); break
     for k in keys:
         ins = api[k].get('inputs') or {}
         if is_link(ins.get('positive')):
@@ -506,6 +510,18 @@ def analyze(api):
     if not outs: outs = [k for k in keys if api[k].get('class_type') in MORE_OUTPUTS]
     if any(api[k].get('class_type') != 'PreviewImage' for k in outs): outs = [k for k in outs if api[k].get('class_type') != 'PreviewImage']   # 有存檔節點：預覽（例如骨架圖）不算結果
     return {'image': imgs, 'kinds': [_media_kind(api[k].get('class_type')) for k in imgs], 'pos': pos, 'neg': neg, 'seeds': seeds, 'outputs': outs}
+
+
+def text_boxes(api):
+    """V0.4.95 流程裡每一個可以打字的框：[(節點, 欄位, 標題, 現在的字)]，給手機選「哪一個才是提示詞」."""
+    out = []
+    for k in sorted(api.keys(), key=_nid_key):
+        c = str(api[k].get('class_type') or '')
+        if c in STD_OUTPUTS or c in MORE_OUTPUTS or 'load' in c.lower() or 'save' in c.lower(): continue
+        for t, v in (api[k].get('inputs') or {}).items():
+            if not isinstance(v, str) or t in AUDIO_FIELDS or t == 'filename_prefix' or v.lower().endswith(MODEL_EXT) or t.endswith(('_type', 'method', 'mode', 'format', 'codec')): continue
+            if t in TEXT_KEYS or t in PROMPT_HINT or len(v.split()) >= 4 or '\n' in v: out.append((k, t, (api[k].get('_meta') or {}).get('title') or c, v))
+    return out
 
 
 def prune(api, outs):

@@ -1852,11 +1852,12 @@ class Engine:
         return R
 
     def fast_stat(self, names):
-        """🧪 幾套比速度和顯存：每套最近 10 次（不含第一次載模型的）中間值幾秒、顯存和記憶體最高多少。只看這台算的."""
+        """🧪 幾套比速度和顯存：每套最近 10 次（不含第一次載模型的）中間值幾秒、顯存和記憶體最高多少。這台、幫手分開算（h＝1 是幫手）."""
         out = []
         for n in names:
-            L = self.db.q("SELECT run_s, vram, ram FROM gen_jobs WHERE state='done' AND wf=? AND run_s>0 AND cold<>1 AND mach IN ('local', '') ORDER BY id DESC LIMIT 10", (n,)); T = sorted(r['run_s'] for r in L)
-            if T: out.append({'wf': n, 'sec': round(T[len(T) // 2], 1), 'n': len(T), 'vram': max(r['vram'] or 0 for r in L), 'ram': max(r['ram'] or 0 for r in L)})
+          for hp in (0, 1):
+            L = self.db.q(f"SELECT run_s, vram, ram FROM gen_jobs WHERE state='done' AND wf=? AND run_s>0 AND cold<>1 AND COALESCE(mach, '') {'NOT IN' if hp else 'IN'} ('local', '') ORDER BY id DESC LIMIT 10", (n,)); T = sorted(r['run_s'] for r in L)
+            if T: out.append({'wf': n, 'h': hp, 'sec': round(T[len(T) // 2], 1), 'n': len(T), 'vram': max(r['vram'] or 0 for r in L), 'ram': max(r['ram'] or 0 for r in L)})
         return out
 
     def cmp_rows(self):
@@ -2162,6 +2163,7 @@ class Engine:
     # V0.4.94 錯誤代碼：紅字最前面〔E03〕這種，截圖就知道是哪一類。對照表在專案文件「ComfyRemote 錯誤代碼和待辦」，號碼定了就不要改
     # （代碼, 認得的字, 你可以自己做什麼）——排前面的先比
     ECODE = (('E01', r'👉|out of memory|記憶體不夠|OutOfMemory', '畫質改小一級，或改用「省顯存」「最小」那兩套'),
+             ('E13', r'超過 \d+ 分鐘|沒有進度', '影片改短、畫質改小；大模型第一次載入本來就慢，再跑一次通常會過。一直這樣就按「📋 紀錄」傳給 Claude'),
              ('E02', r'沒有這些節點', '在那台 ComfyUI 的管理器搜尋這些名字，裝好重開；裝不了就換另一台跑'),
              ('E12', r'同意授權|401|403', '用瀏覽器登入 Hugging Face，打開那個模型的頁面按同意，再到 設定 → ComfyUI 貼金鑰'),
              ('E04', r'連不到|斷線|ComfyDown|Connection|timed out|逾時', '看那台的 ComfyUI 有沒有開著，開好再按重跑'),
@@ -2216,10 +2218,68 @@ class Engine:
     def model_link(self, fn, url, folder=''):
         """V0.4.94 你自己貼的模型下載連結。只收 Hugging Face（其他網站多半要登入或檔名對不上）."""
         b = os.path.basename(str(fn or '').replace('\\', '/')); u = str(url or '').strip().split('?')[0].replace('/blob/', '/resolve/')
+        m = re.fullmatch(r'https://huggingface\.co/([\w.\-]+/[\w.\-]+)(?:/tree/([^/]+)(?:/.*)?)?/?', u)
+        if m and b.lower().endswith(comfy.MODEL_EXT): u = self._hf_find(m.group(1), m.group(2) or 'main', b)   # V0.4.95 貼整個模型頁：自己去裡面找同名的檔
         if not b.lower().endswith(comfy.MODEL_EXT) or not u.startswith('https://huggingface.co/') or '/resolve/' not in u: raise comfy.ComfyError('要貼 Hugging Face 上那個檔案的連結（網址裡有 blob 或 resolve）')
         if not u.lower().endswith(comfy.MODEL_EXT): raise comfy.ComfyError('這個連結不是模型檔（結尾要是 .safetensors 這類）')
         if folder not in self.MDL_FOLDERS: raise comfy.ComfyError('不知道這個模型要放哪個資料夾，這一個沒辦法自動下載')
         X = dict(self.cfg.get('model_src_x') or {}); X[b] = [folder, u, 0]; self.cfg.set('model_src_x', X); self.log.w(f'⬇ 記下模型的下載連結：{b}')
+
+    def _hf_find(self, repo, rev, fn):
+        """Hugging Face 模型頁裡找同名的檔 → 下載連結。沒有就講裡面有哪些."""
+        import urllib.request
+        u = f'https://huggingface.co/api/models/{repo}/tree/{urllib.parse.quote(rev)}?recursive=true'
+        try:
+            with urllib.request.urlopen(urllib.request.Request(u, headers=dict(self._hf_auth(u), **{'User-Agent': 'ComfyRemote'})), timeout=15) as r: L = json.loads(r.read(8 << 20))
+        except Exception as ex: raise comfy.ComfyError(f'打不開這個模型頁（{str(ex)[:80]}），請改貼那個檔案自己的連結')
+        F = [str(x.get('path') or '') for x in L if isinstance(x, dict) and x.get('type') == 'file' and str(x.get('path') or '').lower().endswith(comfy.MODEL_EXT)]
+        hit = sorted((p for p in F if os.path.basename(p).lower() == fn.lower()), key=len)
+        if not hit: raise comfy.ComfyError(f'這一頁沒有「{fn}」' + ('，裡面有：' + '、'.join(os.path.basename(p) for p in F[:6]) if F else '，也沒有別的模型檔'))
+        return f'https://huggingface.co/{repo}/resolve/{rev}/{urllib.parse.quote(hit[0])}'
+
+    def wf_pos(self, name, node, field):
+        """V0.4.95 你指定哪一個框是提示詞：記在流程檔裡，之後都照這個."""
+        p = self.gen_wf_path(name)
+        if p is None or not p.exists(): raise comfy.ComfyError('找不到這個流程')
+        if (str(node), str(field)) not in {(k, t) for k, t, _n, _v in self._wf_boxes(self.gen_wf_load(name))}: raise comfy.ComfyError('找不到這個框，按「再檢查」')
+        raw = json.loads(p.read_bytes().decode('utf-8-sig'))
+        if comfy.is_ui_format(raw):
+            if not isinstance(raw.get('extra'), dict): raw['extra'] = {}
+            raw['extra']['cr_pos'] = f'{node}|{field}'
+        else:
+            for k, v in raw.items():
+                if isinstance(v, dict): (v.get('_meta') or {}).pop('cr_pos', None)
+            raw[str(node)].setdefault('_meta', {})['cr_pos'] = str(field)
+        t = p.with_suffix('.tmp'); t.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding='utf-8'); os.replace(str(t), str(p)); self.wf_cache.pop(p.name, None)
+
+    def _wf_boxes(self, wf): return comfy.text_boxes(comfy.ui_to_api(wf, self._obj_info(None)) if comfy.is_ui_format(wf) else wf)
+
+    def ecodes(self):
+        """代碼、怎麼辦、最近 7 天出現幾次."""
+        N = {}
+        for r in self.db.q("SELECT msg FROM gen_jobs WHERE state='fail' AND t>? AND msg LIKE '〔E%'", (time.time() - 7 * 86400,)): c = str(r['msg'])[1:4]; N[c] = N.get(c, 0) + 1
+        return [{'c': c, 'fix': h, 'n': N.get(c, 0)} for c, _r, h in sorted(self.ECODE)] + [{'c': 'E99', 'fix': '沒看過的：把那一行截圖給 Claude', 'n': N.get('E99', 0)}]
+
+    @staticmethod
+    def _gray32(p):
+        """縮成 32×32 灰階（只拿來看是不是全黑、有沒有改到）。做不出來回 None."""
+        try:
+            from PySide6.QtGui import QImage
+            from PySide6.QtCore import Qt
+            im = QImage(str(p))
+            if im.isNull(): return None
+            im = im.scaled(32, 32, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).convertToFormat(QImage.Format_Grayscale8); b = bytes(im.constBits()); n = im.bytesPerLine()
+            return b''.join(b[i * n:i * n + 32] for i in range(32))
+        except Exception: return None
+
+    def out_warn(self, out, src=''):
+        """V0.4.95 結果怪怪的先講：幾乎全黑、跟原圖一樣。沒問題回 ''."""
+        a = self._gray32(out)
+        if not a: return ''
+        if max(a) < 10: return '⚠ 結果是全黑的：多半是 ComfyUI 的加速選項造成（例如 Sage Attention），先拿掉再跑一次'
+        b = self._gray32(src) if src else None
+        if b and len(b) == len(a) and max(abs(x - y) for x, y in zip(a, b)) < 5: return '⚠ 結果跟原圖幾乎一樣，可能沒改到：把要改的地方講清楚一點，或換一套試'
+        return ''
 
     def wf_check(self, name):
         """🧪 實驗區：匯入的流程能不能跑。每一台各看一次：缺哪些節點、哪些模型，模型怎麼來（link＝有下載連結、copy＝4080 直接跟這台拿、''＝要貼連結）."""
@@ -2248,11 +2308,19 @@ class Engine:
         self._info_save(); T = [str(n.get('type')) for n in raw.get('nodes') or []] if comfy.is_ui_format(raw) else []; warn = []
         if any('Everywhere' in t for t in T): warn.append('用了「無線」接線（Anything Everywhere），這邊看不到那些線。請在電腦版把它換成真的線再存一次')
         if any(t.startswith(('workflow>', 'workflow/')) for t in T): warn.append('用了舊版的群組節點，這邊拆不開。請在電腦版對它按右鍵 → 轉回一般節點，再存一次')
+        off = sum(1 for n in raw.get('nodes') or [] if n.get('mode') in (2, 4)) if comfy.is_ui_format(raw) else 0
+        if off: warn.append(f'有 {off} 個節點在電腦版是關著的，這邊也不會跑。要用那些功能，請在電腦版打開再存一次')
+        box = []
+        try:
+            api = comfy.ui_to_api(raw, self._obj_info(None)) if comfy.is_ui_format(raw) else raw; cur = comfy.analyze(api)['pos']
+            box = [{'n': k, 't': t, 'title': tt[:40], 's': v.strip()[:60], 'on': cur is not None and (k, t) == tuple(cur)} for k, t, tt, v in comfy.text_boxes(api)][:12]
+            if any(isinstance(v, str) and re.match(r'[A-Za-z]:[\\/]', v) for n in api.values() for v in (n.get('inputs') or {}).values()): warn.append('裡面寫死了別人電腦上的資料夾位置，那個節點在這台多半會失敗')
+        except Exception: pass
         try:
             ad = sorted({os.path.basename(f.replace('\\', '/')) for _c, _i, f, _d in comfy.required_models(raw, self._obj_info(None)) if re.search(r'nsfw|snofs|porn', f, re.I)})
             if ad: warn.append('裡面掛了成人向的模型：' + '、'.join(ad[:3]))
         except Exception: pass
-        return {'name': name, 'warn': warn, 'err': W.get('err') or '', 'n_img': W.get('n_img') or 0, 'kinds': W.get('kinds') or [], 'slots': W.get('slots') or [], 'pos': W.get('pos') or '', 'outs': W.get('outputs') or [], 'vid': bool(W.get('video_out')), 'mach': out}
+        return {'name': name, 'warn': warn, 'boxes': box, 'err': W.get('err') or '', 'n_img': W.get('n_img') or 0, 'kinds': W.get('kinds') or [], 'slots': W.get('slots') or [], 'pos': W.get('pos') or '', 'outs': W.get('outputs') or [], 'vid': bool(W.get('video_out')), 'mach': out}
 
     def helper_can(self, h, wf, force=False):
         """幫手跑不跑得了這個流程：節點都有、模型都在。回 {'ok','miss':[檔],'nodes':[沒有的節點],'err'}（結果記 60 秒）."""
@@ -4757,10 +4825,23 @@ class Engine:
                     fh.write((f'🩺 診斷：{dg}\n' if dg else '') + f'===== #{J["id"]} 結束 {now_s()}：{(r["state"] if r else "?")} {(r["msg"] if r else "") or ""}（這一輪 {e // 60} 分 {e % 60} 秒）=====\n\n')
         except Exception: self.log.err('工作紀錄結尾')
 
+    def _hwatch(self, W, url, gap=2.0):
+        """V0.4.95 幫手算的時候，每 2 秒問它的 ComfyUI 顯存、記憶體用多少，記最高的."""
+        C = comfy.Comfy(url)
+        while W['J'].get('id') in self.gen_active:
+            if W['J'].get('t_start'):
+                try:
+                    s = C.stats() or {}; y = s.get('system') or {}; d = (s.get('devices') or [{}])[0] or {}
+                    if d.get('vram_total'): W['vram'] = max(W['vram'], float(d['vram_total']) - float(d.get('vram_free') or 0))
+                    if y.get('ram_total'): W['ram'] = max(W['ram'], float(y['ram_total']) - float(y.get('ram_free') or 0))
+                except Exception: pass
+            time.sleep(gap)
+
     def _gen_job(self, J):
         jid = J['id']; t = self.task('gen', f'🎨 #{jid} {J["prompt"][:40]}'); t0 = time.time(); C = None
         W = {'J': J, 'vram': 0.0, 'ram': 0.0}
         if not J.get('helper'): getattr(self.perf, 'watch', []).append(W)
+        else: threading.Thread(target=self._hwatch, args=(W, J['helper']), name='HelperPeak', daemon=True).start()
         try: jl = self._joblog_start(J)
         except Exception: jl = None; self.log.err('工作紀錄')
         try:
@@ -4948,6 +5029,10 @@ class Engine:
             self.db.x("UPDATE gen_jobs SET state='done', msg=?, outs=?, dur=?, t1=?, run_s=?, t_start=?, cold=?, out_w=?, out_h=? WHERE id=?",
                       (f'{len(outs)} {"支影片" if any(self.is_video_name(o) for o in outs) else "張"}', json.dumps(outs), dur, time.time(), run_s, ts, cold, ow, oh, jid))
             if W['ram']: self.db.x('UPDATE gen_jobs SET vram=?, ram=? WHERE id=?', (W['vram'], W['ram'], jid))
+            try:
+                src = str(J.get('img') or ''); wn = '' if any(self.is_video_name(o) for o in outs) else self.out_warn(self.data / outs[0], self.data / 'inputs' / src if src and not self.is_video_name(src) and not re.search('放大|4K', str(J.get('wf') or '')) else '')
+                if wn: self.db.x("UPDATE gen_jobs SET msg=msg||? WHERE id=?", (' ' + wn, jid)); self.log.w(f'生圖：#{jid} {wn}')
+            except Exception: self.log.err('看結果有沒有怪怪的')
             try: self.db.x('UPDATE gen_jobs SET prof=? WHERE id=?', (json.dumps({k: round(v, 2) for k, v in (J.get('_prof') or {}).items() if k}), jid))
             except Exception: pass
             try:

@@ -760,6 +760,8 @@ class WebServer:
         try:
             E = self.E()
             if d.get('a') == 'link': E.model_link(d.get('file'), d.get('url'), str(d.get('folder') or ''))
+            if d.get('a') == 'pos': E.wf_pos(str(d.get('wf') or ''), d.get('n'), d.get('t')); self._gen_refresh()
+            if d.get('a') == 'codes': return jresp({'ok': True, 'items': E.ecodes()})
             if d.get('a') == 'stat': return jresp({'ok': True, 'items': E.fast_stat([str(x) for x in d.get('names') or []][:8])})
             if d.get('a') == 'del':                                                 # 只搬到 workflows\\_old，找得回來
                 p = E.gen_wf_path(str(d.get('wf') or ''))
