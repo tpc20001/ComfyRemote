@@ -444,7 +444,7 @@ def t_gen():
     wf = comfy.load_workflow((APP / 'wf_GROK.json').read_bytes()); api, info = comfy.prepare(wf, 'x.jpg', '測試')
     assert api['117']['class_type'] == 'LoadImage' and api['5']['inputs']['prompt'] == '測試' and '119' not in api and '131' in api, info
     d = tempfile.mkdtemp(); E = core.Engine(d, version='0.0.1'); E.cfg.set('bg_ramp_sec', 0); E.cfg.set('comfy_url', f'http://127.0.0.1:{port}')
-    assert E.comfy_status(True)['ok'] and sorted(w['name'] for w in E.gen_workflows()) == ['GROK 改圖', 'GROK 改圖（INT8 快）', 'GROK 改圖（快速）', 'NVIDIA RTX 放大到 4K', '三張圖合併（人物＋衣服＋場景）', '兩張圖合併', '兩張圖合併（INT8 快）', '👗 Lucy 只換衣服（測試）']   # V0.1.15 影片換主角拿掉了
+    assert E.comfy_status(True)['ok'] and sorted(w['name'] for w in E.gen_workflows()) == ['GROK 改圖', 'GROK 改圖（INT8 快）', 'GROK 改圖（快速）', 'NVIDIA RTX 放大到 4K', '三張圖合併（人物＋衣服＋場景）', '兩張圖合併', '兩張圖合併（FLUX 3 最小）', '兩張圖合併（INT8 快）', '兩張圖合併（Qwen 2.1 省顯存）', '👗 Lucy 只換衣服（測試）']   # V0.1.15 影片換主角拿掉了
     shutil.copy2(str(APP / 'wf_animate2.json'), str(E.data / 'workflows' / '影片換主角.json'))                                # 分段功能還在：測試自己放回去
     W2 = next(w for w in E.gen_workflows() if w['name'] == '兩張圖合併'); assert W2['n_img'] == 2 and len(W2['slots']) == 2, W2
     W3 = next(w for w in E.gen_workflows() if w['name'] == '兩張圖合併（INT8 快）'); assert W3['n_img'] == 2 and W3['slots'] == ['圖一：人物', '圖二：衣服／場景／動作'] and W3['pos'], W3   # V0.2.36
@@ -750,7 +750,7 @@ def t_up4k(E, F, img, call, tok):
             time.sleep(0.1)
         assert E.up_methods()['rtx'], '背景要問到 ComfyUI 有這個節點了'
         n0 = len(F.STATE['prompts']); (b,) = E.gen_add('GROK 改圖', '放大B', img, lane='local', chain={'kind': 'up', 'up': {'how': 'auto'}})
-        rb = job(b); ub = child(b, E.RTX_UP); PU = sent(n0, N)
+        rb = job(b); ub = child(b, E.RTX_UP); PU = sent(n0, N); rb = E.db.one('SELECT * FROM gen_jobs WHERE id=?', (b,))
         assert rb['state'] == 'done' and ub and ub['state'] == 'done' and json.loads(ub['chain']) == {'kind': 'upfit', 'side': 3840} and ub['lane'] == 'local' and ub['batch'] == rb['batch'] == b, (tuple(rb), ub and tuple(ub))
         ins = node(PU, N)['inputs']; li = node(PU, 'LoadImage')['inputs']['image']
         assert ins['resize_type'] == 'scale by multiplier' and ins['resize_type.scale'] == 4.0 and ins['quality'] == 'ULTRA' and comfy.is_link(ins['images']), ('假的結果圖只有 8×8 → 用到節點的上限 4 倍', ins)
@@ -1202,6 +1202,38 @@ def t_need(E, F, call, tok, wp):
     sp = importlib.util.spec_from_file_location('fake_comfy_h9', KIT / 'tools' / 'fake_comfy.py'); F3 = importlib.util.module_from_spec(sp); sp.loader.exec_module(F3)
     p3 = 25000 + os.getpid() % 1000; F3.serve(p3); F3.STATE['step_sec'] = 0.05; F3.STATE['info'] = {c: I[c] for c in ('UNETLoader', 'VAELoader', 'VAEDecode', 'SaveImage')}; F3.STATE['mdirs'] = {d: str(hm / d) for d in FD}; hu = f'http://127.0.0.1:{p3}'
     X0 = E.cfg.get('model_src_x'); H0 = E.cfg.get('helpers'); st0 = F.STATE['step_sec']
+    # ---- V0.4.94 🧪 實驗區：匯入電腦版的 JSON → 每台缺什麼、模型怎麼來；4080 直接跟這台拿模型；路徑不同自己換；錯誤代碼
+    E.comfy_info.clear(); E.info_fresh.clear(); E.wf_cache.clear(); E.__dict__.pop('_mloc', None); E.cfg.set('helpers', [{'url': hu, 'name': '幫手', 'gpu': 'RTX 4080'}]); F.STATE['folders'] = {d: [[str(md / d)], []] for d in FD}; F.STATE['mdirs'] = {d: str(md / d) for d in FD}
+    lb = os.urandom(3 << 20); (md / 'diffusion_models' / 'lab_c.safetensors').write_bytes(lb); w = lambda n: {'name': n, 'type': 'COMBO', 'widget': {'name': n}, 'link': None}; HF = 'https://huggingface.co/t/t/resolve/main/lab_v.safetensors'
+    ui = {'nodes': [{'id': 1, 'type': 'UNETLoader', 'inputs': [w('unet_name'), w('weight_dtype')], 'outputs': [{'name': 'MODEL', 'type': 'MODEL', 'links': [1]}], 'properties': {}, 'widgets_values': ['朋友的資料夾\\lab_c.safetensors', 'default']},
+                    {'id': 2, 'type': 'VAELoader', 'inputs': [w('vae_name')], 'outputs': [{'name': 'VAE', 'type': 'VAE', 'links': [2]}], 'properties': {}, 'widgets_values': ['lab_v.safetensors']},
+                    {'id': 3, 'type': 'VAEDecode', 'inputs': [{'name': 'samples', 'type': 'LATENT', 'link': 1}, {'name': 'vae', 'type': 'VAE', 'link': 2}], 'outputs': [{'name': 'IMAGE', 'type': 'IMAGE', 'links': [3]}], 'properties': {}, 'widgets_values': []},
+                    {'id': 4, 'type': 'SaveImage', 'inputs': [{'name': 'images', 'type': 'IMAGE', 'link': 3}, w('filename_prefix')], 'outputs': [], 'properties': {}, 'widgets_values': ['x']}],
+          'links': [[1, 1, 0, 3, 0, 'LATENT'], [2, 2, 0, 3, 1, 'VAE'], [3, 3, 0, 4, 0, 'IMAGE']], 'version': 0.4}
+    imp = lambda d: call('/api/gen_wf?name=' + urllib.parse.quote('朋友的.json'), raw=json.dumps(d).encode(), tok=tok); lab = lambda **k: call('/api/wf_lab', dict({'wf': '朋友的'}, **k), tok=tok)
+    assert imp({'x': 1}).get('ok') is False and imp(ui)['name'] == '朋友的'; r = lab(); a, b = r['mach']; assert r['ok'] and a['on'] and b['on'] and not a['nodes'] and not b['nodes'], r
+    assert a['miss'] == [{'file': 'lab_v.safetensors', 'folder': 'vae', 'size': 0, 'src': ''}], ('路徑不同、檔名一樣的不算缺', a)
+    assert {x['file']: x['src'] for x in b['miss']} == {'lab_c.safetensors': 'copy', 'lab_v.safetensors': ''}, b
+    assert lab(a='link', file='lab_v.safetensors', folder='vae', url='http://evil/x.safetensors').get('ok') is False and lab(a='link', file='lab_v.safetensors', folder='../x', url=HF).get('ok') is False
+    r = lab(a='link', file='lab_v.safetensors', folder='vae', url=HF.replace('/resolve/', '/blob/') + '?download=true'); assert r['ok'] and r['mach'][0]['miss'][0]['src'] == 'link' and E.model_src('lab_v.safetensors')[1] == HF, r
+    P = {'1': {'class_type': 'UNETLoader', 'inputs': {'unet_name': '朋友的資料夾\\lab_c.safetensors'}}}; E._model_fix(P, E._obj_info(comfy.Comfy(E.comfy_status()['url'])), 0); assert P['1']['inputs']['unet_name'] == 'lab_c.safetensors', P
+    import base64, struct, zlib
+    ch = lambda k, b: struct.pack('>I', len(b)) + k + b + struct.pack('>I', zlib.crc32(k + b)); png = F.png(); png = png[:33] + ch(b'tEXt', b'workflow\0' + json.dumps(ui).encode()) + png[33:]
+    r_ = call('/api/gen_wf?name=' + urllib.parse.quote('圖裡的'), raw=png, tok=tok); assert r_['ok'] and lab(wf='圖裡的')['outs'], ('ComfyUI 存的 PNG 裡帶著流程：也能匯入', r_)
+    assert '沒有帶流程' in call('/api/gen_wf?name=x', raw=F.png(), tok=tok)['message'] and lab(a='del', wf='圖裡的')['ok'] and not (wd / '圖裡的.json').exists() and list((wd / '_old').glob('圖裡的_*'))
+    FP = F.STATE['folders']; F.STATE['folders'] = {}; E.__dict__.pop('_mloc', None); assert E.mdl_local('lab_c.safetensors', 'diffusion_models'), '這台的 ComfyUI 沒開也記得模型資料夾在哪'; F.STATE['folders'] = FP
+    ui['nodes'].append({'id': 5, 'type': 'FriendNode', 'inputs': [{'name': 'images', 'type': 'IMAGE', 'link': 3}], 'outputs': [{'name': 'IMAGE', 'type': 'IMAGE', 'links': [9]}], 'properties': {'cnr_id': 'friend-pack'}, 'widgets_values': []}); ui['links'].append([9, 5, 0, 4, 0, 'IMAGE']); ui['nodes'][3]['inputs'][0]['link'] = 9
+    ui['nodes'].append({'id': 6, 'type': 'Anything Everywhere', 'inputs': [], 'outputs': [], 'properties': {}, 'widgets_values': []}); assert imp(ui)['ok'] and '無線' in lab()['warn'][0]; ui['nodes'].pop()
+    assert imp(ui)['ok'] and [m['nodes'] for m in lab()['mach']] == [[{'n': 'FriendNode', 'pk': 'friend-pack'}]] * 2, lab()
+    sp = importlib.util.spec_from_file_location('cr_helper_lab', KIT / 'tools' / 'helper.py'); HL = importlib.util.module_from_spec(sp); sp.loader.exec_module(HL); HL.log = lambda *a: None; HL.TICK = 0.05; ha = types.SimpleNamespace(cr=f'http://127.0.0.1:{wp}', key=E.helper_key()); E._hj().clear()
+    (hm / 'diffusion_models' / 'lab_c.safetensors.part').write_bytes(lb[:1000000]); E.helper_dl(hu, [{'url': 'cr://model', 'folder': 'diffusion_models', 'name': 'lab_c.safetensors', 'size': len(lb)}, {'url': 'cr://model', 'folder': 'diffusion_models', 'name': 'nope.safetensors', 'size': 5}])
+    HL.do_job(ha, str(hm), E.hwork_take(E.helper_key(), HL.VER, '', '', 1)); assert (hm / 'diffusion_models' / 'lab_c.safetensors').read_bytes() == lb and not (hm / 'diffusion_models' / 'nope.safetensors').exists(), '跟 3060 拿：接著上次的、一個 byte 都不差'
+    for q in ({'key': 'x', 'name': 'lab_c.safetensors'}, {'key': E.helper_key(), 'name': '../../settings.json'}, {'key': E.helper_key(), 'name': 'app.db'}):
+        try: urllib.request.urlopen(f'http://127.0.0.1:{wp}/api/hwork?' + urllib.parse.urlencode(dict(q, get='model')), timeout=5); raise AssertionError(f'不該給：{q}')
+        except urllib.error.HTTPError as e: assert e.code in (403, 404)
+    assert [E.ecode(x) for x in ('ComfyUI 沒有這些節點（缺自訂節點？）：A', '缺模型 a', '連不到 ComfyUI', '怪怪的')] == ['E02', 'E03', 'E04', 'E99']
+    for f in (md / 'diffusion_models' / 'lab_c.safetensors', hm / 'diffusion_models' / 'lab_c.safetensors', wd / '朋友的.json'): f.unlink()
+    E._hj().clear(); E.cfg.set('model_src_x', X0 or {}); E.__dict__.pop('_mloc', None)
     E.cfg.set('model_src_x', dict(X0 or {}, **{'need_a.safetensors': ['diffusion_models', base + '/need_a.safetensors', len(blob)], 'need_h.safetensors': ['diffusion_models', 'https://example.invalid/need_h.safetensors', 4000]}))
     E.comfy_info.clear(); E.info_fresh.clear(); E.wf_cache.clear(); E.cfg.set('helpers', []); E.cfg.set('need_hold', []); E.need.clear(); E._hj().clear(); E.__dict__.pop('_hseen', None); E.__dict__.pop('_hcan', None); E.__dict__.pop('_needc', None)
     F.STATE['folders'] = {d: [[str(md / d)], []] for d in FD}; F.STATE['mdirs'] = {d: str(md / d) for d in FD}; F.STATE['step_sec'] = 0.05; E.NEED_WAIT = 1.5
@@ -1484,6 +1516,23 @@ def t_fastimg(E, F, img):
     PQ = next(x for x in F.STATE['prompts'][n0:] if 'crx0' in x); enc = next(v for v in PQ.values() if v['class_type'] == 'TextEncodeQwenImage21')
     assert enc['inputs']['images.image_2'] == ['crx0', 0] and PQ['crx0']['inputs']['image'], enc['inputs']
     assert enc['inputs']['prompt'] == '讓<image1>的人穿上<image2>的衣服', enc['inputs']['prompt']   # V0.3.23
+    E.gen_models = lambda *a, **k: []                    # 這裡只測接線，不測下載
+    for nm, cls, k1, k2, p, tag in (('兩張圖合併（Qwen 2.1 省顯存）', 'TextEncodeQwenImage21', 'images.image_1', 'images.image_2', 'prompt', '讓<image1>的人穿上<image2>的衣服'),   # V0.4.94 省顯存的兩套
+                                    ('兩張圖合併（FLUX 3 最小）', 'ReferenceMultiLatent', 'images.image0', 'images.image1', 'text', '讓<ref_image_0>的人穿上<ref_image_1>的衣服')):
+        Wn = next(w for w in E.gen_workflows() if w['name'] == nm); assert Wn['n_img'] == 2 and Wn['slots'] == ['圖一：人物', '圖二：衣服／場景／動作'] and Wn['pos'] and not Wn.get('err'), Wn
+        n0 = len(F.STATE['prompts']); (jn,) = E.gen_add(nm, '讓圖1的人穿上圖2的衣服', imgs=[img, iq])
+        for _ in range(100):
+            if E.db.one('SELECT state FROM gen_jobs WHERE id=?', (jn,))[0] in ('done', 'fail'): break
+            time.sleep(0.1)
+        r = E.db.one('SELECT state, msg, ram FROM gen_jobs WHERE id=?', (jn,)); assert r[0] == 'done', tuple(r)
+        PQ = next(x for x in F.STATE['prompts'][n0:] if any(v['class_type'] == cls for v in x.values())); nd = next(v for v in PQ.values() if v['class_type'] == cls)['inputs']
+        def src(k):
+            a = PQ[str(nd[k][0])]
+            return a['inputs']['image'] if a['class_type'] == 'LoadImage' else PQ[str(a['inputs']['image'][0])]['inputs']['image']
+        assert img in src(k1) and iq in src(k2) and any(v['inputs'].get(p) == tag for v in PQ.values()), (nd, PQ)
+        assert all(comfy_f in E.MODEL_SRC for _c, _i, comfy_f, _d in comfy.required_models(PQ)), '缺的模型都要能自己下載'
+    E.__dict__.pop('gen_models', None)
+    w_ = {'J': {'t_start': 0}, 'vram': 0.0, 'ram': 0.0}; E.perf.watch.append(w_); time.sleep(1.6); assert not w_['ram']; w_['J']['t_start'] = 1; time.sleep(2.2); E.perf.watch.remove(w_); assert w_['ram'] > 0 and not E.perf.watch, '開始運算才記、做完就拿掉'
     rid, ids, skip = E.cmp_start([img], '比較', None, cols=[{'key': 'FLUX Klein 4B 改圖'}, {'key': 'Qwen 2.1 Turbo（768 快速）', 'wf': 'Qwen 2.1 Turbo 改圖', 'params': E._var_params('Qwen 2.1 Turbo 改圖', {'.resolution': 768})},
                                                          {'key': 'FLUX Klein 4B（1.5MP 高解析）', 'wf': 'FLUX Klein 4B 改圖', 'params': E._var_params('FLUX Klein 4B 改圖', {'.megapixels': 1.5})}])   # 🧪 比較＋自訂欄
     J = [E._row(r) for r in E.db.q('SELECT * FROM gen_jobs WHERE cmp=? ORDER BY id', (rid,))]

@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.4.94",
+  "date": "2026-12-28",
+  "items": [
+   "兩張圖合併多兩套省顯存的：Qwen 2.1、FLUX 3 最小。按「🧪 3 套比速度和顯存」同一組照片各跑一次|Two low-VRAM merge flows: Qwen 2.1 and FLUX 3 Klein, with a 3-way speed/VRAM compare button",
+   "結果會寫顯存、電腦記憶體最高用多少，和是哪台算的；三套有一張實測小表|Results show peak VRAM/RAM and which machine ran them, plus a small measured table",
+   "設定 → 實驗工作區：匯入朋友的 ComfyUI 檔（JSON，或 ComfyUI 存的原圖 PNG），自動檢查 3060、4080 各缺什麼，直接用哪台跑|Settings → Lab: import a ComfyUI JSON or PNG, check both machines, run on either",
+   "4080 缺的模型：貼連結自己抓；3060 已經有的直接跟 3060 拿|4080 can fetch missing models from a pasted link or straight from the 3060",
+   "失敗會寫代碼和怎麼辦，也能一鍵複製錯誤|Failures show a code with a fix, and a copy-error button"
+  ]
+ },
+ {
   "version": "0.4.93",
   "date": "2026-12-27",
   "items": [

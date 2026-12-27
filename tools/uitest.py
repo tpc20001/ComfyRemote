@@ -129,6 +129,15 @@ def run(out=''):
                 time.sleep(0.1)
             # 舊的「兩張圖合併」還在、照舊；全部重來把勾的也清掉
             pg.click('#gmode [data-gm="merge"]'); pg.wait_for_timeout(700); x = info(); assert x['kind'] == 'img' and x['mx'] == 'none' and '兩張圖合併' in x['wf'] and x['chips'][:2] == [True, True], ('舊的兩張圖合併', x)
+            # V0.4.94 🧪 三套比速度和顯存：按一下就三套都會跑；🧪 實驗區：丟 JSON 進來 → 看得到結果 → 按「用這台跑」回到生圖頁選好
+            assert '3 套比速度和顯存' in pg.inner_text('#gvar'), pg.inner_text('#gvar'); pg.click('[data-gall]'); pg.wait_for_timeout(300); assert ev("()=>LS.get('gall_m')") and '張數選 2' in pg.inner_text('#gvar'); shot(pg, '7a_merge.png'); pg.click('[data-gall]')
+            ev("()=>{S.scat='lab';LS.set('scat','lab');CUR='set';LS.set('tab','set');tabs();show()}"); pg.wait_for_selector('#wlF', state='attached', timeout=6000)
+            I0 = dict(F.STATE['info']); F.STATE['info'].update({k: v for k, v in json.load(open(KIT / 'tools' / 'testdata' / 'object_info.json', encoding='utf-8')).items() if k in {x['class_type'] for x in json.load(open(KIT / 'app' / 'wf_merge_flux3.json', encoding='utf-8')).values()}}); E.comfy_info.clear(); E.info_fresh.clear()
+            pg.set_input_files('#wlF', files=[{'name': '朋友 換衣服.json', 'mimeType': 'application/json', 'buffer': (KIT / 'app' / 'wf_merge_flux3.json').read_bytes()}]); pg.wait_for_selector('#wlA', timeout=8000); t = pg.inner_text('#wlR'); assert '朋友 換衣服' in t and '2 張照片' in t and '有提示詞' in t, t; shot(pg, '7b_lab.png')
+            pg.set_input_files('#wlF', files=[{'name': 'bad.json', 'mimeType': 'application/json', 'buffer': b'{}'}]); pg.wait_for_timeout(900); assert '〔L1〕' in pg.inner_text('#wlR'); ev("()=>wlInit()"); pg.wait_for_selector('[data-wlgo]', timeout=8000)
+            F.STATE['info'].clear(); F.STATE['info'].update(I0); E.comfy_info.clear(); E.info_fresh.clear()
+            pg.click('[data-wlgo]'); pg.wait_for_timeout(1200); x = info(); assert x['wf'] == '朋友 換衣服' and x['kind'] == 'img', x
+            pg.click('#gmode [data-gm="merge"]'); pg.wait_for_timeout(700)
             pg.click('#gmode [data-gm="edit"]'); pg.wait_for_timeout(700); ev("()=>{MX.pose.on=true;mxSave();gMx()}"); pg.click('#greset'); pg.wait_for_timeout(500)
             assert ev("()=>MXF.every(([k])=>!MX[k].on&&!MX[k].img)"), '全部重來：勾的也清掉'
             shot(pg, '7_end.png')

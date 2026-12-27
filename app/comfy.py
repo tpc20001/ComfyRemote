@@ -10,6 +10,7 @@ import os, re, json, copy, time, base64, random, socket, struct, uuid, urllib.re
 CTRL_VALUES = {'fixed', 'increment', 'decrement', 'randomize', 'increment-wrap', 'decrement-wrap'}
 WIDGET_TYPES = {'INT', 'FLOAT', 'STRING', 'BOOLEAN', 'COMBO'}
 STD_OUTPUTS = {'SaveImage', 'PreviewImage', 'SaveAnimatedWEBP', 'SaveAnimatedPNG', 'SaveVideo', 'SaveWEBM', 'VHS_VideoCombine'}
+MORE_OUTPUTS = {'SaveImageAdvanced', 'SaveAnimatedPNGAdvanced', 'Image Save', 'SaveImageExtended', 'easy imageSave', 'SaveImageWithMetaData', 'Save Image (LoraManager)', 'LayerUtility: SaveImagePlus', 'JWImageSaveToPath'}   # V0.4.94 朋友的檔常用的存檔節點：沒有上面那些的時候才算
 TEXT_KEYS = ('text', 'prompt', 'text_g', 'positive', 'string', 'value')
 PROMPT_HINT = ('integrated_multimodal_description', 'description', 'caption', 'prompt_text', 'instruction')
 AUDIO_FIELDS = ('overall_soundscape', 'non_diegetic_music')
@@ -192,6 +193,27 @@ def is_ui_format(wf): return isinstance(wf, dict) and isinstance(wf.get('nodes')
 
 def is_api_format(wf):
     return isinstance(wf, dict) and bool(wf) and all(isinstance(v, dict) and 'class_type' in v and 'inputs' in v for v in wf.values())
+
+
+def png_workflow(b):
+    """ComfyUI 存的 PNG：文字區塊裡的 workflow（電腦版格式），沒有就 prompt（API 格式）。沒有回 b''."""
+    import zlib
+    i = 8; T = {}
+    while i + 8 <= len(b):
+        n = int.from_bytes(b[i:i + 4], 'big'); k = b[i + 4:i + 8]; d = b[i + 8:i + 8 + n]; i += 12 + n
+        if k == b'IDAT': break
+        if k == b'tEXt': a, _s, v = d.partition(b'\0'); T[a] = v.decode('latin-1').encode('latin-1')
+        elif k == b'iTXt':
+            a, _s, r = d.partition(b'\0'); z = r[:1] == b'\1'; r = r[2:].split(b'\0', 2)
+            if len(r) == 3:
+                try: T[a] = zlib.decompress(r[2]) if z else r[2]
+                except zlib.error: pass
+    for k in (b'workflow', b'prompt'):
+        v = T.get(k)
+        if v:
+            try: v.decode('utf-8'); return v
+            except UnicodeDecodeError: return v.decode('latin-1').encode('utf-8')
+    return b''
 
 
 def load_workflow(data):
@@ -481,6 +503,7 @@ def analyze(api):
                 if (' ' in v.strip() or '\n' in v or t in PROMPT_HINT or t in TEXT_KEYS) and sc > best: best = sc; pos = (k, t)
     seeds = [(k, s) for k in keys for s in ('seed', 'noise_seed') if isinstance((api[k].get('inputs') or {}).get(s), int)]
     outs = [k for k in keys if api[k].get('class_type') in STD_OUTPUTS]
+    if not outs: outs = [k for k in keys if api[k].get('class_type') in MORE_OUTPUTS]
     if any(api[k].get('class_type') != 'PreviewImage' for k in outs): outs = [k for k in outs if api[k].get('class_type') != 'PreviewImage']   # 有存檔節點：預覽（例如骨架圖）不算結果
     return {'image': imgs, 'kinds': [_media_kind(api[k].get('class_type')) for k in imgs], 'pos': pos, 'neg': neg, 'seeds': seeds, 'outputs': outs}
 

@@ -208,7 +208,9 @@ MIGRATE = [('items', 'tag', "TEXT DEFAULT ''"),
            ('gen_jobs', 'in_w', 'INTEGER DEFAULT 0'), ('gen_jobs', 'in_h', 'INTEGER DEFAULT 0'), ('gen_jobs', 'out_w', 'INTEGER DEFAULT 0'), ('gen_jobs', 'out_h', 'INTEGER DEFAULT 0'),
            ('gen_jobs', 'batch', 'INTEGER DEFAULT 0'), ('gen_jobs', 'prof', "TEXT DEFAULT ''"), ('gen_jobs', 'diag', "TEXT DEFAULT ''"),   # V0.4.48 🩺 紀錄自動診斷
            ('gen_jobs', 'vote', 'INTEGER DEFAULT 0'), ('gen_jobs', 'cmp', 'INTEGER DEFAULT 0'), ('gen_jobs', 'cmp_col', "TEXT DEFAULT ''"), ('gen_jobs', 'mask', "TEXT DEFAULT ''"), ('gen_jobs', 'ref', "TEXT DEFAULT ''"), ('gen_jobs', 'chain', "TEXT DEFAULT ''"), ('gen_jobs', 'cue', "TEXT DEFAULT ''"), ('gen_jobs', 'lane', "TEXT DEFAULT ''"),
-           ('gen_jobs', 'mach', "TEXT DEFAULT ''"), ('gen_jobs', 'out_s', 'REAL DEFAULT 0')]   # V0.4.93 真的在哪台算的（local＝這台、幫手網址）、做出來的影片共幾秒（0＝沒量、-1＝量不到）：給效能調度算速度用   # V0.4.76 指定算哪台：''＝自動、'local'＝這台、幫手網址＝那台幫手   # V0.2.64 局部的提示方式（gray＝消除、red＝放東西）   # V0.2.54 做完接著排下一個（改圖 → 首尾幀影片）   # V0.2.08 📎 參考圖   # V0.1.90 🖌 只改塗到的地方（遮罩圖檔名，在 inputs）   # V0.1.34 🧪 比較：你給的分數（0 沒評、1～5 星）、屬於第幾次比較   # V0.1.27 每一步花幾秒（找慢在哪）                                   # V0.1.14 同一次送出的一批（批量照片、影片挑的好幾格）：歷史紀錄收成一組，可以合併成一張
+           ('gen_jobs', 'mach', "TEXT DEFAULT ''"), ('gen_jobs', 'out_s', 'REAL DEFAULT 0'),
+           ('gen_jobs', 'vram', 'REAL DEFAULT 0'), ('gen_jobs', 'ram', 'REAL DEFAULT 0')]   # V0.4.94 算的時候這台顯示卡／記憶體最多用到幾 bytes（整台一起算；幫手那台量不到＝0）
+# V0.4.93 真的在哪台算的（local＝這台、幫手網址）、做出來的影片共幾秒（0＝沒量、-1＝量不到）：給效能調度算速度用   # V0.4.76 指定算哪台：''＝自動、'local'＝這台、幫手網址＝那台幫手   # V0.2.64 局部的提示方式（gray＝消除、red＝放東西）   # V0.2.54 做完接著排下一個（改圖 → 首尾幀影片）   # V0.2.08 📎 參考圖   # V0.1.90 🖌 只改塗到的地方（遮罩圖檔名，在 inputs）   # V0.1.34 🧪 比較：你給的分數（0 沒評、1～5 星）、屬於第幾次比較   # V0.1.27 每一步花幾秒（找慢在哪）                                   # V0.1.14 同一次送出的一批（批量照片、影片挑的好幾格）：歷史紀錄收成一組，可以合併成一張
 
 
 def migrate_db(db):
@@ -272,7 +274,7 @@ class Store:
 class Perf:
     def __init__(self, log):
         self.log = log; self.cpu = 0.0; self.ram = 0.0; self.ram_used = 0; self.ram_total = 0; self.gpu = None; self.commit_used = 0; self.commit_total = 0
-        self.H = {k: deque(maxlen=180) for k in ('cpu', 'ram', 'gpu', 'enc', 'dec', 'vram')}; self._ct = None; self.stop = False
+        self.H = {k: deque(maxlen=180) for k in ('cpu', 'ram', 'gpu', 'enc', 'dec', 'vram')}; self._ct = None; self.stop = False; self.watch = []
         self.smi = shutil.which('nvidia-smi') or (r'C:\Windows\System32\nvidia-smi.exe' if IS_WIN and Path(r'C:\Windows\System32\nvidia-smi.exe').exists() else '')
         threading.Thread(target=self._loop, name='Perf', daemon=True).start()
 
@@ -315,6 +317,8 @@ class Perf:
                 self._ct = (idle, tot)
                 self.ram_used, self.ram_total = self._ram(); self.ram = 100.0 * self.ram_used / self.ram_total if self.ram_total else 0
             except Exception: pass
+            for w in list(self.watch):                                          # V0.4.94 正在算的工作：記最多用到多少（開始運算才記，排隊、上傳不算）
+                if w['J'].get('t_start'): w['ram'] = max(w['ram'], self.ram_used); w['vram'] = max(w['vram'], float((self.gpu or {}).get('mem') or 0) * 1048576)
             if self.smi and k % 2 == 0:
                 rc, out, _e = run([self.smi, '--query-gpu=name,utilization.gpu,utilization.encoder,utilization.decoder,memory.used,memory.total,temperature.gpu,driver_version',
                                    '--format=csv,noheader,nounits'], timeout=8)
@@ -663,6 +667,8 @@ class Engine:
         'qwen3vl_8b_w4a8.safetensors': ('text_encoders', 'https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_w4a8.safetensors', 5.88e9),
         'flux-2-klein-4b-fp8.safetensors': ('diffusion_models', 'https://huggingface.co/black-forest-labs/FLUX.2-klein-4b-fp8/resolve/main/flux-2-klein-4b-fp8.safetensors', 4.0e9),
         'qwen_3_4b.safetensors': ('text_encoders', 'https://huggingface.co/Comfy-Org/z_image_turbo/resolve/main/split_files/text_encoders/qwen_3_4b.safetensors', 8.0e9),
+        'flux3-image-klein-int8-convrot.safetensors': ('diffusion_models', 'https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/main/diffusion_models/flux3-image-klein-int8-convrot.safetensors', 5.83e9),   # V0.4.94 要先在 Hugging Face 同意授權
+        'qwen3vl_4b_int8_convrot.safetensors': ('text_encoders', 'https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/main/text_encoders/qwen3vl_4b_int8_convrot.safetensors', 4.9e9),
         'flux2-vae.safetensors': ('vae', 'https://huggingface.co/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors', 0.34e9),
         'qwen_image_edit_2511_int8_convrot.safetensors': ('diffusion_models', 'https://huggingface.co/Comfy-Org/Qwen-Image-Edit_ComfyUI/resolve/main/split_files/diffusion_models/qwen_image_edit_2511_int8_convrot.safetensors', 20.4e9),
         'minimax_h3_fl2va_pruned_int8_convrot.safetensors': ('diffusion_models', 'https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors', 19.5e9),
@@ -753,6 +759,8 @@ class Engine:
                             ('gen_preset6_done', 'wf_merge_int8.json', '兩張圖合併（INT8 快）'),
                             ('gen_preset7_done', 'wf_merge3_int8.json', '三張圖合併（人物＋衣服＋場景）'),
                             ('gen_preset8_done', 'wf_lucy.json', '👗 Lucy 只換衣服（測試）'),
+                            ('gen_preset10_done', 'wf_merge_qwen21.json', '兩張圖合併（Qwen 2.1 省顯存）'),   # V0.4.94 省顯存的兩套，跟 GROK 合併同樣的功能，拿來比速度和顯存（都是縮到長邊約 960、只用內建節點）
+                            ('gen_preset11_done', 'wf_merge_flux3.json', '兩張圖合併（FLUX 3 最小）'),
                             ('gen_preset9_done', 'wf_rtx_up.json', 'NVIDIA RTX 放大到 4K')):   # V0.4.86 ✨ 做完放大到 4K：NVIDIA RTX Video Super Resolution（要先在 ComfyUI 的 Manager 裝「RTX」那一包節點）   # V0.4.52 Lucy Edit 1.1：不用遮罩，只換衣服（要先裝 Lucy-Edit-ComfyUI 擴充）   # V0.2.69 一次換衣服又換場景   # V0.2.36 圖一人物＋圖二衣服／場景／動作，跟 GROK INT8 同一個模型   # 5b：加速 LoRA 換 2511 專用、取樣 euler／simple（舊的覆蓋，備份到 _old）   # 主模型換官方 INT8 ConvRot：RTX 30 沒有 fp8 運算，int8 直接算比較快   # 快速版：拿掉每張都清記憶體的節點（模型、LoRA、步數都一樣）   # 第一次才放，之後不覆蓋
             pre = HERE / fn
             if not self.cfg.get(key) and pre.exists():
@@ -1363,7 +1371,11 @@ class Engine:
         return L
 
     def gen_wf_save(self, name, data):
+        if isinstance(data, (bytes, bytearray)) and bytes(data[:8]) == b'\x89PNG\r\n\x1a\n':   # V0.4.94 ComfyUI 存的 PNG 裡面帶著流程
+            data = comfy.png_workflow(bytes(data))
+            if not data: raise comfy.ComfyError('這張圖裡面沒有帶流程（要 ComfyUI 存出來的原圖；用 LINE 傳過、截圖的都會不見），請跟對方要 .json')
         wf = comfy.load_workflow(data)                                      # 看不懂就丟例外
+        if comfy.is_ui_format(wf): self._tpl_models(wf)                     # V0.4.94 檔案裡附的模型下載連結記下來（缺了就能自己抓）
         nm = re.sub(r'\.json$', '', str(name or 'workflow'), flags=re.I); p = self.gen_wf_path(nm)
         if p is None: raise comfy.ComfyError('檔名不對')
         if p.exists():
@@ -1410,7 +1422,7 @@ class Engine:
             if fn in seen: continue                                            # V0.4.29 同一個檔（例如兩段影片各讀一次主模型）只列一次
             seen.add(fn)
             typ, _o = comfy._spec(get(cls), inp); opts = typ if isinstance(typ, list) else (_o.get('options') if typ == 'COMBO' else None)
-            ok = None if opts is None else (fn in opts or fn.replace('/', '\\') in opts or fn.replace('\\', '/') in opts)
+            ok = None if opts is None else (fn in opts or fn.replace('/', '\\') in opts or fn.replace('\\', '/') in opts or bool(self._model_alt(fn, opts)))
             src = self.model_src(fn)
             out.append({'file': fn, 'folder': folder, 'node': cls, 'ok': ok, 'known': bool(src),
                         'size': src[2] if src else None, 'dl': {k: v for k, v in (self.dl.get(fn) or {}).items() if k != 'cancel'}})
@@ -1770,6 +1782,11 @@ class Engine:
         N = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10}
         return re.sub(r'圖\s*([1-9]|10|[一二三四五六七八九十])(?![0-9])', lambda m: f'<image{N.get(m.group(1)) or int(m.group(1))}>', str(t))
 
+    @classmethod
+    def flux3_tags(cls, t):
+        """「圖1／圖一」→ <ref_image_0>（FLUX 3 官方的多圖寫法，從 0 開始數）."""
+        return re.sub(r'<image(\d+)>', lambda m: f'<ref_image_{int(m.group(1)) - 1}>', cls.qwen21_tags(t))
+
     def _ref_inject(self, C, api, jid, fn):
         """V0.2.08 📎 參考圖：接到下一個空的圖片入口（GROK＝image2／image3，Qwen 2.1＝images.image_N），提示詞裡的「參考圖」換成「圖N」."""
         A = comfy.analyze(api); pos = A.get('pos')
@@ -1833,6 +1850,14 @@ class Engine:
         R = {}
         for r in self.db.q("SELECT wf, AVG(run_s) a, COUNT(*) n FROM gen_jobs WHERE state='done' AND run_s>0 AND cold<>1 GROUP BY wf"): R[r['wf']] = (r['a'], r['n'])
         return R
+
+    def fast_stat(self, names):
+        """🧪 幾套比速度和顯存：每套最近 10 次（不含第一次載模型的）中間值幾秒、顯存和記憶體最高多少。只看這台算的."""
+        out = []
+        for n in names:
+            L = self.db.q("SELECT run_s, vram, ram FROM gen_jobs WHERE state='done' AND wf=? AND run_s>0 AND cold<>1 AND mach IN ('local', '') ORDER BY id DESC LIMIT 10", (n,)); T = sorted(r['run_s'] for r in L)
+            if T: out.append({'wf': n, 'sec': round(T[len(T) // 2], 1), 'n': len(T), 'vram': max(r['vram'] or 0 for r in L), 'ram': max(r['ram'] or 0 for r in L)})
+        return out
 
     def cmp_rows(self):
         """比較頁的每一列：清單裡的模型（照推薦順序）＋你自己其他「一張照片改圖」的流程。附模型狀態、平均速度、說明."""
@@ -2078,7 +2103,9 @@ class Engine:
         for m in can.get('miss') or []:
             src = self.model_src(m['file']); url = str(src[1] or '') if src and len(src) > 1 else ''
             name = os.path.basename(str(m['file']).replace('\\', '/'))
-            if url.startswith('https://'): ok.append({'url': url, 'folder': str(src[0] or m.get('folder') or ''), 'name': name, 'size': int((src[2] if len(src) > 2 else 0) or m.get('size') or 0)})
+            fs = [] if url.startswith('https://') else self._need_files(h['url'], [m])[0]
+            if fs: ok.append({k: fs[0][k] for k in ('url', 'folder', 'name', 'size')})
+            elif url.startswith('https://'): ok.append({'url': url, 'folder': str(src[0] or m.get('folder') or ''), 'name': name, 'size': int((src[2] if len(src) > 2 else 0) or m.get('size') or 0)})
             else: unknown.append(m['file'])
         return ok, unknown
 
@@ -2131,6 +2158,101 @@ class Engine:
                 except Exception: cache[cls] = None
             return cache[cls]
         return get
+
+    # V0.4.94 錯誤代碼：紅字最前面〔E03〕這種，截圖就知道是哪一類。對照表在專案文件「ComfyRemote 錯誤代碼和待辦」，號碼定了就不要改
+    # （代碼, 認得的字, 你可以自己做什麼）——排前面的先比
+    ECODE = (('E01', r'👉|out of memory|記憶體不夠|OutOfMemory', '畫質改小一級，或改用「省顯存」「最小」那兩套'),
+             ('E02', r'沒有這些節點', '在那台 ComfyUI 的管理器搜尋這些名字，裝好重開；裝不了就換另一台跑'),
+             ('E12', r'同意授權|401|403', '用瀏覽器登入 Hugging Face，打開那個模型的頁面按同意，再到 設定 → ComfyUI 貼金鑰'),
+             ('E04', r'連不到|斷線|ComfyDown|Connection|timed out|逾時', '看那台的 ComfyUI 有沒有開著，開好再按重跑'),
+             ('E03', r'模型|not in list|safetensors', '到 設定 → 實驗工作區 匯入同一份檔，看缺哪個模型、貼連結'),
+             ('E05', r'沒有輸出', '流程裡沒有存檔的節點：在電腦版加一個 SaveImage 再存一次'),
+             ('E06', r'還沒選|要先選|張照片', '照片格子還有空的，補上再按開始'), ('E07', r'意外關閉|當掉', '重開那台的 ComfyUI，畫質改小再試一次'),
+             ('E08', r'硬碟|No space', '硬碟滿了：到 設定 → 模型 刪掉或封存用不到的'), ('E09', r'範本', '先更新 ComfyUI，再重抓範本'),
+             ('E10', r'size mismatch|shape|dimension|must match', '模型配錯了（主模型、文字模型、VAE、LoRA 要同一套）：把這句和流程名字截圖給 Claude'),
+             ('E11', r'No module|import', '擴充沒裝好：在管理器把它移除再裝一次，重開 ComfyUI'))
+
+    @classmethod
+    def ecode(cls, msg): return next((c for c, r, _h in cls.ECODE if re.search(r, str(msg), re.I)), 'E99')
+
+    @classmethod
+    def emsg(cls, msg):
+        """紅字：〔代碼〕原本的話 ＋ 自己可以怎麼做."""
+        c = cls.ecode(msg); h = next((h for k, _r, h in cls.ECODE if k == c), '把這一行截圖給 Claude'); return f'〔{c}〕{str(msg)[:1000]}　➡ 怎麼辦：{h}'
+
+    @staticmethod
+    def _model_alt(fn, opts):
+        """V0.4.94 別人的檔常寫「Qwen\\模型」，這台放在別的子資料夾：檔名一樣的只有一個就用它。沒有回 ''."""
+        b = os.path.basename(str(fn).replace('\\', '/')).lower(); L = [o for o in opts or [] if isinstance(o, str) and os.path.basename(o.replace('\\', '/')).lower() == b]
+        return L[0] if len(L) == 1 else ''
+
+    def _model_fix(self, prompt, get, jid):
+        """送出前：流程裡寫的模型路徑這台沒有、可是別的子資料夾有同名的 → 換成這台的路徑."""
+        for v in prompt.values():
+            for k, fn in list((v.get('inputs') or {}).items()):
+                if not isinstance(fn, str) or not fn.lower().endswith(comfy.MODEL_EXT): continue
+                typ, o = comfy._spec(get(v.get('class_type')), k); opts = typ if isinstance(typ, list) else (o.get('options') if typ == 'COMBO' else None)
+                if not opts or fn in opts: continue
+                x = self._model_alt(fn, opts)
+                if x: v['inputs'][k] = x; self.log.w(f'生圖：#{jid} 模型路徑換成這台的：{fn} → {x}')
+
+    def mdl_local(self, name, folder=''):
+        """這台的模型資料夾裡有沒有這個檔（只看 ComfyUI 的模型資料夾；清單記 30 秒）。回路徑或 None."""
+        c = self.__dict__.get('_mloc'); now = time.time()
+        if not c or now - c[0] > 30:
+            M = {}
+            D = self.mdl_dirs()
+            if D: self.cfg.get('mdl_dirs_last') == D or self.cfg.set('mdl_dirs_last', D)
+            else: D = self.cfg.get('mdl_dirs_last') or {}                       # ComfyUI 沒開：用上次問到的位置
+            for kind, ps in D.items():
+                for root in ps:
+                    for d, _s, F in os.walk(root):
+                        for f in F:
+                            if f.lower().endswith(comfy.MODEL_EXT): M.setdefault(f.lower(), []).append((kind, os.path.join(d, f)))
+            c = self._mloc = (now, M)
+        L = c[1].get(os.path.basename(str(name or '').replace('\\', '/')).lower()) or []
+        return next((p for k, p in L if k == folder), L[0][1] if L else None)
+
+    def model_link(self, fn, url, folder=''):
+        """V0.4.94 你自己貼的模型下載連結。只收 Hugging Face（其他網站多半要登入或檔名對不上）."""
+        b = os.path.basename(str(fn or '').replace('\\', '/')); u = str(url or '').strip().split('?')[0].replace('/blob/', '/resolve/')
+        if not b.lower().endswith(comfy.MODEL_EXT) or not u.startswith('https://huggingface.co/') or '/resolve/' not in u: raise comfy.ComfyError('要貼 Hugging Face 上那個檔案的連結（網址裡有 blob 或 resolve）')
+        if not u.lower().endswith(comfy.MODEL_EXT): raise comfy.ComfyError('這個連結不是模型檔（結尾要是 .safetensors 這類）')
+        if folder not in self.MDL_FOLDERS: raise comfy.ComfyError('不知道這個模型要放哪個資料夾，這一個沒辦法自動下載')
+        X = dict(self.cfg.get('model_src_x') or {}); X[b] = [folder, u, 0]; self.cfg.set('model_src_x', X); self.log.w(f'⬇ 記下模型的下載連結：{b}')
+
+    def wf_check(self, name):
+        """🧪 實驗區：匯入的流程能不能跑。每一台各看一次：缺哪些節點、哪些模型，模型怎麼來（link＝有下載連結、copy＝4080 直接跟這台拿、''＝要貼連結）."""
+        W = next((w for w in self.gen_workflows() if w['name'] == name), None)
+        if W is None: raise comfy.ComfyError(f'找不到流程「{name}」')
+        raw = self.gen_wf_load(name); pk = {str(n.get('type')): str((n.get('properties') or {}).get('cnr_id') or (n.get('properties') or {}).get('aux_id') or '') for n in raw.get('nodes') or []} if comfy.is_ui_format(raw) else {}
+        st = self.comfy_status(); M = [{'m': '', 'name': '這台', 'on': bool(st['ok']), 'C': comfy.Comfy(st['url']) if st['ok'] else None, 'gpu': (self.perf.gpu or {}).get('name') or ''}]
+        on = {x['url']: x.get('online') for x in self.helpers_status(force=True)} if self.cfg.get('helpers') else {}
+        for h in self.cfg.get('helpers') or []:
+            if isinstance(h, dict) and h.get('url'): M.append({'m': h['url'], 'name': h.get('name') or '幫手', 'on': bool(on.get(h['url'])), 'h': h, 'gpu': h.get('gpu') or ''})
+        out = []
+        for x in M:
+            r = {'m': x['m'], 'name': x['name'], 'gpu': x['gpu'], 'on': x['on'], 'nodes': [], 'miss': [], 'err': ''}; out.append(r)
+            if not x['on']: continue
+            try:
+                if x['m']:
+                    e = self.helper_can(x['h'], name, force=True); r['err'] = e['err']; bad = e['nodes']; miss = e['miss']
+                else:
+                    get = self._obj_info(x['C']); api, _A, _n = comfy._build(raw, '', '', '', get, need_image=False); api = comfy.fold_switches(api)
+                    bad = sorted({str(v.get('class_type')) for v in api.values() if v.get('_missing') or get(v.get('class_type')) is None}); miss = [m for m in self.gen_models(name, x['C']) if m['ok'] is False]
+                r['nodes'] = [{'n': b, 'pk': pk.get(b) or ''} for b in bad]
+                for m in miss:
+                    fs, _u = self._need_files(x['m'], [m]); f = fs[0] if fs else {}
+                    r['miss'].append({'file': os.path.basename(m['file'].replace('\\', '/')), 'folder': m.get('folder') or '', 'size': f.get('size') or m.get('size') or 0, 'src': 'copy' if str(f.get('url') or '').startswith('cr://') else 'link' if f else ''})
+            except Exception as ex: r['err'] = str(ex)[:200]
+        self._info_save(); T = [str(n.get('type')) for n in raw.get('nodes') or []] if comfy.is_ui_format(raw) else []; warn = []
+        if any('Everywhere' in t for t in T): warn.append('用了「無線」接線（Anything Everywhere），這邊看不到那些線。請在電腦版把它換成真的線再存一次')
+        if any(t.startswith(('workflow>', 'workflow/')) for t in T): warn.append('用了舊版的群組節點，這邊拆不開。請在電腦版對它按右鍵 → 轉回一般節點，再存一次')
+        try:
+            ad = sorted({os.path.basename(f.replace('\\', '/')) for _c, _i, f, _d in comfy.required_models(raw, self._obj_info(None)) if re.search(r'nsfw|snofs|porn', f, re.I)})
+            if ad: warn.append('裡面掛了成人向的模型：' + '、'.join(ad[:3]))
+        except Exception: pass
+        return {'name': name, 'warn': warn, 'err': W.get('err') or '', 'n_img': W.get('n_img') or 0, 'kinds': W.get('kinds') or [], 'slots': W.get('slots') or [], 'pos': W.get('pos') or '', 'outs': W.get('outputs') or [], 'vid': bool(W.get('video_out')), 'mach': out}
 
     def helper_can(self, h, wf, force=False):
         """幫手跑不跑得了這個流程：節點都有、模型都在。回 {'ok','miss':[檔],'nodes':[沒有的節點],'err'}（結果記 60 秒）."""
@@ -3541,7 +3663,9 @@ class Engine:
         for x in miss:
             fn = str(x['file']); b = os.path.basename(fn.replace('\\', '/')); src = self.model_src(fn); url = str(src[1] or '') if src and len(src) > 1 else ''
             if url and (not m or url.startswith('https://')):
-                files.append({'file': fn, 'name': b, 'folder': str(src[0] or x.get('folder') or ''), 'url': url, 'size': int((src[2] if len(src) > 2 else 0) or x.get('size') or 0)})
+                files.append({'file': fn, 'name': b, 'folder': str(src[0] or x.get('folder') or ''), 'url': url, 'size': int((src[2] if len(src) > 2 else 0) or x.get('size') or 0)}); continue
+            p = self.mdl_local(b, x.get('folder') or '') if m and (x.get('folder') or '') in self.MDL_FOLDERS else None   # V0.4.94 不知道網址、可是這台有 → 幫手直接跟這台拿
+            if p: files.append({'file': fn, 'name': b, 'folder': x['folder'], 'url': 'cr://model', 'size': os.path.getsize(p)})
             else: unk.append(b)
         return files, unk
 
@@ -4635,6 +4759,8 @@ class Engine:
 
     def _gen_job(self, J):
         jid = J['id']; t = self.task('gen', f'🎨 #{jid} {J["prompt"][:40]}'); t0 = time.time(); C = None
+        W = {'J': J, 'vram': 0.0, 'ram': 0.0}
+        if not J.get('helper'): getattr(self.perf, 'watch', []).append(W)
         try: jl = self._joblog_start(J)
         except Exception: jl = None; self.log.err('工作紀錄')
         try:
@@ -4709,6 +4835,8 @@ class Engine:
                     if src and isinstance(src.get('inputs', {}).get('image'), list):   # 照第一張的前處理（例如縮到同樣像素數）也做一份，兩張大小一致
                         prompt[k + 's'] = {'class_type': src['class_type'], 'inputs': dict(src['inputs'], image=[k, 0]), '_meta': {'title': '尾幀縮放'}}; k = k + 's'
                     prompt[tgt]['inputs'][x['input']] = [k, 0]
+            try: self._model_fix(prompt, get_, jid)
+            except Exception: self.log.err('換模型路徑')
             try: self._people_inject(C, prompt, jid)
             except Exception as ex: self.log.w(f'生圖：#{jid} 人物庫帶入失敗（照原本的跑）：{ex}')
             if J.get('ref') and (self.data / 'inputs' / J['ref']).is_file():
@@ -4718,6 +4846,9 @@ class Engine:
                 for k, v in prompt.items():
                     if v.get('class_type') == 'TextEncodeQwenImage21' and any(x.startswith('images.image_') and x != 'images.image_1' for x in v['inputs']) and isinstance(v['inputs'].get('prompt'), str):
                         v['inputs']['prompt'] = self.qwen21_tags(v['inputs']['prompt'])
+                if any(v.get('class_type') == 'ReferenceMultiLatent' and 'images.image1' in v['inputs'] for v in prompt.values()):   # V0.4.94 FLUX 3
+                    for v in prompt.values():
+                        if v.get('class_type') == 'CLIPTextEncode' and isinstance(v['inputs'].get('text'), str): v['inputs']['text'] = self.flux3_tags(v['inputs']['text'])
             except Exception as ex: self.log.w(f'生圖：#{jid} 圖片標記轉換失敗（照原本的跑）：{ex}')
             if J.get('mask') and img and (self.data / 'inputs' / J['mask']).is_file():   # 🖌 只改塗到的地方：模型照常改整張，最後只把塗到的範圍貼回原圖（其他地方一個像素都不動）
                 mk = C.upload('cr_' + J['mask'], (self.data / 'inputs' / J['mask']).read_bytes())
@@ -4816,6 +4947,7 @@ class Engine:
             dur = time.time() - t0; kind = '段影片' if J.get('nseg') or J.get('seg') else '張'
             self.db.x("UPDATE gen_jobs SET state='done', msg=?, outs=?, dur=?, t1=?, run_s=?, t_start=?, cold=?, out_w=?, out_h=? WHERE id=?",
                       (f'{len(outs)} {"支影片" if any(self.is_video_name(o) for o in outs) else "張"}', json.dumps(outs), dur, time.time(), run_s, ts, cold, ow, oh, jid))
+            if W['ram']: self.db.x('UPDATE gen_jobs SET vram=?, ram=? WHERE id=?', (W['vram'], W['ram'], jid))
             try: self.db.x('UPDATE gen_jobs SET prof=? WHERE id=?', (json.dumps({k: round(v, 2) for k, v in (J.get('_prof') or {}).items() if k}), jid))
             except Exception: pass
             try:
@@ -4956,13 +5088,14 @@ class Engine:
                         self.done(t, 'stop', f'顯存不夠，長邊退到 {nxt}'); return
             if not isinstance(ex, comfy.ComfyError): self.log.err(f'生圖 #{jid}')
             else: self.log.w(f'生圖：#{jid} 失敗：{msg}')
-            try: self.db.x("UPDATE gen_jobs SET state='fail', msg=?, dur=?, t1=? WHERE id=?", (msg[:1000], time.time() - t0, time.time(), jid))
+            try: self.db.x("UPDATE gen_jobs SET state='fail', msg=?, dur=?, t1=? WHERE id=?", (self.emsg(msg), time.time() - t0, time.time(), jid))
             except Exception: pass
             self.done(t, 'fail', msg[:200])
             if '👉' in msg and C is not None:                                 # 記憶體不夠失敗：清一次，後面排隊的才有機會
                 try: C.free(); setattr(self, '_last_wf_h' if J.get('helper') else '_last_wf', None)
                 except Exception: pass
         finally:
+            if W in getattr(self.perf, 'watch', []): self.perf.watch.remove(W)
             self.gen_active.pop(jid, None); self.mem[str(J.get('helper') or '')] = {'t': time.time(), 'n': 0}
             self._dsp_leave(J, J.get('_run_s') or 0)                         # V0.4.87 🚦 跟中央講這個做完了（後面還有就接著等，沒有就讓給別人）
             if self.gen_q: self.log.w(f'生圖：#{jid} 結束，接著做排隊的 {len(self.gen_q)} 個')

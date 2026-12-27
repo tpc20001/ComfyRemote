@@ -248,9 +248,16 @@ class WebServer:
 
     def _send(self, c, r, head=False):
         H = {'Content-Type': r.ctype, 'Connection': 'close', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store'}
-        H.update(r.headers); H['Content-Length'] = str(len(r.body))
+        F = getattr(r, 'file', None); H.update(r.headers); H['Content-Length'] = str(F[2] if F else len(r.body))
         c.sendall((f'HTTP/1.1 {r.code} {REASON.get(r.code, "OK")}\r\n' + ''.join(f'{k}: {v}\r\n' for k, v in H.items()) + '\r\n').encode('latin-1', 'replace'))
-        if not head: c.sendall(r.body)
+        if head: return
+        if not F: return c.sendall(r.body)
+        with open(F[0], 'rb') as f:                                                # 大檔一塊一塊送，不整個讀進記憶體（多快由收的那邊控制，最快 80 MB/s）
+            f.seek(F[1]); n = F[2]; c.settimeout(120)
+            while n > 0 and not self.stop:
+                b = f.read(min(n, 1 << 20))
+                if not b: break
+                c.sendall(b); n -= len(b)
 
     # ---- 登入（PIN：錯 5 次鎖 5 分鐘；登入後給 token，存在 cookie）
     def authed(self, req):
@@ -415,6 +422,13 @@ class WebServer:
         try:
             if req.method == 'POST':
                 d = req.json() or {}; return jresp(E.hwork_report(d.get('key'), d.get('id'), d.get('data') or d))
+            if req.q('get') == 'model':                                             # V0.4.94 幫手缺的模型、這台有：直接跟這台拿（要密語；只給 ComfyUI 模型資料夾裡的模型檔）
+                if not same(req.q('key') or '', E.helper_key()): return jresp({'ok': False, 'message': '密語不對'}, 403)
+                p = E.mdl_local(req.q('name'), req.q('folder'))
+                if not p or not os.path.isfile(p): return Resp(404, b'not found', 'text/plain')
+                size = os.path.getsize(p); rg = re.match(r'bytes=(\d+)-(\d*)', req.headers.get('range') or ''); a = int(rg.group(1)) if rg else 0
+                if a >= size: return Resp(416, b'', 'application/octet-stream', {'Content-Range': f'bytes */{size}'})
+                b = min(int(rg.group(2)), size - 1) if rg and rg.group(2) else size - 1; r = Resp(206 if rg else 200, b'', 'application/octet-stream', {'Content-Range': f'bytes {a}-{b}/{size}'} if rg else {}); r.file = (p, a, b - a + 1); return r
             if req.q('get') == 'helper': return jresp(E.hwork_src(req.q('key')))     # V0.4.83 小程式自己更新：跟這邊要新版的自己
             return jresp(E.hwork_take(req.q('key'), req.q('hv'), req.q('hs'), req.q('host'), req.q('nu')))
         except Exception as ex: return jresp({'ok': False, 'message': str(ex)}, 403)
@@ -739,6 +753,19 @@ class WebServer:
             elif a in ('upscale', 'interp'): ids, m = E.gen_post(jid, d.get('idx') or 0, a, '手機'); r = {'ok': True, 'ids': ids, 'message': m + '，做好在歷史紀錄'}
             else: return jresp({'ok': False, 'message': '不認得的動作'}, 400)
             E.log.w(f'📱 手機：生圖 {a} #{jid}'); self._gen_refresh(); return jresp(r)
+        except Exception as ex: return self._gen_err(ex)
+
+    def api_wf_lab(self, req):   # V0.4.94 🧪 實驗區：檢查匯入的流程、貼模型連結
+        d = req.json() or {}
+        try:
+            E = self.E()
+            if d.get('a') == 'link': E.model_link(d.get('file'), d.get('url'), str(d.get('folder') or ''))
+            if d.get('a') == 'stat': return jresp({'ok': True, 'items': E.fast_stat([str(x) for x in d.get('names') or []][:8])})
+            if d.get('a') == 'del':                                                 # 只搬到 workflows\\_old，找得回來
+                p = E.gen_wf_path(str(d.get('wf') or ''))
+                if not p or not p.exists(): return jresp({'ok': False, 'message': '找不到這個流程'})
+                bk = E.data / 'workflows' / '_old'; bk.mkdir(exist_ok=True); p.replace(bk / f'{p.stem}_{time.strftime("%Y%m%d_%H%M%S")}.json'); self._gen_refresh(); return jresp({'ok': True, 'message': '拿掉了（搬到 workflows\\_old）'})
+            return jresp(dict(E.wf_check(str(d.get('wf') or '')), ok=True))
         except Exception as ex: return self._gen_err(ex)
 
     def api_gen_wf(self, req):

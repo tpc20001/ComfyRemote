@@ -7,7 +7,7 @@
 # ・之後會跟著 3060 的 ComfyRemote 自己更新，不用再手動換這個檔。
 # 只用 Python 內建的東西，不用另外裝套件。用法（整行在手機「🖥 兩台GPU」頁最下面，一鍵複製）：
 #   .\python_embeded\python.exe -s helper.py --cr <3060 的 ComfyRemote 網址> --key <通關密語>
-VER = '0.4.92'
+VER = '0.4.94'
 import argparse, hashlib, json, os, re, shutil, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 UA = 'ComfyRemote-helper/' + VER
@@ -192,7 +192,8 @@ def do_job(a, models, job):
     try:
         for i, f in enumerate(files):
             name = safe(os.path.basename(str(f.get('name') or '').replace('\\', '/'))); folder = safe(f.get('folder')); url = str(f.get('url') or '')
-            if not name or not folder or not url.startswith(('https://', LOCAL)) or not name.lower().endswith(OK_EXT):
+            if url == 'cr://model': url = a.cr.rstrip('/') + '/api/hwork?' + urllib.parse.urlencode({'get': 'model', 'key': a.key, 'folder': folder, 'name': name})   # 3060 有這個檔：直接跟它拿
+            if not name or not folder or not url.startswith(('https://', LOCAL, a.cr.rstrip('/') + '/api/hwork?get=model')) or not name.lower().endswith(OK_EXT):
                 bad.append((name or '?', '這個檔的資料不對，不下載', True)); continue
             dest = os.path.join(models, folder, name)
             if os.path.commonpath([os.path.abspath(models), os.path.abspath(dest)]) != os.path.abspath(models):
