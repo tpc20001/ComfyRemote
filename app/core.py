@@ -2252,6 +2252,19 @@ class Engine:
             raw[str(node)].setdefault('_meta', {})['cr_pos'] = str(field)
         t = p.with_suffix('.tmp'); t.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding='utf-8'); os.replace(str(t), str(p)); self.wf_cache.pop(p.name, None)
 
+    def wf_title(self, name, i, title):
+        """V0.4.96 照片格子改名（例如「人物」「衣服」）：記在流程檔裡."""
+        p = self.gen_wf_path(name); title = re.sub(r'\s+', ' ', str(title or '')).strip()[:20]
+        if p is None or not p.exists() or not title: raise comfy.ComfyError('名字不能空的')
+        wf = self.gen_wf_load(name); api = comfy.ui_to_api(wf, self._obj_info(None)) if comfy.is_ui_format(wf) else wf; K = comfy.analyze(api)['image']; i = int(i)
+        if not 0 <= i < len(K): raise comfy.ComfyError('找不到這一格，按「再檢查」')
+        raw = json.loads(p.read_bytes().decode('utf-8-sig'))
+        if comfy.is_ui_format(raw):
+            if not isinstance(raw.get('extra'), dict): raw['extra'] = {}
+            raw['extra'].setdefault('cr_title', {})[K[i]] = title
+        else: raw[K[i]].setdefault('_meta', {})['title'] = title
+        t = p.with_suffix('.tmp'); t.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding='utf-8'); os.replace(str(t), str(p)); self.wf_cache.pop(p.name, None)
+
     def _wf_boxes(self, wf): return comfy.text_boxes(comfy.ui_to_api(wf, self._obj_info(None)) if comfy.is_ui_format(wf) else wf)
 
     def ecodes(self):
@@ -2314,6 +2327,9 @@ class Engine:
         try:
             api = comfy.ui_to_api(raw, self._obj_info(None)) if comfy.is_ui_format(raw) else raw; cur = comfy.analyze(api)['pos']
             box = [{'n': k, 't': t, 'title': tt[:40], 's': v.strip()[:60], 'on': cur is not None and (k, t) == tuple(cur)} for k, t, tt, v in comfy.text_boxes(api)][:12]
+            LI = {k for k, n in api.items() if n.get('class_type') == 'LoadImage'}
+            if any(n.get('class_type') == 'LoadImageMask' for n in api.values()) or any(comfy.is_link(v) and str(v[0]) in LI and v[1] == 1 for n in api.values() for v in (n.get('inputs') or {}).values()): warn.append('這個流程要先在照片上塗遮罩（要改的地方），手機這邊還不能塗給它：結果可能沒改到，或整張都改')
+            if 'cr_save' in api: warn.append('檔案裡沒有認得的存檔節點，已經自己補一個')
             if any(isinstance(v, str) and re.match(r'[A-Za-z]:[\\/]', v) for n in api.values() for v in (n.get('inputs') or {}).values()): warn.append('裡面寫死了別人電腦上的資料夾位置，那個節點在這台多半會失敗')
         except Exception: pass
         try:

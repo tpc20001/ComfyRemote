@@ -1243,6 +1243,12 @@ def t_need(E, F, call, tok, wp):
     r = lab(a='pos', n=B[1]['n'], t=B[1]['t']); assert r['ok'] and [x['on'] for x in r['boxes']] == [False, True], r['boxes']
     ap, _i = comfy.prepare(E.gen_wf_load('朋友的'), prompt='換這個', get_info=E._obj_info(None)); assert ap[B[1]['n']]['inputs']['text'] == '換這個' and ap[B[0]['n']]['inputs']['text'].startswith('first'), ap
     assert lab(a='pos', n='99', t='text').get('ok') is False
+    # V0.4.96 沒有存檔節點自己補、照片格子改名、要遮罩的先提醒
+    uc = json.loads(json.dumps(ui)); uc['nodes'] = uc['nodes'][:3]; uc['links'] = uc['links'][:2]; uc['nodes'][2]['outputs'][0]['links'] = []; assert imp(uc)['ok']; r = lab(); assert r['outs'] and any('自己補' in x for x in r['warn']), r
+    ap, _i = comfy.prepare(E.gen_wf_load('朋友的'), get_info=E._obj_info(None)); assert ap['cr_save']['class_type'] == 'SaveImage' and ap['cr_save']['inputs']['images'] == ['3', 0] and '1' in ap, ap
+    assert comfy.analyze({'1': {'class_type': 'VAEDecode', 'inputs': {}}, '2': {'class_type': 'MyVideoOut', 'inputs': {'images': ['1', 0]}}})['outputs'] == []
+    ua = {str(i): {'class_type': 'LoadImage', 'inputs': {'image': 'a.png'}} for i in (1, 2)}; ua['3'] = {'class_type': 'SaveImage', 'inputs': {'images': ['1', 0], 'b': ['2', 0], 'mask': ['1', 1], 'filename_prefix': 'x'}}
+    assert imp(ua)['ok'] and any('遮罩' in x for x in lab()['warn']); r = lab(a='slot', i=1, title=' 衣服 '); assert r['ok'] and r['slots'][1] == '衣服' and lab(a='slot', i=5, title='x').get('ok') is False and lab(a='slot', i=0, title=' ').get('ok') is False, r
     e0 = E._hf_find; E._hf_find = lambda repo, rev, fn: f'https://huggingface.co/{repo}/resolve/{rev}/sub/{fn}'; assert lab(a='link', file='lab_z.safetensors', folder='vae', url='https://huggingface.co/a/b/tree/main')['ok'] and E.model_src('lab_z.safetensors')[1] == 'https://huggingface.co/a/b/resolve/main/sub/lab_z.safetensors'; E._hf_find = e0
     G = {'o': bytes(1024), 'p': bytes([90] * 1024), 'q': bytes([90] * 1000 + [140] * 24)}; g0 = E._gray32; E._gray32 = lambda p: G.get(p); assert '全黑' in E.out_warn('o', 'p') and '一樣' in E.out_warn('p', 'p') and not E.out_warn('q', 'p') and not E.out_warn('zz'); E._gray32 = g0
     J9 = {'id': -9, 't_start': 1}; W9 = {'J': J9, 'vram': 0.0, 'ram': 0.0}; E.gen_active[-9] = J9; threading.Timer(0.4, lambda: E.gen_active.pop(-9, None)).start(); E._hwatch(W9, hu, 0.1); assert W9['vram'] > 0, W9

@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.4.96",
+  "date": "2026-12-28",
+  "items": [
+   "匯入的流程沒有存檔節點：自己補一個，不用回電腦版改|Imported workflows without a save node get one automatically",
+   "照片格子可以改名字（例如人物、衣服）|Rename photo slots",
+   "流程要塗遮罩的，匯入時先提醒|Warns when a workflow needs a painted mask"
+  ]
+ },
+ {
   "version": "0.4.95",
   "date": "2026-12-28",
   "items": [

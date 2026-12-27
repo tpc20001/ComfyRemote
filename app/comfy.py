@@ -422,7 +422,7 @@ def ui_to_api(ui, get_info=None):
             nm = (inp.get('widget') or {}).get('name') or inp.get('name')
             if r is None: continue
             inputs[nm] = [r[0], r[1]]
-        api[nid] = {'class_type': t, 'inputs': inputs, '_meta': {'title': n.get('title') or t}}
+        api[nid] = {'class_type': t, 'inputs': inputs, '_meta': {'title': str(((ui.get('extra') or {}).get('cr_title') or {}).get(nid) or n.get('title') or t)}}
         if str((ui.get('extra') or {}).get('cr_pos') or '').startswith(nid + '|'): api[nid]['_meta']['cr_pos'] = ui['extra']['cr_pos'].split('|', 1)[1]   # V0.4.95 你自己選的「打字的框」
         if missing: api[nid]['_missing'] = True
     for n in ui.get('nodes') or []:                                         # V0.4.26 子圖插座沒值：拿同一個子圖輸入接到的那個欄位的值（或線）
@@ -475,6 +475,23 @@ def _upstream_text(api, link, avoid=None, depth=6, prefer='positive'):
     return None
 
 
+def _auto_save(api, keys):
+    """V0.4.96 整個流程沒有認得的存檔節點：自己補一個 SaveImage，接在不認得的「存檔／預覽」節點前面，沒有就接在最後一個解碼節點。影片的不補（會變成一堆圖）."""
+    if any('video' in str(api[k].get('class_type')).lower() for k in keys): return []
+    src = None
+    for k in keys:
+        c = str(api[k].get('class_type')).lower(); L = (api[k].get('inputs') or {})
+        if 'save' in c or 'preview' in c:
+            src = next((L[i] for i in ('images', 'image') if is_link(L.get(i))), src)
+    if src is None:
+        used = {str(v[0]) for n in api.values() for v in (n.get('inputs') or {}).values() if is_link(v)}
+        D = [k for k in keys if api[k].get('class_type') in ('VAEDecode', 'VAEDecodeTiled') and k not in used]
+        if D: src = [D[-1], 0]
+    if src is None: return []
+    api['cr_save'] = {'class_type': 'SaveImage', 'inputs': {'images': list(src), 'filename_prefix': 'ComfyRemote'}, '_meta': {'title': '自動補的存檔'}}
+    return ['cr_save']
+
+
 def analyze(api):
     """找出：讀圖節點、提示詞欄位（正／負）、種子、輸出節點."""
     keys = sorted(api.keys(), key=_nid_key)
@@ -508,6 +525,7 @@ def analyze(api):
     seeds = [(k, s) for k in keys for s in ('seed', 'noise_seed') if isinstance((api[k].get('inputs') or {}).get(s), int)]
     outs = [k for k in keys if api[k].get('class_type') in STD_OUTPUTS]
     if not outs: outs = [k for k in keys if api[k].get('class_type') in MORE_OUTPUTS]
+    if not outs: outs = _auto_save(api, keys)
     if any(api[k].get('class_type') != 'PreviewImage' for k in outs): outs = [k for k in outs if api[k].get('class_type') != 'PreviewImage']   # 有存檔節點：預覽（例如骨架圖）不算結果
     return {'image': imgs, 'kinds': [_media_kind(api[k].get('class_type')) for k in imgs], 'pos': pos, 'neg': neg, 'seeds': seeds, 'outputs': outs}
 
