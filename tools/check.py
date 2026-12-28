@@ -948,6 +948,15 @@ def t_dsp(E, F, img, call, tok):
         ST['hold'].clear(); assert all(done(i) and job(i)['state'] == 'done' for i in (s1, s2, s3)) and until(lambda: GI().get('q') == 0 and GI()['state'] == 'idle'), '放行：自己接著做完'
         # 自己的暫停：報 q、報是誰（不報 wait，免得別人白白讓出顯示卡）；調度按繼續 → 自己解開；在這邊又按暫停 → 停；再按一次繼續（編號變大）→ 又解開
         ST['enabled'] = True; assert until(lambda: dsplink.btn()['mode'] == 'central')
+        # V0.4.98 通知 10：正在算的時候中央說 go＝false → 讓它做完；再加 now＝1 → 馬上停、放回排隊、不算失敗，放行後自己重跑
+        F.STATE['step_sec'] = 1.2; (w1,) = E.gen_add('GROK 改圖', 'dspW', img); assert until(lambda: (E.gen_active.get(w1) or {}).get('dsp') == 'run' and job(w1)['t_start']), tuple(job(w1))
+        ST['go']['gen_image'] = False; assert until(lambda: not D.go('gen_image')); time.sleep(1.5); assert w1 in E.gen_active and not E.gen_active[w1].get('cancel') and not dsplink.now('gen_image'), '沒說馬上停就讓它做完'
+        ST['now']['gen_image'] = 1; D.poke(); t9 = time.time(); assert until(lambda: job(w1)['state'] == 'wait' or (E.gen_active.get(w1) or {}).get('dsp') == 'wait', 8), tuple(job(w1)); assert time.time() - t9 < 6, time.time() - t9
+        F.STATE['step_sec'] = 0.1; time.sleep(2.5); assert job(w1)['state'] in ('wait', 'run') and (E.gen_active.get(w1) or {}).get('dsp') != 'run', tuple(job(w1))
+        ST['now'].clear(); ST['go']['gen_image'] = True; assert done(w1) and job(w1)['state'] == 'done', tuple(job(w1)); F.STATE['step_sec'] = 0.35
+        import sdcpp; sd = sdcpp.SDCPP(E); pr = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); sd.job = {'id': 1}; sd.proc = pr; sd0 = E.__dict__.get('_sd'); E._sd = sd; dsplink.sd_state('run')
+        ST['go']['gen_stable'] = False; ST['now']['gen_stable'] = 1; assert until(lambda: sd.job.get('again') and pr.poll() is not None), 'Stable 也要馬上停'; assert not sd.yield_now(); dsplink.sd_state('idle'); ST['now'].clear(); ST['go'].pop('gen_stable'); E._sd = sd0
+        ST['now']['dl_model'] = 1; ST['go']['dl_model'] = False; assert until(lambda: E._dsp_held('dl_model')); ST['now'].clear(); ST['go'].pop('dl_model'); assert until(lambda: not E._dsp_held('dl_model'))
         call('/api/bgctl', {'a': 'pause', 'k': 'gen'}, tok=tok); (u1,) = E.gen_add('GROK 改圖', 'dspU', img)
         assert until(lambda: GI().get('q') == 1 and '使用者在手機按了暫停' in GI().get('block', '')) and GI()['state'] == 'idle' and len(GI()['block']) <= 40, GI()
         assert '手機' in call('/api/gen', tok=tok)['pby'] and job(u1)['state'] == 'wait'

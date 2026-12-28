@@ -329,7 +329,7 @@ class Perf:
                 rc, out, _e = run([self.smi, '--query-gpu=name,utilization.gpu,utilization.encoder,utilization.decoder,memory.used,memory.total,temperature.gpu,driver_version',
                                    '--format=csv,noheader,nounits'], timeout=8)
                 try:
-                    p = [x.strip() for x in out.strip().splitlines()[0].split(',')] if rc == 0 and out.strip() else None
+                    p = max(([x.strip() for x in l.split(',')] for l in out.strip().splitlines()), key=lambda q: float(q[5])) if rc == 0 and out.strip() else None   # 兩張卡：看顯存大的那張
                     self.gpu = {'name': p[0], 'util': float(p[1]), 'enc': float(p[2]), 'dec': float(p[3]), 'mem': float(p[4]), 'mem_t': float(p[5]), 'temp': float(p[6]), 'drv': p[7]} if p else None
                 except Exception: self.gpu = None
             g = self.gpu or {}
@@ -1639,7 +1639,7 @@ class Engine:
             os.replace(str(part), str(dst)); D.update(state='done', msg=f'好了（{fmt_b(got)}）'); self._dl_pend(D['file'], False); dspwork.dl_log(self, got - g0, time.time() - t0_)
             self._models_changed(); self.done(t, 'done', fmt_b(got)); self.log.w(f'⬇ 下載好了：{dst}（{fmt_b(got)}）')
         except InterruptedError:
-            if D.pop('held', None) and not D.get('cancel') and not self.stop_all: D.update(state='wait', msg='🚦 在效能調度按了「先停」，放行後接著下載'); self.done(t, 'stop', '先停'); return
+            if D.pop('held', None) and not D.get('cancel') and not self.stop_all: D.update(state='wait', msg='🚦 效能調度請它先停，放行後接著下載'); self.done(t, 'stop', '先停'); return
             D.update(state='stop', msg='已停（下次按會接著下載）'); D.pop('cancel', None); self.done(t, 'stop', '已停')
         except Exception as ex:
             n = int(D.get('tries') or 0) + 1; D['tries'] = n
@@ -2012,7 +2012,7 @@ class Engine:
         """這台幫手自己的下載，在效能調度被按了「先停」嗎（dl_model_4080）."""
         try:
             import dsplink
-            c = dict(dsplink._helpers(self, dsplink._S.get('D'))).get(str(url or '')); return bool(c) and dsplink.held('dl_model_' + c)
+            c = dict(dsplink._helpers(self, dsplink._S.get('D'))).get(str(url or '')); return bool(c) and (dsplink.held('dl_model_' + c) or dsplink.now('dl_model_' + c))
         except Exception: return False
 
     def helper_dl_stop(self, url, jid=''):
@@ -4094,7 +4094,7 @@ class Engine:
     def _dsp_held(self, aid):
         try:
             import dsplink
-            return dsplink.held(aid)
+            return dsplink.held(aid) or dsplink.now(aid)
         except Exception: return False
 
     def _dsp_rest(self, J, sec):

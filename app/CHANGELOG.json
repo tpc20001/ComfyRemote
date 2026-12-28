@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.4.99",
+  "date": "2026-12-28",
+  "items": [
+   "效能調度說「馬上停」（1060 在忙、實驗室先用）：正在算的馬上停、放回排隊，放行後自己重跑，不算失敗|Dispatcher 'stop now' is honoured immediately; the job is requeued and rerun",
+   "一台電腦有兩張顯示卡（3060＋1080）：用量看顯存大的那張|With two GPUs, usage is read from the one with more VRAM"
+  ]
+ },
+ {
   "version": "0.4.98",
   "date": "2026-12-28",
   "items": [

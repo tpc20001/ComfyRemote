@@ -371,6 +371,9 @@ class SDCPP:
                     elif re.search(r'load|loading', s, re.I) and not J.get('step'): J['msg'] = '載入模型…'
             rc = p.wait()
             if J.get('stop'): raise InterruptedError
+            if J.pop('again', None):                                            # V0.4.98 效能調度叫它馬上停：放回最前面，放行後重跑
+                with self.lock: self.q.insert(0, J)
+                J.update(state='wait', msg='🚦 效能調度請它馬上停，放行後自己重跑', pct=None); self.E.done(t, 'stop', '效能調度叫停，放回排隊'); return
             if rc != 0 or not raw.is_file(): raise RuntimeError(friendly('\n'.join(L[-15:])))
             secs = time.time() - t_start; fin = raw
             if vid:
@@ -394,6 +397,15 @@ class SDCPP:
         finally:
             try: (self.home / 'in.png').unlink()
             except Exception: pass
+
+    def yield_now(self):
+        """V0.4.98 中央說要馬上停（now＝1）：正在算的停掉、放回排隊最前面。回有沒有停到."""
+        J, p = self.job, self.proc
+        if not J or not p or p.poll() is not None or J.get('stop') or J.get('again'): return False
+        J['again'] = True
+        try: p.terminate()
+        except Exception: pass
+        return True
 
     def act(self, d):
         a = d.get('a')

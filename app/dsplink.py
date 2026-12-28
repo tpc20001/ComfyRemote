@@ -248,6 +248,23 @@ def held(aid):
     except Exception: return False
 
 
+def now(aid):
+    """V0.4.98（TikLive 通知 10）中央說「馬上停」：go＝false 而且 now＝1（1060 在忙、實驗室先用、這張卡調成 0%）."""
+    d = _S.get('D')
+    try: return bool(d is not None and d.mode() == 'central' and d._a(aid).get('now') and not d.go(aid))
+    except Exception: return False
+
+
+def _stop_now(E, d):
+    """正在算的馬上停、放回排隊最前面，放行後重跑（不算失敗）。圖和影片算到一半沒辦法暫停，只能停掉重來."""
+    for jid, J in list(E.gen_active.items()):
+        if J.get('dsp') != 'run' or not J.get('dsp_a') or J.get('cancel'): continue
+        aid = J['dsp_a'] + _lane(E, J, d)[0]
+        if now(aid): J['requeue'] = True; J['cancel'] = True; E.log.w(f'🚦 效能調度：#{jid} 要馬上停（{_why(d, aid)}）→ 放回排隊，放行後重跑')
+    s = E.__dict__.get('_sd')
+    if _S.get('sd') == 'run' and s is not None and now('gen_stable') and s.yield_now(): E.log.w('🚦 效能調度：⚡ Stable 要馬上停 → 放回排隊，放行後重跑')
+
+
 def active():
     """要不要照中央排一下：中央在管，或有任何一個被按了先停（總開關關著也算）."""
     d = _S.get('D')
@@ -271,6 +288,7 @@ def tick():
     E = _E(); d = _S.get('D')
     if E is None or d is None or getattr(E, 'stop_all', False): return
     if not (d.ready() and d.linked()): procs.set_cap(100); return
+    _stop_now(E, d)
     ids = list(d.mine); lab = _S.setdefault('lab', {}); SEEN = dict(E.cfg.get('dsp_forced') or {}); ch = False
     for aid in ids:
         f = d.forced(aid); old = SEEN.get(aid)
@@ -426,7 +444,7 @@ def _dl_row(E):
             o['state'] = 'run'; sz = sum(float(v.get('size') or 0) for v in R); got = sum(float(v.get('got') or 0) for v in R)
             if sz > 0: o['prog'] = int(max(0, min(100, got * 100 / sz)))
             o['note'] = f'{len(R)} 個檔'
-        elif held('dl_model'): o['state'] = 'wait' if o['q'] else 'idle'
+        elif held('dl_model') or now('dl_model'): o['state'] = 'wait' if o['q'] else 'idle'
         elif q and E.bg_hold('dl'): o['block'] = E.bg_by('dl')[:40]
         elif q and all(v.get('state') == 'retry' for v in L if v.get('state') in ('wait', 'retry')): o['block'] = '網路斷了 等一下自己再試'
         elif q: o['state'] = 'wait'

@@ -25,7 +25,13 @@ def _open(paths=None):
         try: L = ctypes.CDLL(p); break
         except OSError: continue
     else: raise OSError('沒有 nvml')
-    _ok(L.nvmlInit_v2()); h = ctypes.c_void_p(); _ok(L.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(h))); _S.update(lib=L, h=h)
+    _ok(L.nvmlInit_v2()); n = ctypes.c_uint(1); L.nvmlDeviceGetCount_v2(ctypes.byref(n)); best = None
+    for i in range(max(1, n.value)):                                            # 一台兩張卡（3060＋1080）：看顯存大的那張，生圖用的是它
+        h = ctypes.c_void_p(); m = Mem2(); m.version = ctypes.sizeof(Mem2) | (2 << 24)
+        if L.nvmlDeviceGetHandleByIndex_v2(i, ctypes.byref(h)) or L.nvmlDeviceGetMemoryInfo_v2(h, ctypes.byref(m)): continue
+        if best is None or m.total > best[0]: best = (m.total, h)
+    if best is None: raise OSError('沒有顯示卡')
+    _S.update(lib=L, h=best[1])
 
 
 def read(paths=None):
