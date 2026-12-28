@@ -7,8 +7,8 @@
 # ・之後會跟著 3060 的 ComfyRemote 自己更新，不用再手動換這個檔。
 # 只用 Python 內建的東西，不用另外裝套件。用法（整行在手機「🖥 兩台GPU」頁最下面，一鍵複製）：
 #   .\python_embeded\python.exe -s helper.py --cr <3060 的 ComfyRemote 網址> --key <通關密語>
-VER = '0.5.03'
-import argparse, hashlib, json, os, re, shutil, socket, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+VER = '0.5.04'
+import argparse, hashlib, io, json, os, re, shutil, socket, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, zipfile
 
 UA = 'ComfyRemote-helper/' + VER
 ME = os.path.abspath(__file__)
@@ -290,7 +290,7 @@ def clean(models, files, now=None):
     base = os.path.dirname(os.path.realpath(models)); ok = []; n = 0; bad = []; now = now or time.time()
     for f in files:
         k = str(f.get('k') or ''); nm = str(f.get('f') or ''); sub = str(f.get('s') or '').replace('\\', '/').strip('/')
-        if k not in ('input', 'output', 'temp') or not nm or nm != os.path.basename(nm.replace('\\', '/')) or '..' in sub.split('/') or ':' in sub + nm or not nm.lower().endswith(MEDIA) or (k == 'input' and not nm.startswith('cr_')):
+        if k not in ('input', 'output', 'temp') or not nm or nm != os.path.basename(nm.replace('\\', '/')) or '..' in sub.split('/') or ':' in sub + nm or not (nm.lower().endswith(MEDIA) or (k == 'output' and sub == 'ComfyRemote_pose' and nm.lower().endswith('.json'))) or (k == 'input' and not nm.startswith('cr_')):
             ok.append(f); continue                                    # 不該刪的：不刪，也不要再問
         wait = False                                                  # 兩個地方都找：run_helper.bat 用的 _work，和 ComfyUI 自己的資料夾
         for root in (os.path.join(os.path.dirname(ME), '_work', {'input': 'in', 'output': 'out'}.get(k, k)), os.path.join(base, k)):
@@ -354,6 +354,41 @@ def auto_path():
     return os.path.join(d, AUTO) if os.environ.get('APPDATA') and os.path.isdir(d) else ''
 
 
+CN_REPO = 'Fannovel16/comfyui_controlnet_aux'; _INST = {'on': False}
+
+
+def cn_install(a, models, get=None, pip=None):
+    """V0.5.04 手機按了「幫 4080 裝抓骨架的節點」：下載 → 放進 custom_nodes → 裝它要的套件。只裝這一個，名字寫死。原本有同名的先改名備份。"""
+    base = os.path.dirname(os.path.realpath(models)); cn = os.path.join(base, 'custom_nodes')
+    if not os.path.isfile(os.path.join(base, 'main.py')) or not os.path.isdir(cn): return False, '找不到這台 ComfyUI 的 custom_nodes 資料夾'
+    dst = os.path.join(cn, CN_REPO.split('/')[1]); tmp = os.path.join(cn, '.cr_tmp'); shutil.rmtree(tmp, ignore_errors=True)
+    get = get or (lambda u: urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': UA}), timeout=120, context=CTX).read())
+    try:
+        z = zipfile.ZipFile(io.BytesIO(get(f'https://codeload.github.com/{CN_REPO}/zip/refs/heads/main'))); root = os.path.realpath(tmp)
+        for n in z.namelist():
+            if not (os.path.realpath(os.path.join(tmp, n)) + os.sep).startswith(root + os.sep): return False, '下載的檔案怪怪的，沒有裝'
+        z.extractall(tmp)
+        if os.path.exists(dst): os.rename(dst, dst + time.strftime('.bak_%Y%m%d_%H%M%S'))
+        os.rename(os.path.join(tmp, z.namelist()[0].split('/')[0]), dst)
+    finally: shutil.rmtree(tmp, ignore_errors=True)
+    req = os.path.join(dst, 'requirements.txt'); log('節點放好了，安裝它要的套件（可能要幾分鐘）…')
+    run = pip or (lambda: subprocess.run([sys.executable, '-s', '-m', 'pip', 'install', '-r', req, '--disable-pip-version-check'], capture_output=True, text=True, errors='replace', timeout=1800, creationflags=0x08000000 if os.name == 'nt' else 0))
+    if os.path.isfile(req):
+        r = run()
+        if r.returncode: return False, '節點放好了，可是套件沒裝成：' + ((r.stderr or '').strip().splitlines() or ['?'])[-1][:120]
+    return True, '抓骨架的節點裝好了。' + ('把 4080 的 ComfyUI 視窗關掉、再打開一次就能用' if comfy_up() else '下次打開 4080 的 ComfyUI 就能用')
+
+
+def cn_start(a, models):
+    if _INST['on']: return True, '正在裝了，等它好'
+    _INST['on'] = True
+    def go():
+        try: ok, msg = cn_install(a, models)
+        except Exception as ex: ok, msg = False, '安裝沒成功：' + short(ex)
+        _INST['on'] = False; say(a, ok, msg)
+    threading.Thread(target=go, daemon=True).start(); return True, '4080 開始裝抓骨架的節點，要幾分鐘，好了會寫在這裡'
+
+
 def ctl(op):
     """V0.5.01 手機叫這台做的事。只有三種，要開的檔名寫死在這裡（同一個資料夾的 run_helper.bat、run_dl_helper.bat），3060 沒辦法叫它開別的。回 (成功嗎, 一句話)."""
     here = os.path.dirname(ME)
@@ -376,8 +411,12 @@ def ctl(op):
 
 
 def do_ctl(a, op):
-    try: ok, msg = ctl(str(op))
+    try: ok, msg = cn_start(a, find_models(getattr(a, 'models', ''))) if op == 'cnaux' else ctl(str(op))
     except Exception as ex: ok, msg = False, '沒成功：' + short(ex)
+    say(a, ok, msg)
+
+
+def say(a, ok, msg):
     log('手機叫這台：', msg)
     for _ in range(3):
         try: api(a.cr, '/api/hwork', data={'key': a.key, 'id': 'ctl', 'data': {'ok': ok, 'msg': msg}}, timeout=20); return

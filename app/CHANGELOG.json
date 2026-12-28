@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.5.04",
+  "date": "2026-12-29",
+  "items": [
+   "📱 選照片可以打開完整的檔案畫面（全部資料夾都進得去），也可以一次選整包資料夾；不再卡在相簿的 100 張|📱 Pick photos from the full file browser or a whole folder; no more 100-photo album limit",
+   "📁 共用資料夾：瀑布流；長按一張往下拉就一路選下去；整包資料夾上傳會照原本的資料夾放|📁 Shared folder: waterfall layout, long-press and drag to select, whole-folder upload",
+   "🔎 重複的照片自動跳過（檔名不同、內容一樣也認得），按一下找出裡面已經重複的|🔎 Duplicate photos are skipped on upload; find existing duplicates in one tap",
+   "👗 同一件衣服可以放 2～3 個角度（正面、側面、背面），當成同一件來參考|👗 Use 2-3 angles of the same garment as one reference",
+   "🦴 4080 也能抓骨架：3060 沒開、在忙、或你選 4080 算就換它；4080 沒裝節點可以從手機按安裝|🦴 The 4080 can extract poses too; install its node from the phone",
+   "修好：共用資料夾選取到一半會自己清掉；衣服庫、骨架庫、最近用過、剛做好也改成瀑布流|Fixed: selection in the shared folder was being cleared; more grids use the waterfall layout"
+  ]
+ },
+ {
   "version": "0.5.03",
   "date": "2026-12-29",
   "items": [

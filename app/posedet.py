@@ -24,9 +24,30 @@ def _inputs(info, over):
     return out
 
 
-def detect(E, img_name, timeout=180):
-    st = E.comfy_status(cached=True) or {}
-    url = st.get('url') or E.comfy_status().get('url')
+def pick(E, img_name, m=''):
+    """V0.5.04 哪一台抓骨架：m＝「用哪台算」選的（'local'、幫手網址、''自動）。自動：這台閒著就這台；這台在忙、沒開、沒裝，就換 4080。都不行才講原因."""
+    H = [(h['url'], str(h.get('name') or '4080')) for h in E.helpers_status() if h.get('online') and h.get('on', True) is not False]; loc = ('', '3060')
+    busy = any(not J.get('helper') for J in list(E.gen_active.values())); up = bool((E.comfy_status(cached=True) or {}).get('ok') or (E.comfy_status() or {}).get('ok'))
+    L = [loc] if m == 'local' else [x for x in H if x[0] == m] + [loc] + [x for x in H if x[0] != m] if m else ([loc] + H if up and not busy else H + [loc])
+    why = []; need = None
+    for url, nm in L:
+        if not url and not up: why.append('3060 的 ComfyUI 沒開'); continue
+        ok = url in (E.cfg.get('pose_ok') or [])
+        if url and not ok and E.helper_away(): why.append(f'{nm} 在公司的網路，第一次抓骨架要下載幾百 MB，先不自動抓'); continue
+        r = detect(E, img_name, url=url)
+        if r.get('ok'):
+            if url and not ok: E.cfg.set('pose_ok', (E.cfg.get('pose_ok') or []) + [url])
+            return dict(r, by=nm)
+        if r.get('nobody'): return dict(r, by=nm)                             # 照片裡沒有人：換一台也一樣
+        if r.get('need') and need is None: need = {'need': r['need'], 'm': url, 'mn': nm}
+        elif r.get('need') and not url: need = {'need': r['need'], 'm': url, 'mn': nm}
+        why.append(f'{nm}：{r.get("message") or "沒成功"}')
+    return dict({'ok': False, 'message': '；'.join(why) or '沒有可以用的電腦'}, **(need or {}))
+
+
+def detect(E, img_name, timeout=180, url=''):
+    hp = url; st = {} if hp else E.comfy_status(cached=True) or {}
+    url = url or st.get('url') or E.comfy_status().get('url')
     if not url: return {'ok': False, 'message': 'ComfyUI 沒開，先打開 ComfyUI'}
     p = E.data / 'inputs' / str(img_name or '')
     if not img_name or '/' in img_name or '\\' in img_name or not p.is_file(): return {'ok': False, 'message': '找不到這張照片（先在生圖放一張照片）'}
@@ -36,17 +57,18 @@ def detect(E, img_name, timeout=180):
         try: info = C.object_info(d)
         except Exception: info = None
         if info: det = d; break
-    if not det: return {'ok': False, 'need': 'cnaux', 'message': '還沒裝 DWPose：到「設定 → 🧩 裝節點」按「ControlNet 前處理（DWPose 抓骨架）」的安裝'}
+    if not det: return {'ok': False, 'need': 'cnaux', 'message': '還沒裝抓骨架的節點（ControlNet 前處理）'}
     try: sinfo = C.object_info(SAVE)
     except Exception: sinfo = None
     if not sinfo: return {'ok': False, 'need': 'cnaux', 'message': 'ControlNet 前處理的版本太舊（少了存骨架的節點），到「設定 → 🧩 裝節點」重裝一次'}
     tag = 'p' + uuid.uuid4().hex[:12]   # V0.4.08 每次一個獨一無二的檔名：存骨架的節點只寫檔、不回傳，要自己去讀檔
-    up = C.upload(f'crpose_{uuid.uuid4().hex[:8]}{p.suffix}', p.read_bytes())
+    up = C.upload(f'cr_pose_{uuid.uuid4().hex[:8]}{p.suffix}', p.read_bytes())
     name = up.get('name') if isinstance(up, dict) else up
     dinp = _inputs(info, {'image': ['1', 0], 'detect_body': 'enable', 'detect_hand': 'enable', 'detect_face': 'enable'})
     pr = {'1': {'class_type': 'LoadImage', 'inputs': {'image': name}},
           '2': {'class_type': det, 'inputs': dinp},
           '3': {'class_type': SAVE, 'inputs': _inputs(sinfo, {'pose_kps': ['2', 1], 'filename_prefix': f'ComfyRemote_pose/{tag}'})}}
+    if hp: E.hclean_push(hp, [(x, '', 'input') for x in C.sent] + [(f'{tag}_{n:05}.json', 'ComfyRemote_pose', 'output') for n in (0, 1)])   # 4080：抓完就刪
     pid = C.queue_prompt(pr, 'cr-pose-' + uuid.uuid4().hex[:6])
     t0 = time.time()
     while time.time() - t0 < timeout:
@@ -63,7 +85,7 @@ def detect(E, img_name, timeout=180):
         js = _from_outputs(h.get('outputs') or {})
         if js is not None: return parse(js)
         if not s.get('completed') and s.get('status_str') != 'success': continue
-        js = _from_file(E, C, tag)
+        js = _from_file(E, C, tag, bool(hp))
         if js is not None: return parse(js)
         return {'ok': False, 'message': '抓骨架跑完了，但讀不到存下來的骨架檔（ComfyUI 的 output 資料夾找不到 ComfyRemote_pose）'}
     return {'ok': False, 'message': '抓骨架太久（ComfyUI 在忙別的？）'}
@@ -86,7 +108,7 @@ def parse(j, pick=None):
         if a > area: best, area, bp = pts, a, pp
     if pick is not None and cand:   # V0.4.20 一張照片很多人：選第幾個（照大小排，1＝最大）
         cand.sort(key=lambda c: -c[0]); _a, best, bp = cand[max(0, min(len(cand) - 1, int(pick)))]
-    if not best: return {'ok': False, 'message': '照片裡找不到人（要看得到大半個身體）'}
+    if not best: return {'ok': False, 'nobody': True, 'message': '照片裡找不到人（要看得到大半個身體）'}
     while len(best) < 18: best.append([0, 0, 0])
     norm = bool(best and max(q[0] for q in best) <= 1.5 and W)
     if norm: best = [[q[0] * W, q[1] * H, q[2]] for q in best]   # 有的版本是 0～1
@@ -116,13 +138,14 @@ def _from_outputs(outs):
     return None
 
 
-def _from_file(E, C, tag):
+def _from_file(E, C, tag, remote=False):
     """SavePoseKpsAsJsonFile 只把 JSON 寫進 ComfyUI 的 output/ComfyRemote_pose/：先用 /view 拿，拿不到就直接讀資料夾（同一台電腦）."""
     for n in (1, 0, 2):
         try:
             b = C.view(f'{tag}_{n:05}.json', 'ComfyRemote_pose', 'output')
             if b: return json.loads(b.decode('utf-8', 'ignore'))
         except Exception: pass
+    if remote: return None                                                  # 別台電腦的資料夾讀不到，只能用 /view
     try:
         import nodes as _nodes
         from pathlib import Path

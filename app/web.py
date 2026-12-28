@@ -648,12 +648,12 @@ class WebServer:
                 if ch is None: return {'kind': 'up', 'up': up}
                 return dict(ch, up=up) if ch.get('kind') == 'mix2' else ch
             if slots and all(slots):                                            # 好幾格照片（圖一、圖二…）：每格可以多張 → 每種組合各排一次
-                combos = list(itertools.product(*slots))[:200]
+                combos = list(itertools.product(*slots))[:500]
                 MK = d.get('masks') if isinstance(d.get('masks'), dict) else {}            # V0.2.47 合併也可以只改圖一的某一塊（例如只換衣服那塊，臉和背景一個像素都不動）
                 for c in combos: ids += E.gen_add(d.get('wf'), d.get('prompt', ''), c[0], d.get('neg', ''), int(d.get('n') or 1), '手機', params=P, imgs=list(c), mask=str(MK.get(c[0]) or ''), chain=chain_of(d.get('chain') if isinstance(d.get('chain'), dict) and (len(combos) == 1 or d['chain'].get('kind') == 'mix2') else None), lane=lane)   # V0.4.42 🎤 產品介紹：合併好接著做影片。V0.4.85 mix2（圖片分兩步）每一組都接
                 imgs = combos
             else:
-                imgs = [str(x) for x in d.get('imgs') or [] if x][:200] or [d.get('img', '')]       # 批量：每張照片各排一次，提示詞一樣
+                imgs = [str(x) for x in d.get('imgs') or [] if x][:500] or [d.get('img', '')]       # 批量：每張照片各排一次，提示詞一樣
                 MK = d.get('masks') if isinstance(d.get('masks'), dict) else {}            # V0.1.90 🖌 每張照片自己的遮罩
                 for im in imgs: ids += E.gen_add(d.get('wf'), d.get('prompt', ''), im, d.get('neg', ''), int(d.get('n') or 1), '手機', params=P, mask=str(MK.get(im) or ''), cue=str(d.get('cue') or ''), ref=str(d.get('ref') or ''), chain=chain_of(d.get('chain') if isinstance(d.get('chain'), dict) else None), lane=lane)
             try: jn = int(d.get('join') or 0)
@@ -1076,12 +1076,15 @@ class WebServer:
             if req.method != 'POST':
                 a = req.q('a')
                 if a == 'tree': return jresp({'ok': True, 'dirs': S.tree()})
+                if a == 'dups': return jresp({'ok': True, 'groups': S.dups()})
                 if a == 'trash': return jresp({'ok': True, 'items': S.trash(), 'days': shelf.KEEP_DAYS})
                 return jresp(dict(S.view(req.q('p') or '', req.q('s') or 'new', req.q('q') or ''), ok=True))
             if req.q('a') == 'up':
                 if (e_ := _nobody(req, '照片')): return e_
-                return jresp({'ok': True, 'p': S.add(req.q('p') or '', req.q('n') or '', req.body)})
+                try: return jresp({'ok': True, 'p': S.add(S.ensure(req.q('p')) if req.q('mk') else req.q('p') or '', req.q('n') or '', req.body)})
+                except shelf.Dup as ex: return jresp({'ok': True, 'dup': ex.where})
             d = req.json() or {}; a = d.get('a'); it = [str(x) for x in (d.get('items') or [])][:3000]
+            if a == 'have': return jresp({'ok': True, 'have': S.have([x for x in (d.get('files') or []) if isinstance(x, dict)])})
             if a == 'mkdir': return jresp({'ok': True, 'p': S.mkdir(str(d.get('p') or ''), d.get('name')), 'message': '建好了'})
             if a == 'ren': return jresp({'ok': True, 'p': S.rename(str(d.get('p') or ''), d.get('name')), 'message': '改好了'})
             if a == 'mv': n = S.move(it, str(d.get('to') or '')); return jresp({'ok': True, 'n': n, 'message': f'搬了 {n} 個'})
@@ -1090,11 +1093,14 @@ class WebServer:
             if a == 'purge': n = S.purge(it); return jresp({'ok': True, 'n': n, 'message': f'永久刪掉 {n} 個'})
             if a == 'use': return jresp({'ok': True, 'imgs': S.use(it, float(d.get('mp') or 0))})
             if a == 'keep':                                                       # 做好的圖存一份進來（歷史那份還在）
-                got = []; to = str(d.get('p') or ''); S.path(to, 'd')
+                got = []; old = []; to = str(d.get('p') or ''); S.path(to, 'd')
                 for f in it[:200]:
                     p = E.gen_file(f) if f.split('/')[0] == 'outputs' else None
-                    if p and p.suffix.lower() in shelf.EXT: got.append(S.add(to, p.stem, p.read_bytes()))
+                    if p and p.suffix.lower() in shelf.EXT:
+                        try: got.append(S.add(to, p.stem, p.read_bytes()))
+                        except shelf.Dup as ex: old.append(ex.where)
                 n = len(got)
+                if not n and old: return jresp({'ok': True, 'n': 0, 'items': [], 'message': f'已經存過了，在「{old[0]}」'})
                 if not n: raise shelf.ShelfError('沒有可以存的圖（影片不放這裡）')
                 return jresp({'ok': True, 'n': n, 'items': got, 'message': f'📁 {n} 張存到「{to.split("/")[-1] or "最上層"}」'})
             return jresp({'ok': False, 'message': '不知道要做什麼'}, 400)
@@ -1103,7 +1109,7 @@ class WebServer:
 
     def api_posedet(self, req):   # V0.4.05 🔍 偵測原圖姿勢（ComfyUI 的 DWPose）
         import posedet
-        try: return jresp(posedet.detect(self.E(), req.q('img') or ''))
+        try: return jresp(posedet.pick(self.E(), req.q('img') or '', req.q('m') or ''))
         except Exception as ex: return jresp({'ok': False, 'message': f'抓骨架失敗：{ex}'})
 
     def api_dlsearch(self, req):   # V0.4.04 打字搜尋 YouTube／B 站／SoundCloud

@@ -5,6 +5,7 @@
 - 衣服庫、人物庫也列在最上層（只能看、只能用，不能在這裡改）。
 - 名字、路徑一律在這裡檢查，跑不出 Data\\shared。
 """
+import hashlib
 import json
 import os
 import re
@@ -21,6 +22,11 @@ _RES = {'con', 'prn', 'aux', 'nul'} | {f'{a}{i}' for a in ('com', 'lpt') for i i
 
 
 class ShelfError(Exception): pass
+
+
+class Dup(ShelfError):
+    """一模一樣的照片已經在裡面了（where＝在哪）."""
+    def __init__(self, where): super().__init__('這張已經有了：' + where); self.where = where
 
 
 def clean(name, n=40):
@@ -130,6 +136,50 @@ class Shelf:
                 if lv < DEPTH: go(x, lv + 1)
         go(self.root, 1); return out
 
+    # ---- 重複的照片（V0.5.04）：先比大小，一樣大才比內容；檔名不同、內容一樣也算重複
+    def _all(self): return [x for x in self.root.rglob('*') if x.is_file() and x.suffix.lower() in EXT and not x.name.startswith('.')]
+
+    def _sizes(self, fresh=False):
+        c = self.__dict__.get('_sz')
+        if fresh or c is None or time.time() - c[0] > 20:
+            D = {}
+            for x in self._all():
+                try: D.setdefault(x.stat().st_size, []).append(x)
+                except OSError: pass
+            c = self._sz = (time.time(), D)
+        return c[1]
+
+    def have(self, items):
+        """上傳前先問：[{n 檔名, s 大小}] 哪幾張已經有了（檔名、大小都一樣）→ {第幾張: 在哪}。省得再傳一次."""
+        S = self._sizes(True); out = {}
+        for i, x in enumerate(items[:5000]):
+            try: n = os.path.splitext(clean(str(x.get('n') or ''), 60))[0].lower(); L = S.get(int(x.get('s') or 0)) or []
+            except (ShelfError, ValueError, TypeError): continue
+            h = next((p for p in L if p.is_file() and p.stem.lower() == n), None)
+            if h: out[str(i)] = self.rel(h)
+        return out
+
+    def dups(self):
+        """裡面已經重複的：[[{p, f, name, size, t}, …], …]，每組第一張是最早放的."""
+        out = []
+        for s, L in self._sizes(True).items():
+            if len(L) < 2 or not s: continue
+            H = {}
+            for x in L:
+                try:
+                    h = hashlib.sha1()
+                    with open(x, 'rb') as f:
+                        for b in iter(lambda: f.read(1 << 20), b''): h.update(b)
+                    H.setdefault(h.hexdigest(), []).append(x)
+                except OSError: pass
+            for G in H.values():
+                if len(G) > 1: out.append([{'p': self.rel(x), 'f': 'shared/' + self.rel(x), 'name': x.name, 'size': s, 't': x.stat().st_mtime} for x in sorted(G, key=lambda y: (y.stat().st_mtime, len(str(y))))])
+        return out
+
+    def ensure(self, rel):
+        """整包資料夾上傳：沒有的資料夾建起來；超過三層的收在第三層."""
+        P = [clean(x, 30) for x in str(rel or '').replace('\\', '/').split('/') if x.strip(' .')][:DEPTH]; d = self.path('/'.join(P)); d.mkdir(parents=True, exist_ok=True); return self.rel(d)
+
     # ---- 改
     def mkdir(self, rel, name):
         d = self.path(rel, 'd'); nm = clean(name, 30)
@@ -164,12 +214,16 @@ class Shelf:
         d = self.path(rel, 'd'); b = bytes(data[:16])
         ext = '.jpg' if b[:3] == b'\xff\xd8\xff' else '.png' if b[:8] == b'\x89PNG\r\n\x1a\n' else '.webp' if b[:4] == b'RIFF' and b[8:12] == b'WEBP' else '.gif' if b[:4] == b'GIF8' else '.bmp' if b[:2] == b'BM' else ''
         if not ext: raise ShelfError('這不是照片（JPG、PNG、WEBP、GIF、BMP 才可以）')
+        for x in self._sizes().get(len(data)) or []:
+            try:
+                if x.is_file() and x.read_bytes() == bytes(data): raise Dup(self.rel(x))
+            except OSError: pass
         if len(data) > 80e6: raise ShelfError('這張超過 80 MB，太大了')
         if shutil.disk_usage(str(self.root)).free < 2e9 + len(data): raise ShelfError('3060 的硬碟快滿了（剩不到 2 GB），先清一點再傳')
         a = os.path.splitext(str(name or ''))[0]
         try: a = clean(a, 55)
         except ShelfError: a = time.strftime('照片_%Y%m%d_%H%M%S')
-        q = self.free(d, a + ext); t = q.with_name('.' + uuid.uuid4().hex[:8] + '.tmp'); t.write_bytes(bytes(data)); os.replace(t, q); return self.rel(q)
+        q = self.free(d, a + ext); t = q.with_name('.' + uuid.uuid4().hex[:8] + '.tmp'); t.write_bytes(bytes(data)); os.replace(t, q); self._sizes().setdefault(len(data), []).append(q); return self.rel(q)
 
     # ---- 回收桶
     def _man(self):
@@ -224,7 +278,7 @@ class Shelf:
     def use(self, items, mp=0):
         """拿去生圖：複製一份到 inputs（太大的縮小、照手機拍的方向轉正）→ 回 inputs 裡的檔名。共用資料夾的原檔不動."""
         out = []
-        for r in items[:200]:
+        for r in items[:500]:
             p = self.src(r)
             if str(r).startswith('@inputs/'): out.append(p.name); continue        # 衣服庫本來就在 inputs
             out.append(self.E.gen_save_input(self._fit(p, mp), p.stem[:30]))

@@ -2086,13 +2086,16 @@ class Engine:
         try: outs = json.loads(r['outs'] or '[]') if r else []
         except Exception: outs = []
         if r and r['state'] == 'done' and outs and all(self.gen_file(o) for o in outs): F += J.get('hmade') or []
+        self.hclean_push(J['helper'], F)
+
+    def hclean_push(self, url, F):
         with _HJ_LOCK:
             Q = self._hclean(); have = {(x['u'], x['f'], x['s'], x['k']): x for x in Q['q']}
             for f, s, k in F:
                 if '/' in f and k == 'input': s, _, f = f.rpartition('/')
-                e = have.get((J['helper'], f, s, k))
+                e = have.get((url, f, s, k))
                 if e: e['t'] = time.time(); e['n'] = 0
-                else: Q['q'].append({'u': J['helper'], 'f': f, 's': s, 'k': k, 't': time.time(), 'n': 0})
+                else: Q['q'].append({'u': url, 'f': f, 's': s, 'k': k, 't': time.time(), 'n': 0})
             Q['q'] = Q['q'][-5000:]; F and self._hclean_save()
 
     def _hclean_take(self, hv):
@@ -2158,7 +2161,7 @@ class Engine:
         """4080 現在是不是在公司的網路。V0.5.03：只認你按過「這裡是公司」的（V0.5.02 是「不在家就算」，連手機熱點都被擋）。問不到就當不是."""
         return self._hnet() in (self.cfg.get('corp_nets') or [])
 
-    CTL = {'open': '打開 ComfyUI', 'auto_on': '開機自己啟動', 'auto_off': '取消開機自己啟動'}
+    CTL = {'open': '打開 ComfyUI', 'auto_on': '開機自己啟動', 'auto_off': '取消開機自己啟動', 'cnaux': '安裝抓骨架的節點'}
 
     def helper_ctl(self, op):
         """V0.5.01 手機按了「▶ 打開 4080 的 ComfyUI」「開機自己啟動」：放著，等那台的小程式來拿（它只認這三個字，檔名寫死在它自己裡面，不能叫它開別的東西）."""
@@ -2166,6 +2169,7 @@ class Engine:
         s = self.helper_seen()
         if not s['on']: raise comfy.ComfyError('4080 的下載小程式沒開，手機叫不到它。要到 4080 點兩下 run_dl_helper.bat；開了以後按「開機自己啟動」，下次就不用')
         if [int(x) for x in re.findall(r'\d+', s['ver'])[:3]] < [0, 5, 1]: raise comfy.ComfyError('4080 的小程式正在換新版，等半分鐘再按一次')
+        if op == 'cnaux' and [int(x) for x in re.findall(r'\d+', s['ver'])[:3]] < [0, 5, 4]: raise comfy.ComfyError('4080 的小程式正在換新版，等半分鐘再按一次')
         self._hctl = {'op': op, 't': time.time(), 'st': 'wait', 'msg': '等 4080 來拿…'}; self.log.w(f'🖥 手機叫 4080：{self.CTL[op]}'); return self._hctl
 
     def _hctl_take(self):
