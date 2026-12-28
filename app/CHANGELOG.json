@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.4.98",
+  "date": "2026-12-28",
+  "items": [
+   "Windows 要關機、重開、登出：馬上停手，不再開 PowerShell、nvidia-smi 這些小程式；做到一半的開機後自己接著做，不算失敗|Clean stop on Windows shutdown/logoff: no new child processes, jobs resume after boot",
+   "看顯示卡用量改成直接問驅動，不用每 2 秒開一次 nvidia-smi|GPU usage read directly from the driver instead of spawning nvidia-smi every 2s",
+   "查 ComfyUI 的程式改成直接問 Windows，不再開 PowerShell、tasklist、netstat|Process and port lookups use Windows APIs instead of PowerShell/tasklist/netstat",
+   "關機被取消：1 分鐘後自己重開，接著做|If shutdown is cancelled the app restarts itself and resumes"
+  ]
+ },
+ {
   "version": "0.4.97",
   "date": "2026-12-28",
   "items": [

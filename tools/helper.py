@@ -7,7 +7,7 @@
 # ・之後會跟著 3060 的 ComfyRemote 自己更新，不用再手動換這個檔。
 # 只用 Python 內建的東西，不用另外裝套件。用法（整行在手機「🖥 兩台GPU」頁最下面，一鍵複製）：
 #   .\python_embeded\python.exe -s helper.py --cr <3060 的 ComfyRemote 網址> --key <通關密語>
-VER = '0.4.94'
+VER = '0.4.98'
 import argparse, hashlib, json, os, re, shutil, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 UA = 'ComfyRemote-helper/' + VER
@@ -19,6 +19,14 @@ WAIT = 10                          # 連線斷了，第 n 次重試前等 WAIT×
 LOCAL = 'http://127.0.0.1:'        # 只有本機自己（測試用）可以不走 https
 SHOW = 3.0                         # 進度最快幾秒更新一次
 TICK = 1.0                         # 背景回報那條線多久看一次
+
+
+END = []                           # V0.4.98 Windows 要關機了（共用規則 8）：不再開新的程式。抓到一半的 .part 留著，開機後接著抓
+
+
+def _on_ctrl(k):
+    if k in (2, 5, 6): END.append(k); log('Windows 要關了，抓到一半的留著，下次接著抓')
+    return False                    # 不擋關機
 
 
 class Stop(Exception): pass        # 3060 那邊按了停止
@@ -287,6 +295,7 @@ def self_update(a):
         if skip: skip = False; continue
         if x == '--updated': skip = True; continue
         argv.append(x)
+    if END: return
     sys.exit(subprocess.call([sys.executable, '-s', ME] + argv + ['--updated', sha[:16]]))
 
 
@@ -303,6 +312,10 @@ def main():
     models = find_models(a.models); sha = my_sha()[:16]; host = os.environ.get('COMPUTERNAME') or ''
     try:
         import ctypes; ctypes.windll.kernel32.SetConsoleTitleW('ComfyRemote 下載小幫手')
+    except Exception: pass
+    try:
+        global _CB
+        _CB = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)(_on_ctrl); ctypes.windll.kernel32.SetConsoleCtrlHandler(_CB, 1)
     except Exception: pass
     log(f'ComfyRemote 下載小幫手 {VER}'); log('連回', a.cr); log('模型放到', models)
     up = False; nag = 0.0

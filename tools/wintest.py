@@ -28,4 +28,27 @@ finally: [p.kill() for p in L]
 assert procs.run(['cmd', '/c', 'echo hi'], capture_output=True, timeout=20).stdout.strip() == b'hi'
 q = subprocess.Popen([sys.executable, __file__, 'main'], stdout=subprocess.PIPE); kid = int(q.stdout.readline()); time.sleep(1); assert kid in procs._table(); q.kill(); q.wait(); time.sleep(3)
 assert kid not in procs._table(), '主程式被強制關掉，子程式要跟著結束'
+# V0.4.98 共用規則 8：直接問 Windows、正在關機就不開新的程式
+import socket  # noqa: E402
+import winend  # noqa: E402
+import nvml  # noqa: E402
+me = os.getpid(); exe = os.path.basename(sys.executable); assert me in procs.by_name({exe.upper()}), '用名字找得到自己'
+for fam, ip in ((socket.AF_INET, '127.0.0.1'), (socket.AF_INET6, '::1')):
+    s = socket.socket(fam); s.bind((ip, 0)); s.listen(); port = s.getsockname()[1]; assert procs.listen_pids(port) == {me}, (ip, port, procs.listen_pids(port)); s.close(); assert not procs.listen_pids(port)
+k = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', '有 空格 main.py']); time.sleep(1); i = procs.info(k.pid)
+assert i['ParentProcessId'] == me and '有 空格 main.py' in i['CommandLine'] and os.path.samefile(i['ExecutablePath'], sys.executable) and not procs.info(0), i; k.kill()
+print('看得到指令：', i['CommandLine'][:120]); print('顯示卡（雲端沒有，應該是 None）：', nvml.read())
+assert not winend._sys() and not winend.ending(); winend.install(); hit = []; winend.on_end(lambda: hit.append(1)); assert procs.run(['cmd', '/c', 'echo a'], capture_output=True).returncode == 0
+try:
+    from PySide6.QtWidgets import QApplication, QWidget
+except ImportError: print('沒有 PySide6，跳過 Qt 那段'); winend.begin('測試')
+else:
+    import ctypes
+    app = QApplication([]); app.commitDataRequest.connect(lambda m: winend.begin('Qt')); w = QWidget(); w.show(); app.processEvents(); h = int(w.winId())
+    f = ctypes.windll.user32.SendMessageW; f.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]; f.restype = ctypes.c_ssize_t
+    r = f(h, 0x0011, 0, 0); print('送 WM_QUERYENDSESSION → 回', r, '收到', hit, winend._S['why']); assert r == 1 and hit == [1], '要收到，而且不擋關機'
+for c in (lambda: subprocess.run(['powershell', '-Command', '1']), lambda: subprocess.Popen('cmd /c exit'), lambda: os.system('exit'), lambda: os.startfile('notepad.exe')):
+    try: c(); raise SystemExit('關機中不該開得起來')
+    except OSError as ex: assert '正在關機' in str(ex), ex
+assert hit == [1] and winend._S['blocked'] == 4; winend.cancel(); assert procs.run(['cmd', '/c', 'echo a'], capture_output=True).returncode == 0
 print('WINTEST_OK')

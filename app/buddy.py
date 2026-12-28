@@ -55,8 +55,8 @@ def _alive(pid):
         try: os.kill(int(pid), 0); return True
         except Exception: return False
     try:
-        out = subprocess.run(['tasklist', '/FI', f'PID eq {int(pid)}', '/FO', 'CSV', '/NH'], capture_output=True, text=True, timeout=15, creationflags=0x08000000).stdout
-        return f'"{int(pid)}"' in out
+        import procs
+        return int(pid) in procs._table()
     except Exception: return True                                              # 查不到就當它還在（寧可不開，不要開兩個）
 
 

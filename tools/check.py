@@ -1611,6 +1611,38 @@ def t_fastimg(E, F, img):
     print('    ✔ Qwen 2.1 Turbo／FLUX Klein 4B 範本：一張照片、沒有改寫 9B、跑得完')
 
 
+def t_winend():
+    """V0.4.98 共用規則 8：Windows 要關機：不開新程式、做到一半的留著接著做、不算失敗."""
+    import winend, core, tempfile, fake_comfy as F, json as js
+    sub = subprocess
+    port = 23000 + os.getpid() % 700; F.serve(port); st0 = F.STATE.get('step_sec'); F.STATE['step_sec'] = 0.6; d = tempfile.mkdtemp(); E = core.Engine(d, version='0.0.1'); E2 = None
+    try:
+        E.cfg.set('bg_ramp_sec', 0); E.cfg.set('comfy_url', f'http://127.0.0.1:{port}'); assert E.comfy_status(True)['ok']; E.gen_models = lambda *a, **k: []
+        img = E.gen_save_input(F.png(), 't'); a, b = E.gen_add('GROK 改圖（INT8 快）', 'x', img, '', 2, '測試'); t = time.time()
+        while not (E.gen_active and (E.db.one('SELECT t_start FROM gen_jobs WHERE id=?', (a,)) or {'t_start': 0})['t_start']) and time.time() - t < 25: time.sleep(0.05)
+        assert E.gen_active, '要正在算'
+        on = {'v': False}; winend._S['sys'] = lambda: on['v']; hit = []; winend.on_end(lambda: (hit.append(1), E.end_session())); assert not winend.ending() and sub.run(['true'] if os.name != 'nt' else ['cmd', '/c', 'exit']).returncode == 0
+        on['v'] = True; assert winend.ending(); t = time.time()                    # 沒人通知，效能那條線自己問到
+        while not hit and time.time() - t < 6: time.sleep(0.05)
+        assert hit == [1] and E.stop_all, hit; winend.begin('Qt 也通知了'); assert hit == [1], '只收工一次'
+        for f in (lambda: sub.run(['powershell', '-Command', '1']), lambda: sub.Popen('x', shell=True), lambda: os.system('true')):
+            try: f(); raise AssertionError('關機中不該開程式')
+            except OSError as ex: assert '正在關機' in str(ex)
+        t = time.time()
+        while E.gen_active and time.time() - t < 20: time.sleep(0.05)
+        R = {r['id']: r['state'] for r in E.db.q('SELECT id, state FROM gen_jobs')}; assert not E.gen_active and R[a] in ('run', 'wait') and R[b] == 'wait' and not E.gen_crash, (R, E.gen_crash)
+        on['v'] = False; winend.cancel(); F.STATE['step_sec'] = 0.05; (E.data / 'run_state.json').write_text(js.dumps({'clean': True}))
+        E2 = core.Engine(d, version='0.0.1'); E2.gen_models = lambda *a, **k: []; t = time.time()
+        while time.time() - t < 40 and any(r['state'] != 'done' for r in E2.db.q('SELECT state FROM gen_jobs')): time.sleep(0.1)
+        assert [r['state'] for r in E2.db.q('SELECT state FROM gen_jobs')] == ['done', 'done'], [tuple(r) for r in E2.db.q('SELECT id, state, msg FROM gen_jobs')]
+        # 正在關機時冒出來的怪錯誤：不算失敗
+        assert "'powershell'" not in (KIT / 'app' / 'dsplink.py').read_text(encoding='utf-8'); n = sum(x.read_text(encoding='utf-8').count("subprocess.run(['powershell'") for x in (KIT / 'app').glob('*.py')); assert n <= 3, '又多了叫 PowerShell 的地方：能用 Python 或 Windows 本身查的就不要開'
+    finally:
+        winend._S.pop('sys', None); winend.cancel(); winend._S['f'] = []; F.STATE['step_sec'] = st0
+        for e in (E, E2):
+            if e is not None: e.stop_all = True; e.perf.stop = True
+
+
 def t_launch():
     """V0.1.83 ⚡ 啟動參數建議."""
     import core
@@ -2148,5 +2180,5 @@ print('UI_OK')
 
 if __name__ == '__main__':
     print('檢查中…')
-    for n, f in (('編譯所有 .py', t_compile), ('引擎：背景工作、暫停、熱更新交接', t_engine), ('手機網頁：登入、API、頁面', t_web), ('手機網頁 JavaScript 文法', t_js), ('手機網頁：真的開瀏覽器跑 Comfy 頁', t_browser), ('手機網頁壓縮（gzip）', t_gzip), ('平板看圖（網址帶登入碼）', t_imgk), ('📸 IG 下載', t_ig), ('☁ 雲端更新', t_cloud), ('🤝 互相守護', t_buddy), ('🤝 握手（規則第 3 版）', t_hs), ('🎨 生圖：假 ComfyUI 跑完整流程', t_gen), ('畫面：主視窗＋熱更新', t_ui)): step(n, f)
+    for n, f in (('編譯所有 .py', t_compile), ('引擎：背景工作、暫停、熱更新交接', t_engine), ('手機網頁：登入、API、頁面', t_web), ('Windows 要關機：不開新程式、下次接著做', t_winend), ('手機網頁 JavaScript 文法', t_js), ('手機網頁：真的開瀏覽器跑 Comfy 頁', t_browser), ('手機網頁壓縮（gzip）', t_gzip), ('平板看圖（網址帶登入碼）', t_imgk), ('📸 IG 下載', t_ig), ('☁ 雲端更新', t_cloud), ('🤝 互相守護', t_buddy), ('🤝 握手（規則第 3 版）', t_hs), ('🎨 生圖：假 ComfyUI 跑完整流程', t_gen), ('畫面：主視窗＋熱更新', t_ui)): step(n, f)
     print('全部通過 ✔' if all(OK) else '有沒過的 ✖（上面紅字）'); sys.exit(0 if all(OK) else 1)

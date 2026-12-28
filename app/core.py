@@ -17,6 +17,9 @@ _HJ_LOCK = threading.Lock()                                               # V0.4
 if str(HERE) not in sys.path: sys.path.insert(0, str(HERE))
 import comfy  # noqa: E402
 import dspwork  # noqa: E402
+import nvml  # noqa: E402
+import winend  # noqa: E402
+winend.install()   # V0.4.98 共用規則 8：正在關機就不開新的程式
 import procs  # noqa: E402
 
 
@@ -319,7 +322,10 @@ class Perf:
             except Exception: pass
             for w in list(self.watch):                                          # V0.4.94 正在算的工作：記最多用到多少（開始運算才記，排隊、上傳不算）
                 if w['J'].get('t_start'): w['ram'] = max(w['ram'], self.ram_used); w['vram'] = max(w['vram'], float((self.gpu or {}).get('mem') or 0) * 1048576)
-            if self.smi and k % 2 == 0:
+            winend.poll()                                                       # V0.4.98 Windows 正在關機（Qt 沒通知到也接得住）
+            g0 = nvml.read() if k % 2 == 0 else None                            # V0.4.98 直接問驅動；不行才開 nvidia-smi
+            if g0: self.gpu = g0
+            elif self.smi and k % 2 == 0 and not winend.ending():
                 rc, out, _e = run([self.smi, '--query-gpu=name,utilization.gpu,utilization.encoder,utilization.decoder,memory.used,memory.total,temperature.gpu,driver_version',
                                    '--format=csv,noheader,nounits'], timeout=8)
                 try:
@@ -433,6 +439,18 @@ class Engine:
             try: e.prev = None
             except Exception: pass
             self.prev = None; self.log.w(f'熱更新：舊引擎 V{getattr(e, "version", "?")} 已釋放'); return
+
+    def end_session(self):
+        """V0.4.98 Windows 要關機／登出：手上的停在原地（開機後自己接著做，不算失敗、不算當掉），子程式給 3 秒收尾，收不了就結束."""
+        self.stop_all = True
+        try: self.log.w(f'🔌 Windows 要關機了：停掉做到一半的 {len(self.gen_active)} 個（開機後自己接著做），不再開新的程式')
+        except Exception: pass
+        def go():
+            time.sleep(3)
+            for p in list(self.procs):
+                try: p.kill()
+                except Exception: pass
+        threading.Thread(target=go, name='EndKill', daemon=True).start()
 
     def shutdown(self):
         self.stop_all = True
@@ -3318,12 +3336,7 @@ class Engine:
                 import ctypes, ctypes.wintypes as W
                 u = ctypes.windll.user32; k = ctypes.windll.kernel32; done = set(); t_end = time.time() + secs
                 def pids():
-                    try:
-                        S_ = set()
-                        for im in {image, 'Comfy Desktop.exe', 'ComfyUI.exe'}:          # 會跳兩個視窗：Comfy Desktop 首頁＋ComfyUI 本身，兩個都縮
-                            out = subprocess.run(['tasklist', '/FI', f'IMAGENAME eq {im}', '/FO', 'CSV', '/NH'], capture_output=True, text=True, timeout=10, creationflags=0x08000000).stdout
-                            S_ |= {int(f[1]) for f in ([x.strip('"') for x in l.split('","')] for l in out.splitlines()) if len(f) > 1 and f[1].isdigit()}
-                        return S_
+                    try: return procs.by_name({image, 'Comfy Desktop.exe', 'ComfyUI.exe'})   # 會跳兩個視窗：Comfy Desktop 首頁＋ComfyUI 本身，兩個都縮
                     except Exception: return set()
                 CB = ctypes.WINFUNCTYPE(ctypes.c_bool, W.HWND, W.LPARAM)
                 while time.time() < t_end:
@@ -3349,10 +3362,7 @@ class Engine:
         if self.cfg.get('comfy_direct') is False or not isinstance(c, dict) or 'main.py' not in str(c.get('cmd', '')): return None
         return c
 
-    def _ps_proc(self, pid):
-        out = subprocess.run(['powershell', '-NoProfile', '-Command', f"Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}' | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress"],
-                             capture_output=True, text=True, timeout=30, creationflags=0x08000000).stdout.strip()
-        return json.loads(out) if out.startswith('{') else {}
+    def _ps_proc(self, pid): return procs.info(pid)
 
     def _comfy_learn(self):
         """V0.3.74 ComfyUI 開著時，記下它是怎麼啟動的（佔著連接埠的 python 的完整指令；venv 的話用外層那個），下次直接用這個指令開，不用再點「打開 ComfyUI」."""
@@ -3411,26 +3421,21 @@ class Engine:
         else: self._comfy_launch_t = 0; self.comfy_launch(f'連不到 {m} 分鐘，自動打開')
 
     def _port_pids(self, port):
-        """Windows：哪些程式在聽這個連接埠（netstat）."""
+        """Windows：哪些程式在聽這個連接埠."""
         try:
-            out = subprocess.run(['netstat', '-ano', '-p', 'TCP'], capture_output=True, text=True, timeout=15, creationflags=0x08000000).stdout
-            return {int(f[4]) for f in (l.split() for l in out.splitlines()) if len(f) >= 5 and f[3].upper() == 'LISTENING' and f[1].rsplit(':', 1)[-1] == str(port) and f[4].isdigit()}
+            return procs.listen_pids(port)
         except Exception as ex: self.log.w(f'生圖：查連接埠 {port} 失敗：{ex}'); return set()
 
     def _comfy_pids(self):
         """V0.3.72 ComfyUI 的程式：佔著 ComfyUI 連接埠的那個（python）＋Comfy Desktop 本體（ComfyUI.exe）."""
         if os.name != 'nt': return []
-        NW = 0x08000000; P = set()
+        P = set()
         try: port = urllib.parse.urlsplit(self.comfy_st.get('url') or self.cfg.get('comfy_url') or 'http://127.0.0.1:8000').port or 8000
         except Exception: port = 8000
         P.update(self._port_pids(port))
         exe = os.path.basename(self.comfy_exe() or 'ComfyUI.exe')
         if exe.lower().endswith('.exe'):
-            try:
-                out = subprocess.run(['tasklist', '/FI', f'IMAGENAME eq {exe}', '/FO', 'CSV', '/NH'], capture_output=True, text=True, timeout=15, creationflags=NW).stdout
-                for l in out.splitlines():
-                    f = [x.strip('"') for x in l.split('","')]
-                    if len(f) > 1 and f[1].isdigit(): P.add(int(f[1]))
+            try: P |= procs.by_name({exe})
             except Exception: pass
         P.discard(os.getpid()); P.discard(0)
         return sorted(P)
@@ -5194,6 +5199,7 @@ class Engine:
             if J.get('helper'): self.__dict__.setdefault('_hstat', {}).pop(J['helper'], None); self.__dict__.setdefault('_hbad', {})[J['helper']] = time.time()   # 幫手斷線：5 分鐘內先不借它，工作放回排隊（這台自己做也行）
             else: self.comfy_st.update(t=0, ok_t=0, bad=max(1, self.comfy_st.get('bad', 0))); self.gen_hot = None
             if J.get('helper') and J.get('submitted'): threading.Thread(target=self._helper_gone, args=(jid, time.time()), daemon=True).start(); n = 0   # V0.4.92 幫手那台關機不算這個工作的錯：等它回來再接
+            elif self.stop_all or winend.ending(): n = 0                          # V0.4.98 正在關機：ComfyUI 比我們先關，不算它弄當的
             else: n = self.gen_crash.get(jid, 0) + (1 if J.get('submitted') else 0); self.gen_crash[jid] = n
             if n >= 2:                                                         # 同一個工作跑到一半 ComfyUI 不見 2 次：多半是這個工作把它弄當了（顯存／記憶體不夠），跳過它
                 msg = 'ComfyUI 跑這個工作時關掉／當掉了 2 次（多半是顯存或記憶體不夠：把寬高、每段幾格調小再試），先跳過，後面的繼續'
@@ -5209,6 +5215,10 @@ class Engine:
                     with self.lock: self.gen_q.appendleft(jid)
                 self.done(t, 'stop', 'ComfyUI 斷線，放回排隊')
         except Exception as ex:
+            if winend.ending():                                                 # V0.4.98 正在關機：什麼錯都不算失敗，開機後自己接著做
+                try: self.db.x("UPDATE gen_jobs SET state='wait', msg='', t_start=0 WHERE id=?", (jid,))
+                except Exception: pass
+                self.done(t, 'stop', '電腦要關機，下次接著做'); return
             msg = str(ex) if isinstance(ex, comfy.ComfyError) else f'{type(ex).__name__}: {ex}'
             R = self.__dict__.setdefault('gen_retry', {})
             if '👉' in msg and C is not None and self.cfg.get('gen_auto_retry') is not False and not self.stop_all:   # 記憶體不夠：清乾淨再試一次（整晚排隊不要因為偶爾一次就掉一張）

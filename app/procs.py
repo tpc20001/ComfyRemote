@@ -108,6 +108,57 @@ def use_cpu():
         _S['use'] = max(0.0, min(100.0, 100.0 * s / dt / max(1, os.cpu_count() or 1))); return _S['use']
 
 
+# ---------- V0.4.98 直接問 Windows（以前開 tasklist、netstat、PowerShell 來查；共用規則 8：少開小程式）----------
+def by_name(names):
+    """現在有哪些程式叫這些名字（不分大小寫）→ {pid}."""
+    if not WIN: return set()
+    N = {str(n).lower() for n in names}; out = set(); h = K.CreateToolhelp32Snapshot(2, 0)
+    if not h or h == W.HANDLE(-1).value: return out
+    try:
+        e = PE(); e.dwSize = ctypes.sizeof(PE); ok = K.Process32FirstW(h, ctypes.byref(e))
+        while ok:
+            if str(e.exe).lower() in N: out.add(int(e.pid))
+            ok = K.Process32NextW(h, ctypes.byref(e))
+    finally: K.CloseHandle(h)
+    return out
+
+
+def listen_pids(port):
+    """哪些程式在聽這個 TCP 連接埠 → {pid}（IPv4、IPv6 都看）."""
+    if not WIN: return set()
+    import socket
+    f = ctypes.WinDLL('iphlpapi').GetExtendedTcpTable; f.restype = W.DWORD; out = set()
+    for fam, row, ip, ipid in ((socket.AF_INET, 24, 8, 20), (socket.AF_INET6, 56, 20, 52)):   # 一列多長、埠在哪、程式代號在哪
+        n = W.DWORD(0); f(None, ctypes.byref(n), False, fam, 3, 0)                 # TCP_TABLE_OWNER_PID_LISTENER
+        for _ in range(4):                                                      # 中間又多了連線 → 不夠大，再問一次
+            b = ctypes.create_string_buffer(max(8, n.value + 1024)); n = W.DWORD(len(b))
+            if f(b, ctypes.byref(n), False, fam, 3, 0) == 0:
+                r = b.raw
+                for i in range(int.from_bytes(r[:4], 'little')):
+                    x = r[4 + i * row:4 + (i + 1) * row]
+                    if int.from_bytes(x[ip:ip + 2], 'big') == int(port): out.add(int.from_bytes(x[ipid:ipid + 4], 'little'))
+                break
+    return out
+
+
+def info(pid):
+    """這個程式的執行檔、完整指令、是誰開的（以前開 PowerShell 問，一次一兩秒）。看不到回 {}."""
+    if not WIN or not pid: return {}
+    h = K.OpenProcess(0x1000, False, int(pid))
+    if not h: return {}
+    try:
+        n = W.DWORD(32768); b = ctypes.create_unicode_buffer(n.value); q = K.QueryFullProcessImageNameW; q.argtypes = [W.HANDLE, W.DWORD, W.LPWSTR, ctypes.POINTER(W.DWORD)]
+        exe = b.value if q(h, 0, b, ctypes.byref(n)) else ''
+        nt = ctypes.WinDLL('ntdll').NtQueryInformationProcess; nt.argtypes = [W.HANDLE, ctypes.c_int, ctypes.c_void_p, W.ULONG, ctypes.POINTER(W.ULONG)]; nt.restype = ctypes.c_long
+        need = W.ULONG(0); nt(h, 60, None, 0, ctypes.byref(need)); c = ''           # ProcessCommandLineInformation（Windows 8.1 以後）
+        if need.value:
+            r = ctypes.create_string_buffer(need.value + 8)
+            if nt(h, 60, r, need.value, ctypes.byref(need)) >= 0:
+                ln = int.from_bytes(r.raw[:2], 'little'); z = 2 * ctypes.sizeof(ctypes.c_void_p); c = r.raw[z:z + ln].decode('utf-16-le', 'replace')
+        return {'ProcessId': int(pid), 'ParentProcessId': _table().get(int(pid), 0), 'ExecutablePath': exe, 'CommandLine': c}
+    finally: K.CloseHandle(h)
+
+
 # ---------- 子程式的硬上限 ----------
 def _job():
     if not WIN: return None

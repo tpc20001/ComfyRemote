@@ -17,10 +17,11 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QMenu, QSystemTrayIcon, QFormLayout, QGroupBox,
                                QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QStyledItemDelegate, QStyle, QSlider, QInputDialog)
 
-APP_VERSION = '0.4.97'
+APP_VERSION = '0.4.98'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import core  # noqa: E402
+import winend  # noqa: E402
 import web  # noqa: E402
 import cloudupd  # noqa: E402
 import hslink  # noqa: E402
@@ -2583,6 +2584,7 @@ class Main(QMainWindow):
 # ============================================================ 防當機／查問題
 def _install_guards(app):
     """程式整個掛掉的傾印、背景執行緒的錯誤、Qt 的警告、畫面卡住時卡在哪一行。熱更新時新版也會叫一次（不重複裝）."""
+    winend.on_end(_end_session)
     sys.excepthook = lambda t, v, tb: _eng_log('未處理的錯誤（程式沒有關）：\n' + ''.join(traceback.format_exception(t, v, tb)), 'error_log.txt')
     threading.excepthook = lambda a: _eng_log(f'背景執行緒 {getattr(a.thread, "name", "?")} 出錯（程式沒有關）：\n' + ''.join(traceback.format_exception(a.exc_type, a.exc_value, a.exc_traceback)), 'error_log.txt')
     seen = {}
@@ -2727,8 +2729,21 @@ def run_state_upd(**kw):
     st.update(kw); p.write_text(json.dumps(st), encoding='utf-8')
 
 
+def _end_session():
+    """V0.4.98 共用規則 8：Windows 要關機了（可能從別的執行緒叫）。看門狗的 PowerShell 馬上收掉，工作停在原地."""
+    a = QApplication.instance(); mark_clean_exit()
+    try: a._ak_wd.kill()
+    except Exception: pass
+    try: a._ak_eng.end_session()
+    except Exception: pass
+    if threading.current_thread() is not threading.main_thread():               # Qt 沒通知、自己問到的：一樣 1 分鐘後看是不是取消了
+        try: QTimer.singleShot(60000, a, _commit_cancelled)
+        except Exception: pass
+
+
 def _on_commit(_m=None):
-    """Windows 關機／登出：標記正常結束（不要重開）；關機被取消的話 1 分鐘後把記號拿掉."""
+    """Windows 關機／登出：標記正常結束（不要重開）、收工；1 分鐘後還在＝關機被取消，自己重開一次接著做."""
+    winend.begin('Windows 通知要關機')
     try: setattr(getattr(QApplication.instance(), '_ak_main', None), 'quitting', True)
     except Exception: pass
     mark_clean_exit()
@@ -2737,6 +2752,11 @@ def _on_commit(_m=None):
 
 
 def _commit_cancelled():
+    if winend._sys(): QTimer.singleShot(30000, _commit_cancelled); return       # 還在關，再等
+    if winend._S['on']:
+        winend.cancel()
+        w = getattr(QApplication.instance(), '_ak_main', None)
+        if w is not None: ENG.log.w('🔌 關機取消了：重開程式，接著做'); w.restart(); return
     try: (ENG.data / f'clean_exit_{os.getpid()}.flag').unlink()
     except Exception: pass
     try:
