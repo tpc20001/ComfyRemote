@@ -7,7 +7,7 @@
 # ・之後會跟著 3060 的 ComfyRemote 自己更新，不用再手動換這個檔。
 # 只用 Python 內建的東西，不用另外裝套件。用法（整行在手機「🖥 兩台GPU」頁最下面，一鍵複製）：
 #   .\python_embeded\python.exe -s helper.py --cr <3060 的 ComfyRemote 網址> --key <通關密語>
-VER = '0.5.02'
+VER = '0.5.03'
 import argparse, hashlib, json, os, re, shutil, socket, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 UA = 'ComfyRemote-helper/' + VER
@@ -280,6 +280,37 @@ def do_delete(a, models, job):
         except Exception: time.sleep(10)
 
 
+MEDIA = ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.mp4', '.mov', '.webm', '.mkv', '.wav', '.mp3', '.m4a', '.ogg', '.flac', '.aac')
+OLD = 15      # 剛寫進去不到幾秒的不刪（可能是下一個工作又傳了同一張）
+
+
+def clean(models, files, now=None):
+    """算完就刪：只刪 3060 點名的那幾個檔——它傳過來的照片（cr_ 開頭）、這次做出來的檔。別的檔案一律不碰。
+    回 (處理完的, 真的刪掉幾個, 沒刪成的原因)。檔案本來就不在，也算處理完。"""
+    base = os.path.dirname(os.path.realpath(models)); ok = []; n = 0; bad = []; now = now or time.time()
+    for f in files:
+        k = str(f.get('k') or ''); nm = str(f.get('f') or ''); sub = str(f.get('s') or '').replace('\\', '/').strip('/')
+        if k not in ('input', 'output', 'temp') or not nm or nm != os.path.basename(nm.replace('\\', '/')) or '..' in sub.split('/') or ':' in sub + nm or not nm.lower().endswith(MEDIA) or (k == 'input' and not nm.startswith('cr_')):
+            ok.append(f); continue                                    # 不該刪的：不刪，也不要再問
+        wait = False                                                  # 兩個地方都找：run_helper.bat 用的 _work，和 ComfyUI 自己的資料夾
+        for root in (os.path.join(os.path.dirname(ME), '_work', {'input': 'in', 'output': 'out'}.get(k, k)), os.path.join(base, k)):
+            p = os.path.join(root, *[x for x in sub.split('/') if x], nm); rr = os.path.realpath(root)
+            if not os.path.isfile(p) or os.path.commonpath([rr, os.path.realpath(p)]) != rr: continue
+            try:
+                if 0 <= now - os.path.getmtime(p) < OLD: wait = True; continue      # 太新：下次再刪
+                os.remove(p); n += 1
+            except OSError as ex: bad.append(short(ex)); wait = True
+        if not wait: ok.append(f)
+    return ok, n, bad
+
+
+def do_clean(a, models, job):
+    ok, n, bad = clean(models, [f for f in (job.get('files') or []) if isinstance(f, dict)])
+    if n: log(f'算完的檔清掉 {n} 個（3060 那邊都收好了）')
+    try: api(a.cr, '/api/hwork', data={'key': a.key, 'id': 'clean', 'data': {'ok': ok, 'n': n, 'err': '；'.join(sorted(set(bad)))[:150]}}, timeout=20)
+    except Exception: pass                                            # 沒回報成功：3060 會再交代一次，檔案不在了就算完成
+
+
 AUTO = 'ComfyRemote_4080.bat'      # 開機自己啟動：放在 Windows「啟動」資料夾裡的那個檔
 
 
@@ -295,6 +326,27 @@ def lan_ip():
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s: s.connect(('8.8.8.8', 80)); return s.getsockname()[0]
     except OSError: return ''
+
+
+_NET = {'t': 0.0, 'v': ''}
+
+
+def net_id():
+    """現在連的是哪個網路：路由器的硬體位址算成的一串代碼（看不出原本是什麼）。3060 用它認「這裡是公司」。問不到就空白，改用區網位址。"""
+    if time.time() - _NET['t'] < 60: return _NET['v']
+    v = ''
+    if os.name == 'nt':
+        try:
+            run = lambda *c: subprocess.run(c, capture_output=True, timeout=8, creationflags=0x08000000).stdout.decode('ascii', 'ignore')
+            v = net_parse(run('route', 'print', '-4', '0.0.0.0'), run('arp', '-a'), lan_ip())
+        except Exception: v = ''
+    _NET.update(t=time.time(), v=v); return v
+
+
+def net_parse(rt, arp, me):
+    G = re.findall(r'^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d+\.\d+\.\d+\.\d+)\s+(\d+\.\d+\.\d+\.\d+)', rt, re.M); g = next((a for a, b in G if b == me), G[0][0] if len(G) == 1 else '')
+    m = re.search(r'(?<![\d.])' + re.escape(g) + r'\s+((?:[0-9a-f]{2}-){5}[0-9a-f]{2})', arp, re.I) if g else None
+    return hashlib.sha256(('cr-net:' + m.group(1).lower()).encode()).hexdigest()[:12] if m else ''
 
 
 def auto_path():
@@ -375,12 +427,13 @@ def main():
     while True:
         try:
             job = api(a.cr, '/api/hwork', q={'key': a.key, 'hv': VER, 'hs': sha, 'host': host, 'nu': 1 if a.updated and a.updated != sha else '',
-                                                 'au': int(bool(auto_path()) and os.path.isfile(auto_path())), 'cu': int(comfy_up()), 'ip': lan_ip()})   # nu＝更新試過了沒成，先照舊做事
+                                                 'au': int(bool(auto_path()) and os.path.isfile(auto_path())), 'cu': int(comfy_up()), 'ip': lan_ip(), 'nw': net_id()})   # nu＝更新試過了沒成，先照舊做事
             if not up: up = True; log('連上 3060 了。這個視窗開著就好，手機那邊按「叫 4080 下載」就會開始。')
             new = job.get('selfupdate') or ''
             if job.get('kind') == 'ctl': do_ctl(a, job.get('op'))
             elif job.get('kind') == 'download': do_job(a, models, job)
             elif job.get('kind') == 'delete': do_delete(a, models, job)
+            elif job.get('kind') == 'clean': do_clean(a, models, job)
             elif new and new not in (sha, a.updated):
                 a.updated = new                              # 這一版只試一次，不成功就先用現在的
                 if not a.cr.lower().startswith(('https://', LOCAL)): log('3060 那邊有新版的小程式。這條連線不是 https，不自動換；請到手機「🖥 兩台GPU」頁重新下載 helper.py。')

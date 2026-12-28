@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.5.03",
+  "date": "2026-12-29",
+  "items": [
+   "📁 共用資料夾：照片放在 3060，手機、平板、電腦看到同一份；最多三層、可以排序、搬移、改名，刪掉的進回收桶 30 天|📁 Shared photo folder on the 3060: up to 3 levels, sort, move, rename, 30-day recycle bin",
+   "選照片時多兩個選擇：手機裡的檔案／共用資料夾；做好的圖按一下存進共用，衣服庫和人物庫也看得到|Pick photos from the phone or the shared folder; save results into it in one tap",
+   "🦴 用照片裡的動作：先抓骨架，歷史看得到（不算一張圖），按一下存進骨架庫；站、坐、躺會另外寫進提示詞|Pose from photo: skeleton is extracted first, shown in history and can be saved to the library",
+   "🧹 4080 算完、3060 收好之後，自動刪掉 4080 上的照片和成品|Photos and results on the 4080 are deleted once the 3060 has them",
+   "🦵 人偶拖膝蓋時腳留在原地（可以關掉）|Dragging a knee keeps the foot in place (toggle)",
+   "🏢 4080 卡片多一顆「這裡是公司」：只有公司網路省著用，手機熱點和家裡全速|Mark the office network: only there downloads are held back"
+  ]
+ },
+ {
   "version": "0.5.02",
   "date": "2026-12-29",
   "items": [

@@ -411,6 +411,8 @@ A(/每一件一樣重要/.test(P[0].prompt)&&/圖1人物的臉、五官、髮型
 A(/另外：微笑$/.test(P[0].prompt)&&!/另外/.test(P[1].prompt),'補充的那句只接在第一步');
 A(/①【商品】讓圖1的人用右手自然地拿著圖2的商品/.test(P[1].prompt)&&/②【場景】把圖1的人放進圖3的場景裡，自然地坐在/.test(P[1].prompt),'第二步重新從圖2 算起 '+P[1].prompt);
 A(/圖1人物的臉、五官、髮型、身材、衣服完全不變/.test(P[1].prompt),'第二步：衣服已經換好了要保持；坐著所以不鎖姿勢；換場景所以不鎖背景 '+P[1].prompt);
+{const K=(hy,ky,ay,nx)=>{const q=Array(18).fill([0,0,0]);q[1]=[nx||100,100,1];q[8]=[90,hy,1];q[11]=[110,hy,1];q[9]=[90,ky,1];q[12]=[110,ky,1];q[10]=[90,ay,1];q[13]=[110,ay,1];return q};
+A(/站著/.test(mxSay(K(200,290,380)))&&/坐著/.test(mxSay(K(200,220,300)))&&/躺著/.test(mxSay(K(120,130,140,500)))&&mxSay(Array(18).fill([0,0,0]))==='','看得出站、坐、躺');A(/要站起來/.test(mpPrompt('',{kind:'sk',say:mxSay(K(200,290,380))})),'站著要寫進提示詞')}
 P=mxPlan({pose:{on:false,img:'p.png'},cloth:{on:true,img:'c.png'},prod:{on:true,img:''},scene:{on:false,img:''}},'',true);
 A(P.length===1&&P[0].feats.join()==='cloth'&&P[0].prompt==='讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身。圖1人物的臉、五官、髮型、身材、姿勢、背景完全不變','只勾衣服（沒勾的、沒選圖的都不算）：'+(P[0]||{}).prompt);
 P=mxPlan({pose:{on:true,img:'p.png',kind:'photo'},cloth:{on:true,img:'c.png',names:'白襯衫＋牛仔褲'}},'',false);
@@ -697,11 +699,13 @@ def t_gen():
         time.sleep(0.1)
     assert E.db.one("SELECT COUNT(*) FROM gen_jobs WHERE prompt='MXP2' AND state='done'")[0] == 2, [tuple(r) for r in E.db.q("SELECT id, state, msg, prompt FROM gen_jobs ORDER BY id DESC LIMIT 6")]
     print('    ✔ 🖼 手機送出「要加什麼」：兩張人物照各自做完兩步')
+    E.HC_WAIT = 1e9                                                          # 清理那件事 t_v503 自己測，別的測試先不要插進來
     t_up4k(E, F, img, call, tok)
     t_dsp(E, F, img, call, tok); t_over(E, F, img)
     t_arch(E, F, call, tok)
     t_need(E, F, call, tok, wp)
     t_hdl(E, call, tok, wp)
+    t_v503(E, F, call, tok, wp)
     S.close(); E.shutdown(); shutil.rmtree(d, ignore_errors=True)
 
 
@@ -1303,10 +1307,10 @@ def t_need(E, F, call, tok, wp):
     if sf0 is None: del os.startfile
     else: os.startfile = sf0
     # V0.5.02 4080 帶去公司：大檔不自動抓；回家自己接著；你按了就抓
-    ip0 = E.__dict__.get('_my_ip'); E._my_ip = lambda: '192.168.1.20'; hs0 = E.__dict__.get('_hseen'); tk = lambda ip: E.hwork_take(E.helper_key(), H9.VER, '', 'x', 1, '', '', ip); E._hctl = {}
-    tk('192.168.1.9'); assert not E.helper_away(); tk(''); assert not E.helper_away(); tk('100.64.1.1'); assert not E.helper_away(); tk('10.20.3.4'); assert E.helper_away() and H9.lan_ip() is not None
-    fa = [{'file': 'lab_c.safetensors', 'folder': 'diffusion_models'}]; nk = lambda: E._need_mark(hu, '在公司測', fa, '4080'); assert '不在家裡的網路' in nk() and '不在家裡的網路' in nk()
-    tk('192.168.1.9'); assert '幾秒後自己下載' in nk(); E.need.pop((hu, '在公司測'), None); E.__dict__.pop('_my_ip', None); E._hseen = hs0 or {}
+    hs0 = E.__dict__.get('_hseen'); tk = lambda ip: E.hwork_take(E.helper_key(), H9.VER, '', 'x', 1, '', '', ip); E._hctl = {}
+    tk('192.168.1.9'); assert not E.helper_away(); tk(''); assert not E.helper_away(); tk('10.20.3.4'); assert not E.helper_away() and H9.lan_ip() is not None; E.helper_corp(True); assert E.helper_away()   # V0.5.03 按過「這裡是公司」才算
+    fa = [{'file': 'lab_c.safetensors', 'folder': 'diffusion_models'}]; nk = lambda: E._need_mark(hu, '在公司測', fa, '4080'); assert '在公司的網路' in nk() and '在公司的網路' in nk()
+    tk('192.168.1.9'); assert '幾秒後自己下載' in nk(); E.need.pop((hu, '在公司測'), None); E.cfg.set('corp_nets', []); E._hseen = hs0 or {}
     e0 = E._hf_find; E._hf_find = lambda repo, rev, fn: f'https://huggingface.co/{repo}/resolve/{rev}/sub/{fn}'; assert lab(a='link', file='lab_z.safetensors', folder='vae', url='https://huggingface.co/a/b/tree/main')['ok'] and E.model_src('lab_z.safetensors')[1] == 'https://huggingface.co/a/b/resolve/main/sub/lab_z.safetensors'; E._hf_find = e0
     G = {'o': bytes(1024), 'p': bytes([90] * 1024), 'q': bytes([90] * 1000 + [140] * 24)}; g0 = E._gray32; E._gray32 = lambda p: G.get(p); assert '全黑' in E.out_warn('o', 'p') and '一樣' in E.out_warn('p', 'p') and not E.out_warn('q', 'p') and not E.out_warn('zz'); E._gray32 = g0
     J9 = {'id': -9, 't_start': 1}; W9 = {'J': J9, 'vram': 0.0, 'ram': 0.0}; E.gen_active[-9] = J9; threading.Timer(0.4, lambda: E.gen_active.pop(-9, None)).start(); E._hwatch(W9, hu, 0.1); assert W9['vram'] > 0, W9
@@ -1415,6 +1419,72 @@ def t_need(E, F, call, tok, wp):
         E.cfg.set('model_src_x', X0 or {}); E.cfg.set('helpers', H0 or []); E.cfg.set('need_hold', []); E.cfg.set('arch', {}); E.need.clear(); E._hj().clear(); E._hj_save()
         for k_ in ('_hseen', '_hcan', '_needc', '_hstat'): E.__dict__.pop(k_, None)
         fsrv.shutdown()
+
+
+def t_v503(E, F, call, tok, wp):
+    """V0.5.03：📁 共用資料夾、🧹 4080 算完就刪、🏢 這裡是公司、🦴 照片抓骨架記下來."""
+    import types, importlib.util, shelf, posedet
+    g = lambda q='': call('/api/shared' + q, tok=tok); p = lambda **k: call('/api/shared', k, tok=tok); Q = urllib.parse.quote
+    up = lambda d, n, b=None: call(f'/api/shared?a=up&p={Q(d)}&n={Q(n)}', raw=b or F.png(), tok=tok)
+    v = g(); assert v['ok'] and {'人物', '服裝', '風景', '樂器'} <= {x['name'] for x in v['dirs']} and v['sub'], v
+    assert p(a='mkdir', p='服裝', name='上衣')['p'] == '服裝/上衣' and p(a='mkdir', p='服裝/上衣', name='紅色')['ok'] and '最多' in p(a='mkdir', p='服裝/上衣/紅色', name='太深')['message']
+    assert '已經有' in p(a='mkdir', p='服裝', name='上衣')['message'] and all(not p(a='mkdir', p='', name=n)['ok'] for n in ('', '..', 'con', ' . '))
+    for bad in ('../', '服裝/../../inputs', '/etc', 'C:/Windows', '服裝/..'): assert not g('?p=' + Q(bad))['ok'], bad
+    a = up('服裝/上衣', '圖2.jpg'); b = up('服裝/上衣', '圖2.png'); c = up('服裝/上衣', '圖10.png'); assert a['p'].endswith('圖2.png') and b['p'].endswith('圖2 (2).png') and c['ok'], (a, b, c)
+    assert not up('服裝/上衣', 'x.png', b'MZ' + b'0' * 99)['ok'] and not up('沒有這個', 'x.png')['ok']
+    S = E.shelf(); os.utime(S.path(a['p']), (1e9, 1e9)); os.utime(S.path(c['p']), (1.5e9, 1.5e9)); (S.path('服裝/上衣') / '筆記.txt').write_text('x')
+    N = lambda s: [x['name'] for x in g(f'?p={Q("服裝/上衣")}&s={s}')['files']]; assert N('old') == ['圖2.png', '圖10.png', '圖2 (2).png'] and N('new') == N('old')[::-1] and N('name').index('圖2.png') < N('name').index('圖10.png') and len(N('big')) == 3, N('name')
+    assert len(g('?q=' + Q('圖10'))['files']) == 1 and g('?p=' + Q('服裝'))['dirs'][0]['n'] == 3
+    im = urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{wp}/api/img?f=' + Q('shared/' + a['p']), headers={'x-app-token': tok}), timeout=9).read(); assert im == F.png()
+    assert E.gen_file('shared/../cfg.json') is None
+    assert p(a='ren', p=c['p'], name='新名字')['p'] == '服裝/上衣/新名字.png' and '自己裡面' in p(a='mv', items=['服裝'], to='服裝/上衣')['message'] and '超過' in p(a='mv', items=['服裝'], to='風景')['message']
+    assert p(a='mv', items=['服裝/上衣/新名字.png'], to='風景')['n'] == 1 and p(a='del', items=['風景/新名字.png', '服裝/上衣'])['n'] == 2 and not g('?p=' + Q('服裝'))['dirs']
+    T = g('?a=trash')['items']; assert len(T) == 2 and T[0]['n'] == 2; assert p(a='back', items=[x['id'] for x in T])['n'] == 2 and len(N('new')) == 2 and g('?p=' + Q('風景'))['files'][0]['name'] == '新名字.png' and not g('?a=trash')['items']
+    p(a='del', items=['風景/新名字.png']); L = S._man(); L[0]['t'] -= 31 * 86400; S._save(L); assert not g('?a=trash')['items'] and not [x for x in S.bin.iterdir() if x.is_dir()], '30 天到了才清'
+    u = p(a='use', items=[a['p']], mp=2); assert (E.data / 'inputs' / u['imgs'][0]).read_bytes() == F.png() and S.path(a['p']).is_file(); assert [d['lv'] for d in g('?a=tree')['dirs'] if d['name'] == '紅色'] == [3]
+    # 衣服庫、人物庫看得到、可以拿來用，但不能從這裡改
+    img = E.gen_save_input(F.png(), 't'); assert call('/api/outfits', {'op': 'save', 'img': img, 'name': '紅洋裝', 'cat': '洋裝'}, tok=tok)['ok']; pc = E.people_new('小明'); E.people_add_photo(pc, F.png())
+    d = {x['p'] for x in g()['dirs']}; assert {'@衣服庫', '@人物庫'} <= d, d
+    of = g('?p=' + Q('@衣服庫/洋裝')); assert of['lib'] and '紅洋裝' in [x['name'] for x in of['files']]; k = next(x['p'] for x in of['files'] if x['name'] == '紅洋裝'); assert p(a='use', items=[k])['imgs'] == [img] and p(a='del', items=[k])['n'] == 0 and (E.data / 'inputs' / img).is_file()
+    pp = g('?p=' + Q('@人物庫/' + pc))['files']; assert len(pp) == 1 and p(a='use', items=[pp[0]['p']])['ok'] and not p(a='use', items=['@outputs/x.png'])['ok'] and not p(a='use', items=['@inputs/../cfg.json'])['ok']
+    # 🧹 交給 4080 算（真的走一遍）→ 排好要刪的 → 小程式刪掉點名的，別的一個都不碰
+    hu = E.cfg.get('comfy_url').replace('127.0.0.1', 'localhost'); h0 = E.cfg.get('helpers'); hs0 = E.__dict__.get('_hseen'); E.cfg.set('helpers', [{'url': hu, 'name': '4080', 'on': True}]); E._hcl = {'q': [], 'n': 0, 't': 0}; wt0 = E.HC_WAIT
+    sp = importlib.util.spec_from_file_location('hp503', KIT / 'tools' / 'helper.py'); H = importlib.util.module_from_spec(sp); sp.loader.exec_module(H); H.log = lambda *x: None
+    wf = next(w['name'] for w in E.gen_workflows() if w.get('need_img') and (w.get('n_img') or 0) == 1 and not w.get('err') and not w.get('video_out')); hc0 = E.__dict__.get('helper_can'); E.helper_can = lambda *a, **k: {'ok': True, 'miss': [], 'nodes': [], 'err': ''}; ids = E.gen_add(wf, '測試刪檔', img, lane=hu); j = None
+    for _ in range(400):
+        j = E.db.one('SELECT * FROM gen_jobs WHERE id=?', (ids[0],))
+        if j['state'] in ('done', 'fail') and ids[0] not in E.gen_active: break
+        time.sleep(0.05)
+    assert j['state'] == 'done' and j['mach'] == hu, tuple(j); q = E._hclean()['q']; ki = {x['k'] for x in q}; assert {'input', 'output'} <= ki and any(x['f'] == 'cr_' + img for x in q), q
+    outs = json.loads(j['outs']); assert outs and all(E.gen_file(o) for o in outs)
+    key = E.helper_key(); take = lambda ver=H.VER, nw='aa11': E.hwork_take(key, ver, '', 'x', 1, '', '', '10.0.0.5', nw)
+    assert take().get('kind') != 'clean', '剛收好先等一下'; E.HC_WAIT = 0; assert take('0.5.02').get('kind') != 'clean', '舊的小程式不會刪'
+    E._hsent[-1] = {'cr_' + img}; t1 = take(); assert t1['kind'] == 'clean' and all(x['f'] != 'cr_' + img for x in t1['files']), '別的工作正在用的照片先不刪'; E._hsent.pop(-1); assert take()['files'][0]['f'] == 'cr_' + img
+    for x in E._hclean()['q']: x['g'] = 0
+    job = take(); root = pathlib.Path(tempfile.mkdtemp()); (root / 'models').mkdir(); mine = []
+    for x in job['files']: f = root / x['k'] / x['s'] / x['f']; f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(b'1'); os.utime(f, (1e9, 1e9)); mine.append(f)
+    keep = [root / 'input' / '我的照片.png', root / 'output' / '別的作品.png', root / 'models' / 'cr_a.safetensors', root / 'input' / 'cr_new.png']
+    for f in keep: f.write_bytes(b'2')
+    ax = types.SimpleNamespace(cr=f'http://127.0.0.1:{wp}', key=key); H.do_clean(ax, str(root / 'models'), job); assert not any(f.exists() for f in mine) and all(f.exists() for f in keep) and not E._hclean()['q'] and E._hclean()['n'] == len(mine), E._hclean()
+    evil = [{'f': '我的照片.png', 's': '', 'k': 'input'}, {'f': 'cr_a.safetensors', 's': '', 'k': 'models'}, {'f': '../models/cr_a.safetensors', 's': '', 'k': 'output'}, {'f': 'cr_new.png', 's': '../input', 'k': 'output'}, {'f': 'cr_new.png', 's': '', 'k': 'input'}]
+    ok, n, bad = H.clean(str(root / 'models'), evil); assert n == 0 and len(ok) == 4 and all(f.exists() for f in keep), '不是點名的、剛傳過去的都不刪'
+    (root / 'me' / '_work' / 'in').mkdir(parents=True); w1 = root / 'me' / '_work' / 'in' / 'cr_w.png'; w2 = root / 'me' / '_work' / 'in' / '別人的.png'; w1.write_bytes(b'1'); w2.write_bytes(b'1'); os.utime(w1, (1e9, 1e9)); H.ME = str(root / 'me' / 'helper.py')
+    ok, n, bad = H.clean(str(root / 'models'), [{'f': 'cr_w.png', 's': '', 'k': 'input'}, {'f': '別人的.png', 's': '', 'k': 'input'}]); assert n == 1 and not w1.exists() and w2.exists(), 'run_helper.bat 的 _work 資料夾也要清得到'
+    E.__dict__.pop('helper_can', None) if hc0 is None else setattr(E, 'helper_can', hc0); assert all(E.gen_file(o) for o in outs) and (E.data / 'inputs' / img).is_file(), '3060 這份都還在'; E.HC_WAIT = wt0
+    # 同一組設定再跑一次：檔名不一樣（不會拿到已經刪掉的舊檔）
+    J = {'helper': hu, 'id': 7}; seen = []; r0 = E._run_one_; E._run_one_ = lambda C, url, pr, *a: (seen.append(pr['9']['inputs']['filename_prefix']), ({'outputs': {}}, set(), True, 0))[1]
+    pr = {'9': {'class_type': 'SaveImage', 'inputs': {'filename_prefix': 'A', 'images': ['1', 0]}}}; C = types.SimpleNamespace(sent=set()); [E._run_one(C, hu, pr, J, None, 7, 0) for _ in '12']; E._run_one(C, hu, pr, {'id': 8}, None, 8, 0); E._run_one_ = r0; E._hsent.pop(7, None); assert seen == ['A_7_1', 'A_7_2', 'A'] and pr['9']['inputs']['filename_prefix'] == 'A', seen
+    # 🏢 只有按過「這裡是公司」的網路才省；熱點、家裡全速
+    cp = lambda on: call('/api/helpers', {'a': 'corp', 'on': on}, tok=tok); E.cfg.set('corp_nets', []); take(nw='c0ffee'); assert not E.helper_away() and cp(True)['ok'] and E.helper_away(); take(nw='beef01'); assert not E.helper_away(), '換到熱點：自動全速'
+    take(nw='c0ffee'); assert E.helper_away() and E.helper_seen()['corp'] and cp(False)['ok'] and not E.helper_away(); E._hseen['t'] -= 100; assert not cp(True)['ok'] and '沒連上' in cp(True)['message']
+    rt = 'x\r\n          0.0.0.0          0.0.0.0      192.168.1.1     192.168.1.9     35\r\n'; arp = '  192.168.1.10          11-22-33-44-55-66     dynamic\r\n  192.168.1.1           aa-bb-cc-dd-ee-ff     dynamic\r\n'; a1 = H.net_parse(rt, arp, '192.168.1.9'); assert len(a1) == 12 and a1 != H.net_parse(rt, arp.replace('aa-bb', 'aa-bc'), '192.168.1.9') and H.net_parse(rt, '', '1.1.1.1') == ''
+    # 🦴 骨架圖記得是哪張照片來的；歷史紀錄帶著；不算一張輸出
+    P = [[1, 2, 0]] * 18; sk = E.gen_save_input(F.png(), 'sk'); pm = lambda **k: call('/api/posemark', dict({'img': sk, 'src': img, 'P': P, 'cw': 720, 'ch': 960}, **k), tok=tok); assert pm()['ok'] and not pm(img='../x')['ok'] and not pm(P=[1])['ok']
+    m = call('/api/posemark?img=' + sk, tok=tok); assert m['src'] == img and len(m['P']) == 18; nj = E.gen_add(wf, '骨架', sk)[0]; r = next(x for x in E.gen_history(limit=5)['rows'] if x['id'] == nj); assert r['sk'] == {sk: img} and sk not in str(r['outs'])
+    for _ in range(300):
+        if not E.db.one("SELECT 1 FROM gen_jobs WHERE state IN ('wait','run')"): break
+        time.sleep(0.05)
+    E.cfg.set('helpers', h0 or []); E._hseen = hs0 or {}; E._hstat = {}
 
 
 def t_hdl(E, call, tok, wp):

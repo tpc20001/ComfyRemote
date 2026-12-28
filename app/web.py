@@ -391,6 +391,7 @@ class WebServer:
                 if a == 'memclear':                                          # V0.4.88 🧹 現在就清這一台的記憶體
                     r = E.mem_clear(str(d.get('url') or ''), 8); g = lambda k, w: f'{(r[w][k] or 0) / 2**30:.1f}'
                     return jresp({'ok': True, 'message': f'記憶體剩 {g("ram", "before")} → {g("ram", "after")} GB，顯存剩 {g("vram", "before")} → {g("vram", "after")} GB'})
+                if a == 'corp': return jresp({'ok': True, 'message': E.helper_corp(bool(d.get('on')))})   # V0.5.03 🏢 這裡是公司
                 if a == 'ctl': return jresp({'ok': True, 'message': E.CTL[E.helper_ctl(str(d.get('op') or ''))['op']] + '：叫 4080 了'})   # V0.5.01
                 if a == 'dlstop': return jresp({'ok': True, 'n': E.helper_dl_stop(d.get('url'), str(d.get('id') or ''))})   # V0.4.83 停掉幫手的下載（抓到一半的留著）
             except Exception as ex: return self._gen_err(ex)
@@ -434,7 +435,7 @@ class WebServer:
                 if a >= size: return Resp(416, b'', 'application/octet-stream', {'Content-Range': f'bytes */{size}'})
                 b = min(int(rg.group(2)), size - 1) if rg and rg.group(2) else size - 1; r = Resp(206 if rg else 200, b'', 'application/octet-stream', {'Content-Range': f'bytes {a}-{b}/{size}'} if rg else {}); r.file = (p, a, b - a + 1); return r
             if req.q('get') == 'helper': return jresp(E.hwork_src(req.q('key')))     # V0.4.83 小程式自己更新：跟這邊要新版的自己
-            return jresp(E.hwork_take(req.q('key'), req.q('hv'), req.q('hs'), req.q('host'), req.q('nu'), req.q('au'), req.q('cu'), req.q('ip')))
+            return jresp(E.hwork_take(req.q('key'), req.q('hv'), req.q('hs'), req.q('host'), req.q('nu'), req.q('au'), req.q('cu'), req.q('ip'), req.q('nw')))
         except Exception as ex: return jresp({'ok': False, 'message': str(ex)}, 403)
 
     def api_cdisk(self, req):   # V0.4.53 💾 ComfyUI 模型佔硬碟多少（只看模型資料夾裡的檔案大小）
@@ -1059,6 +1060,46 @@ class WebServer:
         else: one(name, b, '匯入')
         if not out: return jresp({'ok': False, 'message': '裡面找不到 OpenPose 骨架 JSON（要有 pose_keypoints_2d）'})
         return jresp({'ok': True, 'items': out[:2000]})
+
+    def api_posemark(self, req):   # V0.5.03 🦴 照片抓出來的骨架圖：POST 記下來（原照片、關節）；GET ?img= 拿回來（存進骨架庫用）
+        E = self.E()
+        try:
+            if req.method == 'POST': d = req.json() or {}; E.pose_mark(str(d.get('img') or ''), d); return jresp({'ok': True})
+            m = E.pose_marks().get(str(req.q('img') or '')); return jresp(dict(m, ok=True)) if m else jresp({'ok': False, 'message': '這張骨架的資料不在了'})
+        except Exception as ex: return self._gen_err(ex)
+
+    def api_shared(self, req):
+        """V0.5.03 📁 共用資料夾：GET ?p=資料夾&s=排序&q=找名字 ／ ?a=tree ／ ?a=trash；POST ?a=up&p=&n=（body＝照片）；POST {a: mkdir|ren|mv|del|back|purge|use|keep, …}."""
+        import shelf
+        E = self.E(); S = E.shelf()
+        try:
+            if req.method != 'POST':
+                a = req.q('a')
+                if a == 'tree': return jresp({'ok': True, 'dirs': S.tree()})
+                if a == 'trash': return jresp({'ok': True, 'items': S.trash(), 'days': shelf.KEEP_DAYS})
+                return jresp(dict(S.view(req.q('p') or '', req.q('s') or 'new', req.q('q') or ''), ok=True))
+            if req.q('a') == 'up':
+                if (e_ := _nobody(req, '照片')): return e_
+                return jresp({'ok': True, 'p': S.add(req.q('p') or '', req.q('n') or '', req.body)})
+            d = req.json() or {}; a = d.get('a'); it = [str(x) for x in (d.get('items') or [])][:3000]
+            if a == 'mkdir': return jresp({'ok': True, 'p': S.mkdir(str(d.get('p') or ''), d.get('name')), 'message': '建好了'})
+            if a == 'ren': return jresp({'ok': True, 'p': S.rename(str(d.get('p') or ''), d.get('name')), 'message': '改好了'})
+            if a == 'mv': n = S.move(it, str(d.get('to') or '')); return jresp({'ok': True, 'n': n, 'message': f'搬了 {n} 個'})
+            if a == 'del': n = S.delete(it); return jresp({'ok': True, 'n': n, 'message': f'{n} 個放進回收桶了，{shelf.KEEP_DAYS} 天內可以還原'})
+            if a == 'back': n = S.restore(it); return jresp({'ok': True, 'n': n, 'message': f'還原 {n} 個'})
+            if a == 'purge': n = S.purge(it); return jresp({'ok': True, 'n': n, 'message': f'永久刪掉 {n} 個'})
+            if a == 'use': return jresp({'ok': True, 'imgs': S.use(it, float(d.get('mp') or 0))})
+            if a == 'keep':                                                       # 做好的圖存一份進來（歷史那份還在）
+                got = []; to = str(d.get('p') or ''); S.path(to, 'd')
+                for f in it[:200]:
+                    p = E.gen_file(f) if f.split('/')[0] == 'outputs' else None
+                    if p and p.suffix.lower() in shelf.EXT: got.append(S.add(to, p.stem, p.read_bytes()))
+                n = len(got)
+                if not n: raise shelf.ShelfError('沒有可以存的圖（影片不放這裡）')
+                return jresp({'ok': True, 'n': n, 'items': got, 'message': f'📁 {n} 張存到「{to.split("/")[-1] or "最上層"}」'})
+            return jresp({'ok': False, 'message': '不知道要做什麼'}, 400)
+        except (shelf.ShelfError, OSError) as ex: return jresp({'ok': False, 'message': str(ex) if isinstance(ex, shelf.ShelfError) else f'檔案動不了：{ex.strerror or ex}'})
+        except Exception as ex: return self._gen_err(ex)
 
     def api_posedet(self, req):   # V0.4.05 🔍 偵測原圖姿勢（ComfyUI 的 DWPose）
         import posedet

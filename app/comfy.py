@@ -34,6 +34,7 @@ def is_link(v): return isinstance(v, list) and len(v) == 2 and isinstance(v[0], 
 class Comfy:
     def __init__(self, url, timeout=20):
         self.url = str(url or DEFAULT_URLS[0]).rstrip('/'); self.timeout = timeout
+        self.sent = set()                                                    # V0.5.03 傳過去的檔名（幫手算完要刪掉的）
 
     def _req(self, path, data=None, ctype=None, method=None, timeout=None):
         h = {'User-Agent': 'ComfyRemote'}
@@ -88,7 +89,7 @@ class Comfy:
         body = (field('overwrite', 'true') + field('type', 'input') +
                 f'--{bd}\r\nContent-Disposition: form-data; name="image"; filename="{name}"\r\nContent-Type: {ct}\r\n\r\n'.encode('utf-8') + data + f'\r\n--{bd}--\r\n'.encode())
         j = json.loads(self._req('/upload/image', body, f'multipart/form-data; boundary={bd}', timeout=120).decode('utf-8'))
-        return (j.get('subfolder') + '/' if j.get('subfolder') else '') + j.get('name', name)
+        nm = (j.get('subfolder') + '/' if j.get('subfolder') else '') + j.get('name', name); self.sent.add(nm); return nm
 
     def queue_prompt(self, prompt, client_id):
         j = self.post_json('/prompt', {'prompt': prompt, 'client_id': client_id}, timeout=60)
@@ -956,6 +957,18 @@ def output_files(hist):
     for f in (out or F):
         if f not in seen: seen.add(f); R.append(f)
     return R
+
+
+def made_files(hist):
+    """V0.5.03 這個工作在那台留下的每一個檔（成品、預覽、影片附的封面圖）：[(檔名, 子資料夾, 類型)]，算完要刪的."""
+    R = set()
+    for o in (hist.get('outputs') or {}).values():
+        for v in (o.values() if isinstance(o, dict) else []):
+            for x in v if isinstance(v, list) else []:
+                if not isinstance(x, dict) or not x.get('filename') or x.get('type', 'output') not in ('output', 'temp'): continue
+                k = (str(x.get('subfolder') or ''), x.get('type', 'output')); R.add((str(x['filename']), *k))
+                if isinstance(x.get('workflow'), str) and x['workflow']: R.add((x['workflow'], *k))
+    return sorted(R)
 
 
 LOADER_DEDUP = {'UNETLoader', 'CLIPLoader', 'DualCLIPLoader', 'VAELoader', 'CLIPVisionLoader', 'CheckpointLoaderSimple', 'LoraLoaderModelOnly', 'LoraLoader',
