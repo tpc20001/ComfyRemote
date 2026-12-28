@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.5.05",
+  "date": "2026-12-29",
+  "items": [
+   "🙈 換衣服：圖二可以「蓋掉臉」，自動找到臉、塗成一片膚色，帽子、頭飾、頭髮都留著；沒塗好用手指補或擦回來；很多張可以一次自動做|🙈 Cover the face in the clothing photo automatically, keeping hats and headwear; touch up by finger; batch mode",
+   "✂ 圖二可以裁切，只留衣服；左上角、右下角都能拉；隨時換回原本的|✂ Crop the clothing photo; undo any time",
+   "換衣服的提示詞自動加一句：臉照圖一，不要用圖二那個人的臉|Clothing prompts now always say to keep the face from photo 1"
+  ]
+ },
+ {
   "version": "0.5.04",
   "date": "2026-12-29",
   "items": [

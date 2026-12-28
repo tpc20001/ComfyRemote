@@ -413,6 +413,7 @@ A(/①【商品】讓圖1的人用右手自然地拿著圖2的商品/.test(P[1].
 A(/圖1人物的臉、五官、髮型、身材、衣服完全不變/.test(P[1].prompt),'第二步：衣服已經換好了要保持；坐著所以不鎖姿勢；換場景所以不鎖背景 '+P[1].prompt);
 {const K=(hy,ky,ay,nx)=>{const q=Array(18).fill([0,0,0]);q[1]=[nx||100,100,1];q[8]=[90,hy,1];q[11]=[110,hy,1];q[9]=[90,ky,1];q[12]=[110,ky,1];q[10]=[90,ay,1];q[13]=[110,ay,1];return q};
 A(/站著/.test(mxSay(K(200,290,380)))&&/坐著/.test(mxSay(K(200,220,300)))&&/躺著/.test(mxSay(K(120,130,140,500)))&&mxSay(Array(18).fill([0,0,0]))==='','看得出站、坐、躺');A(/要站起來/.test(mpPrompt('',{kind:'sk',say:mxSay(K(200,290,380))})),'站著要寫進提示詞')}
+A(/不要用圖2那個人的臉$/.test(facePrompt('讓圖1的人穿上圖2的衣服。',false))&&/已經塗掉/.test(facePrompt('穿上圖2的衣服',true))&&facePrompt('把圖1的人放進圖2的場景',false)==='把圖1的人放進圖2的場景'&&facePrompt('',true)===''&&/圖3那個人的臉已經塗掉/.test(mxClause('cloth',{cov:true,part:'衣服'},3)),'臉不要帶過來');
 A(/圖2和圖3是同一件/.test(angPrompt('穿上。',true))&&/圖2裡並排的是同一件/.test(angPrompt('穿上',false))&&/同一件衣服的不同角度/.test(mxClause('cloth',{ang:true,part:'衣服'},2))&&!/這幾件/.test(mxClause('cloth',{ang:true,names:'a'},2)),'同一件衣服的不同角度');
 P=mxPlan({pose:{on:false,img:'p.png'},cloth:{on:true,img:'c.png'},prod:{on:true,img:''},scene:{on:false,img:''}},'',true);
 A(P.length===1&&P[0].feats.join()==='cloth'&&P[0].prompt==='讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身。圖1人物的臉、五官、髮型、身材、姿勢、背景完全不變','只勾衣服（沒勾的、沒選圖的都不算）：'+(P[0]||{}).prompt);

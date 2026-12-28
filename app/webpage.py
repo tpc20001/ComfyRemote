@@ -258,7 +258,8 @@ html[data-mode=light] .gbadge{color:#6d28d9}
 #crp{position:fixed;inset:0;z-index:100000;background:#0b0d12;display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px;padding-bottom:calc(12px + env(safe-area-inset-bottom))}
 .crtop{display:flex;gap:8px;align-items:center;width:100%;max-width:900px;color:#fff}.crwrap{position:relative;touch-action:none;flex:none}.crwrap canvas{display:block;border-radius:6px}
 #crr{position:absolute;border:2px solid #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.55);cursor:move;touch-action:none}#crr::after{content:attr(data-sz);position:absolute;left:4px;top:4px;font-size:11px;color:#fff;background:rgba(0,0,0,.5);padding:1px 5px;border-radius:6px}
-#crr .crh{position:absolute;right:-14px;bottom:-14px;width:30px;height:30px;border-radius:50%;background:#fff;border:3px solid var(--accent);cursor:nwse-resize}
+#crr .crh{position:absolute;right:-14px;bottom:-14px;width:30px;height:30px;border-radius:50%;background:#fff;border:3px solid var(--accent);cursor:nwse-resize}#crr .crh.tl{right:auto;bottom:auto;left:-14px;top:-14px}#crr:has(.tl)::after{left:20px}
+#fcOv{position:fixed;inset:0;z-index:100000;background:#0b0d12;color:#fff;display:flex;flex-direction:column;align-items:center;gap:10px;padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(14px + var(--safe))}#fcOv canvas{touch-action:none;border-radius:8px;max-width:100%}#fcOv .row{gap:8px;flex-wrap:wrap;justify-content:center;align-items:center}
 .crbar{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;max-width:900px}#crp .gpc{color:#fff}
 .slim{margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:12px}.slr{gap:8px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:13.5px}
 .grcp{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px}.grcp:empty{display:none}.gpc.rc{border-color:var(--accent);font-weight:700}.gpc.rc i{font-style:normal;opacity:.5;margin-left:6px}
@@ -510,7 +511,7 @@ function backLayer(){const vis=e=>e&&e.isConnected&&!e.hidden&&getComputedStyle(
   const wg=$('#wgOv');if(wg){wg.remove();return true}const p=$('#pkOv');if(p){p.click();if(p.isConnected)p.remove();return true}
   const h=$('#hsOv');if(h){h.remove();return true}
   const c=$('#crp');if(vis(c)){const x=$('#crx')||$('#mkx');if(x)x.click();else c.remove();return true}
-  if(vis($('#svOv'))){$('#svOv').remove();return true}if(vis($('#shOv'))){if(SH.p)shGo(SH.p.split('/').slice(0,-1).join('/'));else shClose();return true}
+  if(vis($('#fcOv'))){$('#fcOv')._no();return true}if(vis($('#svOv'))){$('#svOv').remove();return true}if(vis($('#shOv'))){if(SH.p)shGo(SH.p.split('/').slice(0,-1).join('/'));else shClose();return true}
   if(vis($('#psOv'))){psClose();return true}   // V0.5.02 擺姿勢、衣服庫…這些小視窗，按返回也要關得掉
   for(const id of BACKOV){const e=$('#'+id);if(vis(e)){e.style.display='none';return true}}
   if(vis($('#fpk'))){fpClose();return true}
@@ -1323,6 +1324,8 @@ async function gSlotUp(i){const F=(GSF[i]||[]).slice();if(!F.length)return;const
 function gPrevSlot(i){const d=$(`#gpicks .drop.sx[data-i="${i}"]`);if(!d)return;const w=gWf(),t=(w.slots||[])[i]||('圖'+(i+1));const F=GSF[i]||[],I=GSI[i]||[];
   const src=F.length?F.map(f=>URL.createObjectURL(f)):I.map(n=>ISV(n)?IMGU('inputs/'+n):IMGT('inputs/'+n));const vk=(w.kinds||[])[i]==='video';
   d.innerHTML=`<div class="slt">${esc(t)}</div>`+(src.length?(vk?`<video src="${src[0]}#t=0.5" muted playsinline preload="metadata" style="max-width:100%;max-height:22vh;border-radius:8px;display:block;margin:0 auto"></video>`:`<img src="${src[0]}">`)+(src.length>1?`<div class="mu">共 ${src.length} 個</div>`:'<div class="mu">點一下換</div>')+(i===1&&src.length>1&&src.length<4&&/^兩張圖合併/.test(w.name)?`<div class="row" style="gap:4px;justify-content:center;flex-wrap:wrap;margin-top:6px"><button class="gpc ${LS.get('gang',false)?'':'on'}" data-ang="0">${src.length} 件，各做一次</button><button class="gpc ${LS.get('gang',false)?'on':''}" data-ang="1">👗 同一件，${src.length} 個角度</button></div>`:''):`<div style="padding:16px 0">${vk?'🎬 點這裡選影片':'📷 點這裡選'}${/首尾幀/.test(w.name)&&i===1?'<div class="mu" style="font-size:11.5px;margin-top:6px">不選也可以：按開始會先用改圖做出結束畫面</div>':''}${/合併/.test(w.name)?'<div class="mu" style="font-size:11.5px;margin-top:6px">可以一次選好幾張（例如好幾件衣服），每張各做一次</div>':''}</div>`);
+  if(src.length&&!vk&&/合併/.test(w.name)){const b=document.createElement('div');b.className='row';b.style.cssText='gap:4px;justify-content:center;flex-wrap:wrap;margin-top:6px';b.innerHTML=`<button class="pill ${I.length&&I.every(isCov)?'acc':''}" data-crs="2">${I.length&&I.every(isCov)?'🙈 臉蓋掉了 ✔':'🙈 蓋掉臉（留帽子、頭飾）'}</button><button class="pill" data-crs="1">✂ 裁切，只留衣服</button>${crWas(I)?'<button class="pill" data-crs="0">↩ 換回原本的</button>':''}`;d.appendChild(b);
+    b.onclick=e=>{e.stopPropagation();const x=e.target.closest('[data-crs]');if(!x)return;if(x.dataset.crs==='1')return crSlot(i);if(x.dataset.crs==='2')return fcSlot(i);GSI[i]=crBack(GSI[i]);LS.set('gslots',GSI);gPrevSlot(i)}}
   $$('[data-ang]',d).forEach(b=>b.onclick=e=>{e.stopPropagation();LS.set('gang',b.dataset.ang==='1');gPrevSlot(i)});
   const v=d.querySelector('video');if(v)v.onloadedmetadata=()=>{const m=d.querySelector('.mu');if(m&&v.duration)m.textContent=`影片 ${Math.round(v.duration)} 秒 · 點一下換`;
     if(v.duration&&!d.querySelector('.vtrim')){const b=document.createElement('button');b.className='pill vtrim'+(v.duration>8?' acc':'');b.style.cssText='margin-top:6px';b.textContent=v.duration>8?`✂ 選片段（太長，建議先 5 秒）`:'✂ 選片段';b.onclick=e=>{e.stopPropagation();vTrim(i,v.duration)};d.appendChild(b)}}}
@@ -1401,20 +1404,21 @@ async function crOpen(k,ar){const L=gSrcList(),x=L[k];if(!x)return;const im=new 
 function crSrc(){const {im,rot}=CR,c=document.createElement('canvas'),sw=rot%180?im.naturalHeight:im.naturalWidth,sh=rot%180?im.naturalWidth:im.naturalHeight;c.width=sw;c.height=sh;const g=c.getContext('2d');g.translate(sw/2,sh/2);if(CR.flip)g.scale(-1,1);g.rotate(rot*Math.PI/180);g.drawImage(im,-im.naturalWidth/2,-im.naturalHeight/2);return c}
 function crUI(){let o=$('#crp');if(!o){o=document.createElement('div');o.id='crp';document.body.appendChild(o)}
   const ARS=[[0,'自由'],[1,'1:1'],[3/4,'3:4'],[4/3,'4:3'],[9/16,'9:16'],[16/9,'16:9']];
-  o.innerHTML=`<div class="crtop"><b>✂ 裁切／轉向</b><span class="grow"></span><button class="pill" id="crx">取消</button><button class="pill acc" id="crok">✔ 用這個範圍</button></div>
-   <div class="crwrap" id="crw"><canvas id="crc"></canvas><div id="crr"><i class="crh"></i></div></div>
-   <div class="crbar">${ARS.map(([v,n])=>`<button class="gpc ${CR.ar===v?'on':''}" data-ar="${v}">${n}</button>`).join('')}<button class="gpc" id="crrot">↻ 轉 90°</button><button class="gpc ${CR.flip?'on':''}" id="crflip">⇋ 左右翻</button><button class="gpc" id="crall">整張</button>${CR.ar&&gSrcList().length>1?`<button class="gpc" id="crbat" style="border-color:var(--accent)">📐 全部 ${gSrcList().length} 張都裁成 ${({1:'1:1',0.75:'3:4',1.3333333333333333:'4:3',0.5625:'9:16',1.7777777777777777:'16:9'})[CR.ar]||'這個比例'}（置中）</button>`:''}</div>
-   <div class="crbar"><span class="mu" style="color:#ccc">↔ 擴圖（往外補畫面）</span>${[[1,'1:1'],[4/5,'4:5'],[9/16,'9:16'],[16/9,'16:9'],[1.5,'加寬 1.5 倍']].map(([v,n])=>`<button class="gpc" data-ox="${v}" data-on="${n}">${n}</button>`).join('')}<button class="gpc" id="cromany" style="border-color:var(--accent)">📐 社群三種一次做</button></div>`;
+  o.innerHTML=`<div class="crtop"><b>${CR.title||'✂ 裁切／轉向'}</b><span class="grow"></span><button class="pill" id="crx">取消</button><button class="pill acc" id="crok">✔ 用這個範圍</button></div>
+   <div class="crwrap" id="crw"><canvas id="crc"></canvas><div id="crr"><i class="crh"></i><i class="crh tl"></i></div></div>${CR.done?'<div class="mu" style="color:#ccc;text-align:center">把衣服框起來，臉不要框進去。拖框＝移動；拖左上角、右下角＝改大小</div>':''}
+   <div class="crbar">${ARS.map(([v,n])=>`<button class="gpc ${CR.ar===v?'on':''}" data-ar="${v}">${n}</button>`).join('')}<button class="gpc" id="crrot">↻ 轉 90°</button><button class="gpc ${CR.flip?'on':''}" id="crflip">⇋ 左右翻</button><button class="gpc" id="crall">整張</button>${!CR.done&&CR.ar&&gSrcList().length>1?`<button class="gpc" id="crbat" style="border-color:var(--accent)">📐 全部 ${gSrcList().length} 張都裁成 ${({1:'1:1',0.75:'3:4',1.3333333333333333:'4:3',0.5625:'9:16',1.7777777777777777:'16:9'})[CR.ar]||'這個比例'}（置中）</button>`:''}</div>
+   <div class="crbar" ${CR.done?'style="display:none"':''}><span class="mu" style="color:#ccc">↔ 擴圖（往外補畫面）</span>${[[1,'1:1'],[4/5,'4:5'],[9/16,'9:16'],[16/9,'16:9'],[1.5,'加寬 1.5 倍']].map(([v,n])=>`<button class="gpc" data-ox="${v}" data-on="${n}">${n}</button>`).join('')}<button class="gpc" id="cromany" style="border-color:var(--accent)">📐 社群三種一次做</button></div>`;
   CR.src=crSrc();const cv=$('#crc'),W=Math.min(innerWidth-24,900),H=innerHeight-170,k=Math.min(W/CR.src.width,H/CR.src.height);CR.k2=k;
   cv.width=Math.round(CR.src.width*k);cv.height=Math.round(CR.src.height*k);cv.getContext('2d').drawImage(CR.src,0,0,cv.width,cv.height);$('#crw').style.width=cv.width+'px';$('#crw').style.height=cv.height+'px';
-  if(!CR.r)CR.r={x:0,y:0,w:cv.width,h:cv.height};crFit();crDraw();
-  $('#crx').onclick=()=>{o.remove();CR=null};$('#crok').onclick=crDone;
-  const cb=$('#crbat');if(cb)cb.onclick=()=>crBatch(CR.ar);$('#crrot').onclick=()=>{CR.rot=(CR.rot+90)%360;CR.r=null;crUI()};$('#crflip').onclick=()=>{CR.flip=!CR.flip;crUI()};$('#crall').onclick=()=>{CR.ar=0;CR.r=null;crUI()};
+  if(!CR.r)CR.r=CR.start&&!CR.ar&&!CR.full?{x:cv.width*CR.start[0],y:cv.height*CR.start[1],w:cv.width*CR.start[2],h:cv.height*CR.start[3]}:{x:0,y:0,w:cv.width,h:cv.height};crFit();crDraw();
+  $('#crx').onclick=()=>{const n=CR&&CR.no;o.remove();CR=null;if(n)n()};$('#crok').onclick=crDone;
+  const cb=$('#crbat');if(cb)cb.onclick=()=>crBatch(CR.ar);$('#crrot').onclick=()=>{CR.rot=(CR.rot+90)%360;CR.r=null;crUI()};$('#crflip').onclick=()=>{CR.flip=!CR.flip;crUI()};$('#crall').onclick=()=>{CR.ar=0;CR.full=true;CR.r=null;crUI()};
   $$('[data-ar]',o).forEach(b=>b.onclick=()=>{CR.ar=+b.dataset.ar;CR.r=null;crUI()});$$('[data-ox]',o).forEach(b=>b.onclick=()=>crOut(+b.dataset.ox,b.dataset.on));$('#cromany').onclick=crOutMany;
-  const rr=$('#crr');let st=null;
-  rr.onpointerdown=e=>{e.preventDefault();rr.setPointerCapture(e.pointerId);st={x:e.clientX,y:e.clientY,r:{...CR.r},h:e.target.classList.contains('crh')}};
+  const rr=$('#crr');let st=null;$('#crr .tl').style.display=CR.ar?'none':'';
+  rr.onpointerdown=e=>{e.preventDefault();rr.setPointerCapture(e.pointerId);st={x:e.clientX,y:e.clientY,r:{...CR.r},h:e.target.classList.contains('crh'),tl:e.target.classList.contains('tl')}};
   rr.onpointermove=e=>{if(!st)return;const dx=e.clientX-st.x,dy=e.clientY-st.y,cw=cv.width,ch=cv.height,r=CR.r;
-    if(st.h){let w=Math.max(40,Math.min(cw-st.r.x,st.r.w+dx)),h=Math.max(40,Math.min(ch-st.r.y,st.r.h+dy));if(CR.ar){h=w/CR.ar;if(st.r.y+h>ch){h=ch-st.r.y;w=h*CR.ar}}r.w=w;r.h=h}
+    if(st.tl){const x2=st.r.x+st.r.w,y2=st.r.y+st.r.h;r.x=Math.max(0,Math.min(x2-40,st.r.x+dx));r.y=Math.max(0,Math.min(y2-40,st.r.y+dy));r.w=x2-r.x;r.h=y2-r.y}
+    else if(st.h){let w=Math.max(40,Math.min(cw-st.r.x,st.r.w+dx)),h=Math.max(40,Math.min(ch-st.r.y,st.r.h+dy));if(CR.ar){h=w/CR.ar;if(st.r.y+h>ch){h=ch-st.r.y;w=h*CR.ar}}r.w=w;r.h=h}
     else{r.x=Math.max(0,Math.min(cw-r.w,st.r.x+dx));r.y=Math.max(0,Math.min(ch-r.h,st.r.y+dy))}crDraw()};
   rr.onpointerup=rr.onpointercancel=()=>{st=null}}
 function crFit(){const cv=$('#crc'),r=CR.r;if(!CR.ar)return;let w=cv.width,h=w/CR.ar;if(h>cv.height){h=cv.height;w=h*CR.ar}w*=.9;h*=.9;r.w=w;r.h=h;r.x=(cv.width-w)/2;r.y=(cv.height-h)/2}
@@ -1445,8 +1449,40 @@ function crOut(ar,name){const S=CR.src,w=S.width,h=S.height;let W=w,H=h;
       toast(`✔ 擴成 ${W}×${H}：四周新的地方會自動補畫面，原圖不變（已自動「🖌 局部」）`,4000)},'image/png')},'image/jpeg',0.93)}
 function crDone(){const r=CR.r,k=CR.k2,c=document.createElement('canvas');c.width=Math.round(r.w/k);c.height=Math.round(r.h/k);
   c.getContext('2d').drawImage(CR.src,r.x/k,r.y/k,c.width,c.height,0,0,c.width,c.height);
+  if(CR.done){const f=CR.done;$('#crp').remove();CR=null;return c.toBlob(b=>f(b,c),'image/jpeg',.95)}
   GMASK.delete(gKey(CR.k));c.toBlob(b=>{const f=new File([b],'crop.jpg',{type:'image/jpeg'}),i=CR.k;if(i<GIMGS.length){GIMGS.splice(i,1);LS.set('gimgs',GIMGS);GFILES.unshift(f)}else GFILES[i-GIMGS.length]=f;
     $('#crp').remove();CR=null;gBgUp(f);gPrev();toast(`✔ 裁好了（${c.width}×${c.height}），按開始會用裁過的`,2500)},'image/jpeg',0.93)}
+// V0.5.05 ✂ 圖二（衣服、商品、場景）也可以裁：只留衣服，那個人的臉就不會一起被換過去。裁過的另存一張，隨時換回原本的
+function crOne(nm,title){return new Promise(r=>{const im=new Image();im.onerror=()=>{toast('讀不到這張');r(null)};im.onload=()=>{CR={im,rot:0,ar:0,r:null,title,start:[.06,.2,.88,.76],no:()=>r(null),done:async(b,c)=>{toast('裁切中…',20000);try{const j=await api('/api/gen_upload',await b.arrayBuffer(),true);if(!j.ok)throw new Error(j.message);const M=LS.get('crorig',{});M[j.img]=M[nm]||nm;const K=Object.keys(M);if(K.length>200)delete M[K[0]];LS.set('crorig',M);if(isCov(nm)){const F=LS.get('facecov',{});F[j.img]=1;LS.set('facecov',F)}toast(`✔ 裁好了（${c.width}×${c.height}）`,1800);r(j.img)}catch(e){toast('✖ 裁好的沒傳上去，再試一次',4000);r(null)}}};crUI()};im.src=IMGU('inputs/'+nm)})}
+async function crSlot(i){if((GSF[i]||[]).length){toast('照片還在傳，等一下…',20000);await gSlotUp(i)}const L=(GSI[i]||[]).slice();if(!L.length)return;for(let k=0;k<L.length;k++){const n=await crOne(L[k],`✂ 只留衣服${L.length>1?`（${k+1}／${L.length}）`:''}`);if(!n)break;L[k]=n;GSI[i]=L.slice();LS.set('gslots',GSI);gPrevSlot(i)}}
+// V0.5.05 🙈 蓋掉臉：找到臉（DWPose 的臉部關節），把眉毛到下巴塗成一片膚色，像沒有臉的假人；帽子、頭飾、頭髮不動。找不到就用手指塗
+const isCov=n=>!!LS.get('facecov',{})[n];
+function fcPolys(j){const w=j.w||1,h=j.h||1,O=[];(j.people&&j.people.length?j.people:[j]).forEach(p=>{const f=p.face||[],ok=i=>f[i]&&f[i][2]>0,P=[];for(let i=0;i<17;i++)if(ok(i))P.push([f[i][0]/w,f[i][1]/h]);const B=[];for(let i=26;i>=17;i--)if(ok(i))B.push([f[i][0]/w,f[i][1]/h]);
+    if(P.length>8&&B.length>4){O.push({poly:P.concat(B)});return}const k=p.kps||[],v=i=>k[i]&&k[i][2]>0?k[i]:null,n=v(0),a=v(14),b=v(15);if(n&&(a||b)){const e=a&&b?Math.hypot(a[0]-b[0],a[1]-b[1]):Math.hypot(n[0]-(a||b)[0],n[1]-(a||b)[1])*1.6;O.push({el:[n[0]/w,(n[1]+e*.25)/h,e*1.05/w,e*1.35/h]})}});return O}
+async function fcAuto(nm){try{const j=await api(U('/api/posedet',{img:nm,m:gLaneV()}));if(!j||!j.ok)return {why:(j&&j.message)||'沒有回應'};const P=fcPolys(j);return P.length?{P}:{why:'照片裡看不到臉'}}catch(e){return {why:'連不到電腦'}}}
+function fcPaint(g,W,H,P){g.fillStyle='#fff';g.strokeStyle='#fff';g.lineJoin='round';P.forEach(p=>{g.beginPath();if(p.poly){p.poly.forEach(([x,y],i)=>i?g.lineTo(x*W,y*H):g.moveTo(x*W,y*H));g.closePath();const xs=p.poly.map(q=>q[0]*W);g.lineWidth=Math.max(2,(Math.max(...xs)-Math.min(...xs))*.06);g.fill();g.stroke()}else{const [x,y,a,b]=p.el;g.ellipse(x*W,y*H,a*W,b*H,0,0,7);g.fill()}})}
+function fcSkin(im,mk){const s=Math.min(1,400/Math.max(im.naturalWidth,im.naturalHeight)),w=Math.max(1,Math.round(im.naturalWidth*s)),h=Math.max(1,Math.round(im.naturalHeight*s)),d=c=>{const x=document.createElement('canvas');x.width=w;x.height=h;const g=x.getContext('2d');g.drawImage(c,0,0,w,h);return g.getImageData(0,0,w,h).data},A=d(im),M=d(mk),R=[[],[],[]];for(let i=0;i<M.length;i+=4)if(M[i+3]>200)for(let k=0;k<3;k++)R[k].push(A[i+k]);if(!R[0].length)return 'rgb(205,175,155)';return `rgb(${R.map(a=>{a.sort((x,y)=>x-y);return a[Math.floor(a.length*.6)]}).join()})`}
+async function fcSave(im,mk,nm){const W=im.naturalWidth,H=im.naturalHeight,L=document.createElement('canvas');L.width=W;L.height=H;let g=L.getContext('2d');g.filter=`blur(${Math.max(1,Math.round(Math.max(W,H)/500))}px)`;g.drawImage(mk,0,0,W,H);g.filter='none';g.globalCompositeOperation='source-in';g.fillStyle=fcSkin(im,mk);g.fillRect(0,0,W,H);
+  const c=document.createElement('canvas');c.width=W;c.height=H;g=c.getContext('2d');g.drawImage(im,0,0);g.drawImage(L,0,0);const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.95)),j=await api('/api/gen_upload',await b.arrayBuffer(),true);if(!j.ok)throw new Error(j.message);
+  const M=LS.get('crorig',{});M[j.img]=M[nm]||nm;let K=Object.keys(M);if(K.length>200)delete M[K[0]];LS.set('crorig',M);const F=LS.get('facecov',{});F[j.img]=1;K=Object.keys(F);if(K.length>300)delete F[K[0]];LS.set('facecov',F);return j.img}
+const fcImg=nm=>new Promise((r,x)=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>x(new Error('讀不到這張'));i.src=IMGU('inputs/'+nm)});
+const fcMask=im=>{const m=document.createElement('canvas'),s=Math.min(1,1400/Math.max(im.naturalWidth,im.naturalHeight));m.width=Math.round(im.naturalWidth*s);m.height=Math.round(im.naturalHeight*s);return m};
+async function fcOne(nm,title,rest){let im;try{im=await fcImg(nm)}catch(e){toast(e.message,3000);return null}const mk=fcMask(im),mg=mk.getContext('2d');return new Promise(done=>{const old=$('#fcOv');if(old)old.remove();const o=document.createElement('div');o.id='fcOv';document.body.appendChild(o);let er=false,last=null;const sz=()=>+$('#fcZ').value;
+    o.innerHTML=`<div class="row" style="width:100%"><b style="flex:1;font-size:17px">🙈 蓋掉臉${title}</b><button class="pill" data-fc="x">取消</button><button class="pill acc" data-fc="ok">✔ 用這張</button></div><div id="fcM" style="font-size:13px;color:#ccc;text-align:center">🔍 找臉中…（帽子、頭飾、頭髮會留著）</div><canvas id="fcC"></canvas><div class="row"><button class="pill acc" data-fc="p">🖌 塗掉</button><button class="pill" data-fc="e">🧽 擦回來</button><button class="pill" data-fc="c">全部重來</button><input type="range" id="fcZ" min="8" max="90" value="34" style="width:120px"></div>${rest?`<button class="pill" data-fc="all">⚡ 剩下 ${rest} 張全部自動做</button>`:''}`;
+    const c=$('#fcC'),k=Math.min((innerWidth-24)/im.naturalWidth,(innerHeight-250)/im.naturalHeight);c.width=Math.max(40,Math.round(im.naturalWidth*k));c.height=Math.max(40,Math.round(im.naturalHeight*k));const cg=c.getContext('2d');
+    const draw=()=>{const t=document.createElement('canvas');t.width=c.width;t.height=c.height;const g=t.getContext('2d');g.drawImage(mk,0,0,c.width,c.height);g.globalCompositeOperation='source-in';g.fillStyle=col;g.fillRect(0,0,c.width,c.height);cg.drawImage(im,0,0,c.width,c.height);cg.drawImage(t,0,0)};let col='rgb(205,175,155)';draw();
+    const auto=async()=>{const r=await fcAuto(nm);if(!o.isConnected)return;if(r.P){fcPaint(mg,mk.width,mk.height,r.P);col=fcSkin(im,mk);draw();$('#fcM').textContent=`找到 ${r.P.length} 張臉，塗好了。沒蓋到的用手指補，蓋太多就擦回來`}else $('#fcM').textContent=`自動找不到（${r.why}）：用手指把臉塗掉就好`};auto();
+    const pt=e=>{const b=c.getBoundingClientRect();return [(e.clientX-b.left)/b.width*mk.width,(e.clientY-b.top)/b.height*mk.height]};
+    const ln=(a,b)=>{mg.globalCompositeOperation=er?'destination-out':'source-over';mg.strokeStyle='#fff';mg.lineCap='round';mg.lineWidth=sz()/c.width*mk.width;mg.beginPath();mg.moveTo(...a);mg.lineTo(b[0]+.01,b[1]);mg.stroke();mg.globalCompositeOperation='source-over';draw()};
+    c.onpointerdown=e=>{e.preventDefault();try{c.setPointerCapture(e.pointerId)}catch(_){}last=pt(e);ln(last,last)};c.onpointermove=e=>{if(!last)return;const p=pt(e);ln(last,p);last=p};c.onpointerup=c.onpointercancel=()=>{last=null};
+    const fin=r=>{o.remove();done(r)};o._no=()=>fin(null);
+    o.onclick=async e=>{const b=e.target.closest('[data-fc]');if(!b)return;const a=b.dataset.fc;if(a==='x')return fin(null);if(a==='p'||a==='e'){er=a==='e';$$('[data-fc="p"],[data-fc="e"]',o).forEach(x=>x.classList.toggle('acc',x===b));return}if(a==='c'){mg.clearRect(0,0,mk.width,mk.height);draw();return}
+      if(a==='ok'||a==='all'){const A=mg.getImageData(0,0,mk.width,mk.height).data;let n=0;for(let i=3;i<A.length;i+=16)if(A[i]>20)n++;if(!n)return toast('還沒有塗到臉',2500);b.disabled=true;toast('處理中…',20000);try{const r=await fcSave(im,mk,nm);toast('✔ 臉蓋掉了',1500);fin(a==='all'?{img:r,all:true}:r)}catch(x){b.disabled=false;toast('✖ 沒傳上去，再按一次',4000)}}}})}
+async function fcSlot(i){if((GSF[i]||[]).length){toast('照片還在傳，等一下…',20000);await gSlotUp(i)}const L=(GSI[i]||[]).slice();let all=false,bad=0;for(let k=0;k<L.length;k++){if(isCov(L[k])&&L.length>1)continue;let n=null;
+    if(all){toast(`🙈 蓋掉臉 ${k+1}／${L.length}…`,60000);try{const r=await fcAuto(L[k]);if(r.P){const im=await fcImg(L[k]),mk=fcMask(im);fcPaint(mk.getContext('2d'),mk.width,mk.height,r.P);n=await fcSave(im,mk,L[k])}else bad++}catch(e){bad++}if(!n)continue}
+    else{n=await fcOne(L[k],L.length>1?`（${k+1}／${L.length}）`:'',L.length-k-1);if(!n)break;if(n.all){all=true;n=n.img}}
+    L[k]=n;GSI[i]=L.slice();LS.set('gslots',GSI);gPrevSlot(i)}if(all)toast(bad?`做好了，${bad} 張找不到臉（可能本來就沒有臉），照原本的用`:'✔ 全部蓋好了',5000)}
+const crWas=L=>{const M=LS.get('crorig',{});return (L||[]).some(n=>M[n])},crBack=L=>{const M=LS.get('crorig',{});return (L||[]).map(n=>M[n]||n)};
 // V0.1.90 🖌 只改塗到的地方：在照片上塗要改的範圍（紅色），模型照樣改整張，但最後只把塗到的地方貼回原圖，其他地方一個像素都不動
 const GMASK=new Map();{const _d=GMASK.delete.bind(GMASK);GMASK.delete=k=>{if(typeof k==='string'){const M=LS.get('gmask',{});if(k in M){delete M[k];LS.set('gmask',M)}}return _d(k)}}
 // V0.2.21 手機切到別的 App 再回來，瀏覽器常常會重新載入頁面：已上傳過的照片的遮罩先存到電腦上，回來還在
@@ -1592,6 +1628,7 @@ function mxSay(K){   // V0.5.03 看骨架是站、坐還是躺，用文字再講
   if(L.length===2&&L.every(l=>l[0]<.45&&l[1]>.3))return '人是坐著的，膝蓋彎著；圖1的人原本是站著的話，要坐下來';return ''}
 function mxClause(k,o,n){o=o||{};const P='圖'+n;
   if(k==='pose')return (o.kind==='photo'?`讓圖1的人做出跟${P}裡的人一模一樣的姿勢和動作，頭、手、腳和身體的角度都一樣；${P}只拿來看姿勢，不要畫進${P}的人、衣服和背景`:`讓圖1的人擺出${P}骨架圖的姿勢，頭、手、腳和身體的角度都照骨架；${P}只是姿勢參考，不要把骨架的線條和圓點畫出來`)+(o.back?'；人是背對鏡頭的':'')+(o.say?'；'+o.say:'');
+  if(k==='cloth'&&o.cov){const c=mxClause(k,Object.assign({},o,{cov:false}),n);return c+covTxt(n)}
   if(k==='cloth'&&o.ang)return `讓圖1的人穿上${P}的衣服，款式、顏色、圖案和材質都跟${P}一樣，自然合身；${P}裡並排的是同一件衣服的不同角度，圖1的人朝哪個方向就照那個角度畫，只穿這一件、不要畫出並排的樣子`;
   if(k==='cloth'){const pt=o.part||'衣服';return o.names?`讓圖1的人穿上${P}裡的這幾件衣服（${o.names}），款式、顏色、圖案和材質都跟${P}一樣，自然合身`:pt==='衣服'?`讓圖1的人穿上${P}的衣服，款式、顏色、圖案和材質都跟${P}一樣，自然合身`:`讓圖1的人換上${P}的${pt}，款式、顏色、圖案和材質都跟${P}一樣，自然合身，身上其他的衣物不變`}
   if(k==='prod')return `讓圖1的人${o.hand||''}自然地拿著${P}的商品，手勢自然、握法合理；商品的外型、顏色、文字和標誌都跟${P}一模一樣，大小比例正確`;
@@ -1608,6 +1645,8 @@ function mxPrompt(F,S,extra){const C=F.map((k,i)=>mxClause(k,S[k],i+2)),ex=Strin
 function mxPlan(S,extra,has3,split){const A=MX_ORDER.filter(k=>S[k]&&S[k].on&&S[k].img);if(!A.length)return [];   // 一次最多帶兩張參考圖（模型吃三張圖）：勾三個以上就分兩步，第二步接著第一步的結果
   const per=has3&&!(split&&A.length===2)?2:1,G=[];for(let i=0;i<A.length;i+=per)G.push(A.slice(i,i+per));   // split＝勾兩個時也分兩步做（一次只顧一樣，比較穩；時間兩倍）
   return G.slice(0,2).map((F,i)=>({feats:F,refs:F.map(k=>S[k].img),prompt:mxPrompt(F,S,i===0?extra:'')}))}
+const covTxt=n=>`；圖${n}那個人的臉已經塗掉，只拿來看衣服和頭飾，圖1的人保留自己的臉、五官清楚完整`;
+function facePrompt(q,cov){q=String(q||'').replace(/[，；。,.\s]+$/,'');if(!/圖2/.test(q)||!/衣|穿|裙|褲|帽|頭飾/.test(q))return q;return q+(cov?covTxt(2):/圖2.{0,8}臉/.test(q)?'':'；臉一律照圖1，不要用圖2那個人的臉')}   // V0.5.05 換衣服時臉被圖二帶過來：每次都講清楚
 function angPrompt(q,two){return String(q||'').replace(/[，；。,.\s]+$/,'')+(two?'。圖2和圖3是同一件衣服的不同角度':'。圖2裡並排的是同一件衣服的不同角度')+'，用來看清楚正面、側面和背面的樣子；圖1的人朝哪個方向，就照那個角度畫這件衣服。只有圖1這一個人、只穿這一件，不要畫出並排的樣子'}   // V0.5.04
 function mpPrompt(q,o){   // V0.5.02 兩張圖合併＋姿勢：原本那句寫「姿勢不變」的拿掉（不然跟骨架打架），鏡頭角度也照骨架；背景留同一個地方
   let t=String(q||'').trim()||'讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變';
@@ -1629,7 +1668,7 @@ function mpDraw(box){const o=MX.mpose,H=LS.get('gmx_h:mpose',[]).filter(x=>x!==o
 const mxOn=()=>mxShow()?MX_ORDER.filter(k=>MX[k].on):[];
 const mxWf2=()=>xWf(['兩張圖合併（INT8 快）','兩張圖合併（Qwen 快）'],/^兩張圖合併/),mxWf3=()=>xWf([],/^三張圖合併/);
 const mxAuto=t=>!t||/^讓(人物擺出參考圖姿勢|圖一人物嚴格遵循圖二姿態圖動作改變)(，背對鏡頭)?$/.test(t)||/^讓人物換上參考圖裡的這幾件衣服/.test(t)||OF_MODES.some(m=>t===m[2])||GMRG.some(m=>t===m[2]);   // 以前自動填的那幾句（講的是「參考圖」）：現在用勾的，不用再帶
-function mxSet(k,o){MX[k]=Object.assign({},MX[k],o,{on:true});if(o.img){const K='gmx_h:'+k;LS.set(K,[o.img].concat(LS.get(K,[]).filter(x=>x!==o.img)).slice(0,8));
+function mxSet(k,o){MX[k]=Object.assign({},MX[k],o,{on:true});if(k==='cloth'&&o.img)MX[k].cov=isCov(o.img);if(o.img){const K='gmx_h:'+k;LS.set(K,[o.img].concat(LS.get(K,[]).filter(x=>x!==o.img)).slice(0,8));
     const M=LS.get('gmx_m',{});M[o.img]={kind:MX[k].kind||'',back:!!MX[k].back,names:MX[k].names||'',ang:!!MX[k].ang,ph:MX[k].ph||'',say:MX[k].say||'',sk:'',pmsg:''};const ks=Object.keys(M);if(ks.length>60)delete M[ks[0]];LS.set('gmx_m',M)}mxSave();gMx()}   // 每張圖記著它是骨架還是照片、是不是拼起來的衣服：從「最近用過」挑回來才不會配錯句子
 async function mxFile(k,f){toast('上傳中…',20000);let bl;try{bl=await shrink(f)}catch(e){return toast('這張讀不到'+(/heic|heif/i.test(f.name||'')?'（HEIC 格式請先存成 JPG）':''),5000)}
   const r=await api('/api/gen_upload',await bl.arrayBuffer(),true);if(!r.ok)return toast('✖ 上傳失敗：'+(r.message||''),4000);
@@ -1654,7 +1693,7 @@ function gMx(){const sec=$('#gmxc'),box=$('#gmx');if(!sec||!box)return;if(mpShow
     const sub=k==='cloth'&&!o.names?`<div class="row"><span class="mu">只換：</span>${chips(MX_PARTS,o.part,'mxp')}</div>`:k==='scene'?`<div class="row"><span class="mu">人放哪：</span>${chips(MX_WHERE,o.where,'mxw')}</div>`:k==='prod'?`<div class="row"><span class="mu">哪隻手：</span>${chips(MX_HAND,o.hand,'mxhd')}</div>`:'';
     const info=!o.img?'<span style="color:var(--orange)">還沒選圖</span>':k==='pose'?(o.kind==='photo'?'照這張照片裡的人的動作':'骨架圖'+(o.back?'（背面）':'')):k==='cloth'&&o.names?esc(o.names):'';
     return `<div class="mxc ${o.img?'':'need'}" data-mxc="${k}"><div class="mxth">${o.img?`<img src="${IMGT('inputs/'+o.img)}">`:'還沒選'}</div><div class="mxb"><div class="row" style="align-items:center"><b>${ic} ${n}</b>${o.img&&num[k]?`<span class="gt">${num[k]}</span>`:''}<span class="mu" style="font-size:12px">${info}</span></div>
-      <div class="row">${btn}</div>${k==='pose'?pzBits(o,k):''}${sub}${H.length?`<div class="mxh"><span class="mu">最近用過：</span>${H.map(x=>`<img src="${IMGT('inputs/'+x)}" data-mxh="${esc(x)}" loading="lazy" onerror="this.remove()">`).join('')}</div>`:''}</div></div>`};
+      <div class="row">${btn}</div>${k==='pose'?pzBits(o,k):o.img?`<div class="row">${k==='cloth'?`<button class="pill ${o.cov?'acc':''}" data-mxcr="2">${o.cov?'🙈 臉蓋掉了 ✔':'🙈 蓋掉臉（留帽子、頭飾）'}</button>`:''}<button class="pill" data-mxcr="1">✂ 裁切${k==='cloth'?'，只留衣服':''}</button>${crWas([o.img])?'<button class="pill" data-mxcr="0">↩ 換回原本的</button>':''}</div>`:''}${sub}${H.length?`<div class="mxh"><span class="mu">最近用過：</span>${H.map(x=>`<img src="${IMGT('inputs/'+x)}" data-mxh="${esc(x)}" loading="lazy" onerror="this.remove()">`).join('')}</div>`:''}</div></div>`};
   const miss=A.filter(k=>!MX[k].img);let sum;
   if(!A.length)sum='都沒勾：只照下面那句話改這張圖。';
   else if(miss.length)sum=`<span style="color:var(--orange)">還沒選圖：${miss.map(nm).join('、')}</span>`;
@@ -1668,6 +1707,7 @@ function gMx(){const sec=$('#gmxc'),box=$('#gmx');if(!sec||!box)return;if(mpShow
   box.onclick=e=>{const sx=e.target.closest('[data-mxs]');if(sx){LS.set('gmx_split',sx.dataset.mxs==='1');gMx();return}const t=e.target.closest('[data-mxt]');if(t){const k=t.dataset.mxt;if(!MX[k].on&&!h3&&A.length>=2)return toast('這台一次最多勾 2 個（沒有「三張圖合併」的流程）',4000);MX[k].on=!MX[k].on;mxSave();gMx();return}
     const c=e.target.closest('[data-mxc]'),k=c&&c.dataset.mxc;if(!k)return;
     if(e.target.closest('[data-mxps]'))return psOpen();if(e.target.closest('[data-mxof]'))return ofOpen();
+    const cr=e.target.closest('[data-mxcr]');if(cr){const o0=MX[k].img;if(cr.dataset.mxcr==='0')mxSet(k,{img:crBack([o0])[0]});else (cr.dataset.mxcr==='2'?fcOne(o0,'',0):crOne(o0,k==='cloth'?'✂ 只留衣服':'✂ 裁切')).then(n=>{if(n&&MX[k].img===o0)mxSet(k,{img:n})});return}
     const f=e.target.closest('[data-mxf]');if(f)return mxPick(k);
     const h=e.target.closest('[data-mxh]');if(h){mxSet(k,Object.assign({img:h.dataset.mxh,ph:'',say:'',sk:'',pmsg:''},LS.get('gmx_m',{})[h.dataset.mxh]||{}));return}
     const p=e.target.closest('[data-mxp]');if(p){MX.cloth.part=p.dataset.mxp;mxSave();gMx();return}
@@ -1732,7 +1772,7 @@ async function gGo(){if(mxOn().length)return mxGo();const w=gWf();if(!w.name)ret
     LS.set('gwf_hist',[w.name].concat(LS.get('gwf_hist',[]).filter(n=>n!==w.name)).slice(0,8));
     const SEQ=LS.get('vseq',false)&&/H3/.test(w.name)&&!/首尾幀/.test(w.name)&&p.includes('\n')?p.split('\n').map(x=>x.trim()).filter(Boolean):null;
     if(SEQ&&SEQ.length>1){body.chain={kind:'seq',wf:w.name,prompts:SEQ.slice(1).map(x=>x+KP),params:LS.get(PK(),{})}}
-    const PL0=SEQ?[SEQ[0]]:/H3|minimax/i.test(w.name)?[p]:gFinal();let PL=SEQ?PL0:PL0.length?PL0:[p];if(ANG)PL=PL.map(q=>angPrompt(q||'讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變',ANG===2));if(MPO)PL=PL.map(q=>mpPrompt(q,MPO));let r={ok:true},tot=0;if(PL.some(q=>q.includes('〔🎲'))){const n=Math.max(1,+$('#gc').value||1);PL=PL.flatMap(q=>Array.from({length:n},()=>pkRoll(q))).slice(0,100);body.n=1}   // 每一行一個提示詞：各排一次
+    const PL0=SEQ?[SEQ[0]]:/H3|minimax/i.test(w.name)?[p]:gFinal();let PL=SEQ?PL0:PL0.length?PL0:[p];if(ANG)PL=PL.map(q=>angPrompt(q||'讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變',ANG===2));if(MPO)PL=PL.map(q=>mpPrompt(q,MPO));if(/^兩張圖合併/.test(w.name))PL=PL.map(q=>facePrompt(q,(GSI[1]||[]).some(isCov)));let r={ok:true},tot=0;if(PL.some(q=>q.includes('〔🎲'))){const n=Math.max(1,+$('#gc').value||1);PL=PL.flatMap(q=>Array.from({length:n},()=>pkRoll(q))).slice(0,100);body.n=1}   // 每一行一個提示詞：各排一次
     const MP2=['兩張圖合併（INT8 快）','兩張圖合併（Qwen 快）'];const WL=MPO||ANG===2?[MPW]:gBoth()?gBigOn().map(b=>b[0]):LS.get('gall_m',false)&&mAll().includes(w.name)&&mAll().length>1?mAll():LS.get('gboth_m',false)&&MP2.includes(w.name)&&MP2.every(n=>GWFS.some(x=>x.name===n))?MP2.slice():[w.name];   // 🔁 兩個都跑：快的先排，先看到結果
     WL.sort((a,b)=>(GSPD[a]||99)-(GSPD[b]||99));
     const FS=PL.length>1?Math.floor(Math.random()*2147483000)+1:0;   // V0.2.70 好幾種寫法一起試：用同一個種子，比較公平（差別只來自提示詞）
