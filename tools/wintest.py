@@ -38,7 +38,7 @@ for fam, ip in ((socket.AF_INET, '127.0.0.1'), (socket.AF_INET6, '::1')):
 k = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', '有 空格 main.py']); time.sleep(1); i = procs.info(k.pid)
 assert i['ParentProcessId'] == me and '有 空格 main.py' in i['CommandLine'] and os.path.samefile(i['ExecutablePath'], sys.executable) and not procs.info(0), i; k.kill()
 print('看得到指令：', i['CommandLine'][:120]); print('顯示卡（雲端沒有，應該是 None）：', nvml.read())
-assert not winend._sys() and not winend.ending(); winend.install(); hit = []; winend.on_end(lambda: hit.append(1)); assert procs.run(['cmd', '/c', 'echo a'], capture_output=True).returncode == 0
+assert not winend._sys() and not winend.ending(); winend.install(); assert __import__('ctypes').windll.kernel32.GetErrorMode() & 1, '開不起來不跳視窗'; hit = []; winend.on_end(lambda: hit.append(1)); assert procs.run(['cmd', '/c', 'echo a'], capture_output=True).returncode == 0
 try:
     from PySide6.QtWidgets import QApplication, QWidget
 except ImportError: print('沒有 PySide6，跳過 Qt 那段'); winend.begin('測試')

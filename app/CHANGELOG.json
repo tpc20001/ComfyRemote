@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.5.01",
+  "date": "2026-12-28",
+  "items": [
+   "4080 下載要授權的模型（FLUX 3）：3060 用你的金鑰換臨時網址給它，不會再兩秒就失敗；金鑰不出 3060|Gated models (FLUX 3) now download on the 4080 via a temporary link; the key stays on the 3060",
+   "手機可以打開 4080 的 ComfyUI，也可以設成「開機自己啟動」（下載小程式要連著）|Start the 4080's ComfyUI from the phone, and set the helper to auto-start",
+   "張數照照片算，放大到 4K 不另外算一張；排很多時看得到正在算的，剩多久算全部|Counts are per photo (4K is not counted twice); running job always visible; ETA covers the whole queue",
+   "歷史紀錄整批改成瀑布流：照原本的長寬、不裁切，可以改幾欄；點下去看 4K|History batches use a waterfall layout with original proportions",
+   "效能調度叫馬上停：15 秒內做得完的讓它做完|Stop-now lets jobs finish if they need 15s or less"
+  ]
+ },
+ {
   "version": "0.4.99",
   "date": "2026-12-28",
   "items": [

@@ -255,12 +255,27 @@ def now(aid):
     except Exception: return False
 
 
+NOW_LEFT = 15                                                                   # 通知 11：確定這麼多秒內做得完的可以讓它做完
+
+
+def _almost(E, jid, J):
+    """now＝1 的時候，這張是不是 15 秒內就好了（照同流程、同設定以前跑過的時間；沒跑過、或已經超過預估太多＝不確定 → 停）."""
+    t = time.time()
+    if J.get('now_till'): return t < J['now_till']
+    try:
+        r = E.db.one('SELECT wf, ekey, mkey, params, in_w, in_h FROM gen_jobs WHERE id=?', (jid,)); e = E.gen_estimate(r['wf'], r['ekey'], r['mkey'], json.loads(r['params'] or '{}'), r['in_w'], r['in_h']) or {}
+        left = float(e.get('sec') or 0) - (t - float(J['t_start']))
+        if NOW_LEFT > 0 and e.get('sec') and '同設定' in str(e.get('how')) and -3 <= left <= NOW_LEFT: J['now_till'] = t + NOW_LEFT; return True
+    except Exception: pass
+    return False
+
+
 def _stop_now(E, d):
     """正在算的馬上停、放回排隊最前面，放行後重跑（不算失敗）。圖和影片算到一半沒辦法暫停，只能停掉重來."""
     for jid, J in list(E.gen_active.items()):
         if J.get('dsp') != 'run' or not J.get('dsp_a') or J.get('cancel'): continue
         aid = J['dsp_a'] + _lane(E, J, d)[0]
-        if now(aid): J['requeue'] = True; J['cancel'] = True; E.log.w(f'🚦 效能調度：#{jid} 要馬上停（{_why(d, aid)}）→ 放回排隊，放行後重跑')
+        if now(aid) and not _almost(E, jid, J): J['requeue'] = True; J['cancel'] = True; E.log.w(f'🚦 效能調度：#{jid} 要馬上停（{_why(d, aid)}）→ 放回排隊，放行後重跑')
     s = E.__dict__.get('_sd')
     if _S.get('sd') == 'run' and s is not None and now('gen_stable') and s.yield_now(): E.log.w('🚦 效能調度：⚡ Stable 要馬上停 → 放回排隊，放行後重跑')
 

@@ -7,8 +7,8 @@
 # ・之後會跟著 3060 的 ComfyRemote 自己更新，不用再手動換這個檔。
 # 只用 Python 內建的東西，不用另外裝套件。用法（整行在手機「🖥 兩台GPU」頁最下面，一鍵複製）：
 #   .\python_embeded\python.exe -s helper.py --cr <3060 的 ComfyRemote 網址> --key <通關密語>
-VER = '0.4.98'
-import argparse, hashlib, json, os, re, shutil, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+VER = '0.5.01'
+import argparse, hashlib, json, os, re, shutil, socket, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 UA = 'ComfyRemote-helper/' + VER
 ME = os.path.abspath(__file__)
@@ -180,6 +180,7 @@ def do_job(a, models, job):
     def send(data, timeout=10):
         r = api(a.cr, '/api/hwork', data={'key': a.key, 'id': jid, 'data': data}, timeout=timeout)
         if r.get('stop'): st['stop'] = True
+        if r.get('ctl'): threading.Thread(target=do_ctl, args=(a, r['ctl']), daemon=True).start()   # 正在下載也叫得動
 
     def say(data): st['data'] = data; st['ver'] += 1      # 進度交給背景那條線去報，下載不會被回報卡住
 
@@ -279,6 +280,51 @@ def do_delete(a, models, job):
         except Exception: time.sleep(10)
 
 
+AUTO = 'ComfyRemote_4080.bat'      # 開機自己啟動：放在 Windows「啟動」資料夾裡的那個檔
+
+
+def comfy_up():
+    """這台的 ComfyUI（算圖的）開著嗎：看 8188 有沒有人在聽."""
+    try:
+        with socket.create_connection(('127.0.0.1', 8188), timeout=0.5): return True
+    except OSError: return False
+
+
+def auto_path():
+    d = os.path.join(os.environ.get('APPDATA') or '', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup')
+    return os.path.join(d, AUTO) if os.environ.get('APPDATA') and os.path.isdir(d) else ''
+
+
+def ctl(op):
+    """V0.5.01 手機叫這台做的事。只有三種，要開的檔名寫死在這裡（同一個資料夾的 run_helper.bat、run_dl_helper.bat），3060 沒辦法叫它開別的。回 (成功嗎, 一句話)."""
+    here = os.path.dirname(ME)
+    if op == 'open':
+        p = os.path.join(here, 'run_helper.bat')
+        if comfy_up(): return True, 'ComfyUI 本來就開著'
+        if not os.path.isfile(p): return False, '找不到 run_helper.bat：要跟 helper.py 放在同一個資料夾'
+        if END: return False, '4080 正在關機'
+        os.startfile(p); return True, 'ComfyUI 正在打開，大約一兩分鐘就會在線'
+    a = auto_path()
+    if not a: return False, '找不到 Windows 的「啟動」資料夾'
+    if op == 'auto_on':
+        if not os.path.isfile(os.path.join(here, 'run_dl_helper.bat')): return False, '找不到 run_dl_helper.bat：要跟 helper.py 放在同一個資料夾'
+        with open(a, 'w', encoding='mbcs' if os.name == 'nt' else 'utf-8', newline='\r\n') as f: f.write(f'@echo off\ncd /d "{here.replace("%", "%%")}"\nstart "" /min run_dl_helper.bat\n')
+        return True, '好了：以後 4080 開機登入，小程式會自己打開'
+    if op == 'auto_off':
+        if os.path.isfile(a): os.remove(a)
+        return True, '取消了：開機不會自己打開'
+    return False, '不認得的動作'
+
+
+def do_ctl(a, op):
+    try: ok, msg = ctl(str(op))
+    except Exception as ex: ok, msg = False, '沒成功：' + short(ex)
+    log('手機叫這台：', msg)
+    for _ in range(3):
+        try: api(a.cr, '/api/hwork', data={'key': a.key, 'id': 'ctl', 'data': {'ok': ok, 'msg': msg}}, timeout=20); return
+        except Exception: time.sleep(3)
+
+
 def self_update(a):
     """跟 3060 的 ComfyRemote 要新版的自己：驗過內容和語法才換，換好重新啟動。"""
     j = api(a.cr, '/api/hwork', q={'key': a.key, 'get': 'helper'})
@@ -321,10 +367,12 @@ def main():
     up = False; nag = 0.0
     while True:
         try:
-            job = api(a.cr, '/api/hwork', q={'key': a.key, 'hv': VER, 'hs': sha, 'host': host, 'nu': 1 if a.updated and a.updated != sha else ''})   # nu＝更新試過了沒成，先照舊做事
+            job = api(a.cr, '/api/hwork', q={'key': a.key, 'hv': VER, 'hs': sha, 'host': host, 'nu': 1 if a.updated and a.updated != sha else '',
+                                                 'au': int(bool(auto_path()) and os.path.isfile(auto_path())), 'cu': int(comfy_up())})   # nu＝更新試過了沒成，先照舊做事
             if not up: up = True; log('連上 3060 了。這個視窗開著就好，手機那邊按「叫 4080 下載」就會開始。')
             new = job.get('selfupdate') or ''
-            if job.get('kind') == 'download': do_job(a, models, job)
+            if job.get('kind') == 'ctl': do_ctl(a, job.get('op'))
+            elif job.get('kind') == 'download': do_job(a, models, job)
             elif job.get('kind') == 'delete': do_delete(a, models, job)
             elif new and new not in (sha, a.updated):
                 a.updated = new                              # 這一版只試一次，不成功就先用現在的

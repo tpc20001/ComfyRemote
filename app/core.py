@@ -2040,7 +2040,8 @@ class Engine:
         s = self.__dict__.get('_hseen') or {}; hs = self.helper_src() or {}
         age = time.time() - float(s.get('t') or 0) if s.get('t') else None
         return {'on': age is not None and age < 45, 'age': None if age is None else int(age), 'ver': s.get('ver') or '', 'host': s.get('host') or '',
-                'old': bool(s.get('t')) and not s.get('ver'), 'cur': hs.get('ver') or ''}
+                'old': bool(s.get('t')) and not s.get('ver'), 'cur': hs.get('ver') or '', 'au': s.get('au') or '', 'cu': s.get('cu') or '',
+                'ctl': {k: c.get(k) for k in ('op', 'st', 'msg')} if (c := self.__dict__.get('_hctl') or {}) and time.time() - c['t'] < 180 else None}
 
     def helper_src(self):
         """這版程式自帶的幫手小程式原始碼（給它自己更新、也給使用者下載）。回 {'ver','sha','code'}；讀不到回 None."""
@@ -2059,16 +2060,18 @@ class Engine:
         if not s: raise comfy.ComfyError('這版沒有帶小程式')
         return {'ok': True, 'ver': s['ver'], 'sha': s['sha'], 'code': s['code']}
 
-    def hwork_take(self, key, hv='', hs='', host='', nu=''):
+    def hwork_take(self, key, hv='', hs='', host='', nu='', au='', cu=''):
         """幫手小程式來拿工作（它會一直來問）。對密語，給它一個要做的下載工作。V0.4.79
         V0.4.83：① 舊版小程式（不報版本的 V0.4.79）不給工作——它在連線中途斷掉時會把沒抓完的檔當成完成，要先換成新的。
         ② 內容跟這邊自帶的不一樣 → 先叫它自己更新（更新不成它會帶 nu=1 來，那就照樣給工作）。
         ③ 下載中卻很久沒回報的（小程式關過、斷線過）、失敗了還能再試的，也會再交給它（它會跳過抓好的、從斷的地方接著）。"""
         if not key or key != self.helper_key(): raise comfy.ComfyError('密語不對')
-        now = time.time(); self._hseen = {'t': now, 'ver': str(hv or '')[:20], 'host': str(host or '')[:60]}
+        now = time.time(); self._hseen = {'t': now, 'ver': str(hv or '')[:20], 'host': str(host or '')[:60], 'au': str(au or '')[:1], 'cu': str(cu or '')[:1]}
         if not hv: return {}
         src = self.helper_src()
         if hs and src and src['sha'][:16] != str(hs)[:16] and not nu: return {'selfupdate': src['sha'][:16], 'ver': src['ver']}
+        op = self._hctl_take()
+        if op: return {'kind': 'ctl', 'op': op}
         with _HJ_LOCK:
             for url, Q in self._hj().items():
                 for j in Q:
@@ -2082,9 +2085,30 @@ class Engine:
                         return {'id': j['id'], 'from': url, 'kind': j.get('kind') or 'download', 'files': j['files']}
         return {}
 
+    CTL = {'open': '打開 ComfyUI', 'auto_on': '開機自己啟動', 'auto_off': '取消開機自己啟動'}
+
+    def helper_ctl(self, op):
+        """V0.5.01 手機按了「▶ 打開 4080 的 ComfyUI」「開機自己啟動」：放著，等那台的小程式來拿（它只認這三個字，檔名寫死在它自己裡面，不能叫它開別的東西）."""
+        if op not in self.CTL: raise comfy.ComfyError('不認得的動作')
+        s = self.helper_seen()
+        if not s['on']: raise comfy.ComfyError('4080 的下載小程式沒開，手機叫不到它。要到 4080 點兩下 run_dl_helper.bat；開了以後按「開機自己啟動」，下次就不用')
+        if [int(x) for x in re.findall(r'\d+', s['ver'])[:3]] < [0, 5, 1]: raise comfy.ComfyError('4080 的小程式正在換新版，等半分鐘再按一次')
+        self._hctl = {'op': op, 't': time.time(), 'st': 'wait', 'msg': '等 4080 來拿…'}; self.log.w(f'🖥 手機叫 4080：{self.CTL[op]}'); return self._hctl
+
+    def _hctl_take(self):
+        c = self.__dict__.get('_hctl') or {}
+        if c.get('st') != 'wait' or time.time() - c['t'] > 120: return ''       # 放太久的不做：免得很久以後突然自己打開
+        c.update(st='sent', msg='4080 收到了…'); return c['op']
+
     def hwork_report(self, key, jid, data):
         """幫手回報某個下載工作的進度／完成／失敗。使用者按了停止 → 回 stop 叫它停手."""
         if not key or key != self.helper_key(): raise comfy.ComfyError('密語不對')
+        if str(jid) == 'ctl':
+            c = self.__dict__.setdefault('_hctl', {}); c.update(st='done' if (data or {}).get('ok') else 'fail', msg=str((data or {}).get('msg') or '')[:200], t=time.time()); self.log.w('🖥 4080：' + c['msg']); return {'ok': True}
+        r = self._hwork_report(key, jid, data); op = self._hctl_take()          # 它正在下載：趁它回報的時候順便交代
+        return dict(r, ctl=op) if op else r
+
+    def _hwork_report(self, key, jid, data):
         data = data if isinstance(data, dict) else {}; now = time.time(); self.__dict__.setdefault('_hseen', {})['t'] = now
         with _HJ_LOCK:
             for u_, Q in self._hj().items():
@@ -2122,7 +2146,7 @@ class Engine:
         for m in can.get('miss') or []:
             src = self.model_src(m['file']); url = str(src[1] or '') if src and len(src) > 1 else ''
             name = os.path.basename(str(m['file']).replace('\\', '/'))
-            fs = [] if url.startswith('https://') else self._need_files(h['url'], [m])[0]
+            fs = [] if url.startswith('https://') and '/black-forest-labs/' not in url else self._need_files(h['url'], [m])[0]
             if fs: ok.append({k: fs[0][k] for k in ('url', 'folder', 'name', 'size')})
             elif url.startswith('https://'): ok.append({'url': url, 'folder': str(src[0] or m.get('folder') or ''), 'name': name, 'size': int((src[2] if len(src) > 2 else 0) or m.get('size') or 0)})
             else: unknown.append(m['file'])
@@ -2265,6 +2289,25 @@ class Engine:
             b = os.path.basename(m['file'].replace('\\', '/')); st = next((v['inputs'].get('strength_model', v['inputs'].get('strength')) for v in api.values() if any(isinstance(x, str) and os.path.basename(x.replace('\\', '/')) == b for x in (v.get('inputs') or {}).values())), None)
             M.append({'file': b, 'kind': KD.get(m['folder'], '其他'), 'size': m.get('size') or 0, 'ok': bool(m['ok']) and not m.get('unknown'), 'unknown': bool(m.get('unknown')), 'str': st if isinstance(st, (int, float)) else None, 'fast': bool(re.search(r'lightning|turbo|distill|lcm|hyper|[48][-_ ]?steps?', b, re.I))})
         return {'name': name, 'nodes': N, 'models': M, 'steps': steps}
+
+    def hf_signed(self, fn, folder=''):
+        """V0.5.01 要同意授權的模型：用這台的金鑰跟 Hugging Face 換一個臨時下載網址（幾十分鐘就失效，裡面沒有金鑰）給幫手。只給清單裡本來就認得的模型。不行就丟例外."""
+        import urllib.request
+        src = self.model_src(str(fn or '')); url = str(src[1]) if src and str(src[1] or '').startswith('https://huggingface.co/') else ''
+        if not url or (folder and folder != src[0]) or not self.cfg.get('hf_token'): return ''
+        class R(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *a): return None
+        op = self.__dict__.get('_hf_nored') or urllib.request.build_opener(R)
+        for _ in range(5):
+            try:
+                with op.open(urllib.request.Request(url, method='HEAD', headers=dict(self._hf_auth(url), **{'User-Agent': 'ComfyRemote'})), timeout=20): return ''   # 沒有轉址：這個檔拿不到臨時網址
+            except urllib.error.HTTPError as ex:
+                if ex.code not in (301, 302, 303, 307, 308): raise
+                nx = urllib.parse.urljoin(url, ex.headers.get('Location') or '')
+            if not nx.startswith('https://'): return ''
+            if urllib.parse.urlparse(nx).hostname != 'huggingface.co': return nx
+            url = nx
+        return ''
 
     def hf_test(self, fn, tok=''):
         """V0.4.97 🔑 在手機上過授權：（有貼金鑰就先存）→ 真的去問那個檔給不給抓。回 (可以了嗎, 白話, 同意頁)."""
@@ -3111,7 +3154,7 @@ class Engine:
         img = self.gen_reuse(jid, idx)
         if lane is None:
             r = self.db.one('SELECT lane FROM gen_jobs WHERE id=?', (int(jid),)); lane = (r['lane'] if r else '') or ''
-        return self.gen_add(wf, '', img, src=src, chain={'kind': 'upfit', 'side': side}, lane=lane), how
+        return self.gen_add(wf, '', img, src=src, chain={'kind': 'upfit', 'side': side, 'of': int(jid), 'i': int(idx or 0)}, lane=lane), how
 
     def _queue_up4k(self, jid, J, U, outs, C=None, hu=''):
         """V0.4.86 圖做好了 → 自動接著放大到 4K：每一張結果各排一個（影片不放；已經夠大的不放）。算哪台、同一批都跟著原本那個工作."""
@@ -3501,13 +3544,38 @@ class Engine:
     def gen_qsum(self):
         """排隊總數、每一批還有幾個在排（手機的「取消這一批」用）."""
         with self.lock: Q = list(self.gen_q)
-        if not Q: return {'n': 0, 'b': {}}
-        B = {}
+        if not Q and not self.gen_active: return {'n': 0, 'b': {}, 'p': 0, 'u': 0, 'sec': 0}
+        B = {}; UP = self._up_wfs(); BB = {}; p = u = 0
         for i in range(0, len(Q), 500):
             part = Q[i:i + 500]
-            for jid, bt in self.db.q(f"SELECT id, batch FROM gen_jobs WHERE id IN ({','.join('?' * len(part))})", part):
+            for jid, bt, wf in self.db.q(f"SELECT id, batch, wf FROM gen_jobs WHERE id IN ({','.join('?' * len(part))})", part):
                 k = str(int(bt or 0) or jid); B[k] = B.get(k, 0) + 1
-        return {'n': len(Q), 'b': B}
+                if wf in UP and bt: u += 1                                      # V0.5.01 「做完放大到 4K」是同一張照片的第二步，不另外算一張
+                else: p += 1; BB[k] = BB.get(k, 0) + 1
+        return {'n': len(Q), 'b': B, 'p': p, 'u': u, 'bp': BB, 'sec': self._q_sec(Q)}
+
+    def _up_wfs(self): return {self.RTX_UP, self.UPSCALE_WF}
+
+    def _q_sec(self, Q):
+        """V0.5.01 全部做完大概還要幾秒：正在算的剩多少＋排隊的每一個（以前只算畫面上那 20 個）；有勾「做完放大到 4K」的加上放大。同樣設定的只估一次."""
+        now = time.time(); c = self.__dict__.setdefault('_qsec', {'t': 0, 's': 0})
+        if now - c['t'] < 2: return c['s']
+        ids = list(self.gen_active) + list(Q); K = {}; s = 0.0
+        def est(wf, ek, mk, P, w, h):
+            k = (wf, ek, P, w, h)
+            if k not in K:
+                try: K[k] = float((self.gen_estimate(wf, ek, mk, json.loads(P or '{}'), w, h) or {}).get('sec') or 0)
+                except Exception: K[k] = 0
+            return K[k]
+        for i in range(0, len(ids), 500):
+            part = ids[i:i + 500]
+            for r in self.db.q(f"SELECT id, wf, ekey, mkey, params, in_w, in_h, chain FROM gen_jobs WHERE id IN ({','.join('?' * len(part))})", part):
+                e = est(r['wf'], r['ekey'], r['mkey'], r['params'], r['in_w'] or 0, r['in_h'] or 0) or (300 if '影片' in (r['wf'] or '') else 30); J = self.gen_active.get(r['id'])
+                if J and J.get('t_start'): e = max(2.0, e - (now - J['t_start']))
+                s += e
+                if '"up"' in (r['chain'] or '') and '"upfit"' not in (r['chain'] or ''): s += est(self.RTX_UP, '', '', '{}', 0, 0) or 5
+        n = max(1, len({J.get('helper') or '' for J in self.gen_active.values()}))   # 兩台一起算：除以現在在算的台數
+        c.update(t=now, s=round(s / n)); return c['s']
 
     @staticmethod
     def launch_advice(argv, vram=0):
@@ -3654,9 +3722,12 @@ class Engine:
         return {'prog': float(d.get('pct') or 0), 'prog_how': 'step'}
 
     def gen_jobs(self, limit=30):
-        rows = self.db.q('SELECT * FROM gen_jobs WHERE hidden=0 AND deleted=0 ORDER BY id DESC LIMIT ?', (int(limit),)); Q = list(self.gen_q); L = []; now = time.time()
+        Q = list(self.gen_q); L = []; now = time.time(); rows = self.db.q('SELECT * FROM gen_jobs WHERE hidden=0 AND deleted=0 ORDER BY id DESC LIMIT ?', (int(limit),))
+        have = {r['id'] for r in rows}; more = [i for i in list(self.gen_active) + Q[:int(limit)] if i not in have]   # V0.5.01 排很多的時候：正在算的、排最前面的一定要在（以前只拿最新的 20 筆，正在算的反而看不到）
+        if more: rows = list(rows) + list(self.db.q(f"SELECT * FROM gen_jobs WHERE id IN ({','.join('?' * len(more))}) ORDER BY id DESC", more))
+        UP = self._up_wfs()
         for r in rows:
-            d = self._row(r); J = self.gen_active.get(d['id'])
+            d = self._row(r); J = self.gen_active.get(d['id']); d['up'] = bool(d['wf'] in UP and d.get('batch'))
             if J:
                 d.update(state='run', stall=bool(J.get('stall')), pct=J.get('pct'), msg=('🖥 ' + str(J.get('helper_name') or '幫手') + '｜' if J.get('helper') else '') + J.get('msg', ''), step=J.get('step'), max=J.get('max'), t_start=J.get('t_start') or 0,
                          ndone=J.get('ndone') or 0, ncached=J.get('ncached') or 0, ntot=J.get('ntot') or 0, seg=J.get('seg') or 0, nseg=J.get('nseg') or 0)
@@ -3694,7 +3765,8 @@ class Engine:
         ids = [i for k in keys for i in U[k]][:2000]
         rows = self.db.q(f'SELECT * FROM gen_jobs WHERE id IN ({",".join("?" * len(ids))}) ORDER BY id DESC', ids) if ids else []
         cnt = {k: int((self.db.one(f'SELECT COUNT(*) FROM gen_jobs WHERE {w}') or [0])[0] or 0) for k, w in (('hidden', 'deleted=0 AND hist_hidden=1'), ('trash', 'deleted>0'), ('star', 'deleted=0 AND vote>=4'))}
-        return {'rows': [self._row(r) for r in rows], 'total': total, 'units': len(keys), 'counts': cnt, 'wfs': [r[0] for r in self.db.q('SELECT DISTINCT wf FROM gen_jobs ORDER BY wf')]}
+        UP = self._up_wfs()
+        return {'rows': [dict(self._row(r), up=bool(r['wf'] in UP and r['batch'])) for r in rows], 'total': total, 'units': len(keys), 'counts': cnt, 'wfs': [r[0] for r in self.db.q('SELECT DISTINCT wf FROM gen_jobs ORDER BY wf')]}
 
     TRASH_DAYS = 30
 
@@ -3794,6 +3866,8 @@ class Engine:
             fn = str(x['file']); b = os.path.basename(fn.replace('\\', '/')); src = self.model_src(fn); url = str(src[1] or '') if src and len(src) > 1 else ''
             if m and '/black-forest-labs/' in url and (src[0] or '') in self.MDL_FOLDERS and self.mdl_local(b, src[0]):   # V0.4.97 要同意授權的：幫手沒有金鑰（也不把金鑰傳出去），這台有就直接跟這台拿
                 files.append({'file': fn, 'name': b, 'folder': src[0], 'url': 'cr://model', 'size': os.path.getsize(self.mdl_local(b, src[0]))}); continue
+            if m and '/black-forest-labs/' in url and self.cfg.get('hf_token'):   # V0.5.01 這台也沒有：幫手來問的時候，這台用金鑰換一個臨時下載網址給它（金鑰不出門）
+                files.append({'file': fn, 'name': b, 'folder': str(src[0] or ''), 'url': 'cr://model', 'size': int((src[2] if len(src) > 2 else 0) or x.get('size') or 0)}); continue
             if url and (not m or url.startswith('https://')):
                 files.append({'file': fn, 'name': b, 'folder': str(src[0] or x.get('folder') or ''), 'url': url, 'size': int((src[2] if len(src) > 2 else 0) or x.get('size') or 0)}); continue
             p = self.mdl_local(b, x.get('folder') or '') if m and (x.get('folder') or '') in self.MDL_FOLDERS else None   # V0.4.94 不知道網址、可是這台有 → 幫手直接跟這台拿

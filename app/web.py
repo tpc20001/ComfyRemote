@@ -8,7 +8,7 @@
 伺服器是自己寫的小型 HTTP（只用 socket／threading，啟動器 EXE 裡一定有），每個連線一條背景執行緒；
 碰到畫面的動作一律交給畫面執行緒（ui）。新功能的 API：寫一個 api_<名字>(self, req) 方法就好（登入檢查已經做好）。
 """
-import os, re, json, time, socket, threading, hashlib, struct, zlib, subprocess, shutil, traceback, urllib.parse, uuid
+import os, re, json, time, socket, threading, hashlib, struct, zlib, subprocess, shutil, traceback, urllib.error, urllib.parse, uuid
 from pathlib import Path
 
 MAX_BODY = 640 * 1024 * 1024                 # 影片（手機錄的 mp4）可能幾百 MB
@@ -391,6 +391,7 @@ class WebServer:
                 if a == 'memclear':                                          # V0.4.88 🧹 現在就清這一台的記憶體
                     r = E.mem_clear(str(d.get('url') or ''), 8); g = lambda k, w: f'{(r[w][k] or 0) / 2**30:.1f}'
                     return jresp({'ok': True, 'message': f'記憶體剩 {g("ram", "before")} → {g("ram", "after")} GB，顯存剩 {g("vram", "before")} → {g("vram", "after")} GB'})
+                if a == 'ctl': return jresp({'ok': True, 'message': E.CTL[E.helper_ctl(str(d.get('op') or ''))['op']] + '：叫 4080 了'})   # V0.5.01
                 if a == 'dlstop': return jresp({'ok': True, 'n': E.helper_dl_stop(d.get('url'), str(d.get('id') or ''))})   # V0.4.83 停掉幫手的下載（抓到一半的留著）
             except Exception as ex: return self._gen_err(ex)
             return jresp({'ok': True})
@@ -425,12 +426,15 @@ class WebServer:
             if req.q('get') == 'model':                                             # V0.4.94 幫手缺的模型、這台有：直接跟這台拿（要密語；只給 ComfyUI 模型資料夾裡的模型檔）
                 if not same(req.q('key') or '', E.helper_key()): return jresp({'ok': False, 'message': '密語不對'}, 403)
                 p = E.mdl_local(req.q('name'), req.q('folder'))
-                if not p or not os.path.isfile(p): return Resp(404, b'not found', 'text/plain')
+                if not p or not os.path.isfile(p):
+                    try: nx = E.hf_signed(req.q('name'), req.q('folder'))           # V0.5.01 要同意授權的：這台用金鑰換臨時網址，幫手自己去抓
+                    except urllib.error.HTTPError as ex: return Resp(403 if ex.code in (401, 403) else 502, b'hf', 'text/plain')
+                    return Resp(302, b'', 'text/plain', {'Location': nx}) if nx else Resp(404, b'not found', 'text/plain')
                 size = os.path.getsize(p); rg = re.match(r'bytes=(\d+)-(\d*)', req.headers.get('range') or ''); a = int(rg.group(1)) if rg else 0
                 if a >= size: return Resp(416, b'', 'application/octet-stream', {'Content-Range': f'bytes */{size}'})
                 b = min(int(rg.group(2)), size - 1) if rg and rg.group(2) else size - 1; r = Resp(206 if rg else 200, b'', 'application/octet-stream', {'Content-Range': f'bytes {a}-{b}/{size}'} if rg else {}); r.file = (p, a, b - a + 1); return r
             if req.q('get') == 'helper': return jresp(E.hwork_src(req.q('key')))     # V0.4.83 小程式自己更新：跟這邊要新版的自己
-            return jresp(E.hwork_take(req.q('key'), req.q('hv'), req.q('hs'), req.q('host'), req.q('nu')))
+            return jresp(E.hwork_take(req.q('key'), req.q('hv'), req.q('hs'), req.q('host'), req.q('nu'), req.q('au'), req.q('cu')))
         except Exception as ex: return jresp({'ok': False, 'message': str(ex)}, 403)
 
     def api_cdisk(self, req):   # V0.4.53 💾 ComfyUI 模型佔硬碟多少（只看模型資料夾裡的檔案大小）

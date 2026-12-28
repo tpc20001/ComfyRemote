@@ -114,7 +114,7 @@ def run(out=''):
                 q = E.db.one('SELECT state, chain, batch FROM gen_jobs WHERE id>? AND wf=?', (r['id'], E.RTX_UP))
                 if q and q['state'] in ('done', 'fail'): break
                 time.sleep(0.1)
-            assert q and q['state'] == 'done' and json.loads(q['chain']) == {'kind': 'upfit', 'side': 3840} and q['batch'] == r['id'], ('圖做好要自己接著放大（NVIDIA RTX），跟原本那張同一批', q and tuple(q))
+            assert q and q['state'] == 'done' and json.loads(q['chain']) == {'kind': 'upfit', 'side': 3840, 'of': r['id'], 'i': 0} and q['batch'] == r['id'], ('圖做好要自己接著放大（NVIDIA RTX），跟原本那張同一批', q and tuple(q))
             pg.click('#gup [data-gup="svr"]'); pg.wait_for_timeout(200); assert up()['val']['how'] == 'svr'; pg.click('#gup [data-gup="rtx"]'); pg.wait_for_timeout(200); assert up()['val']['how'] == 'rtx'
             ev("()=>{MX.cloth.on=true;mxSave();gMx()}"); pg.wait_for_timeout(200); nu = top(); pg.click('#ggo'); pg.wait_for_timeout(1500); r = last(nu)   # 「要加什麼」那條路也帶著
             assert r and r['wf'].startswith('兩張圖合併') and json.loads(r['chain'] or '{}') == {'kind': 'up', 'up': {'how': 'rtx', 'side': 3840}}, r and tuple(r)
@@ -269,6 +269,19 @@ def run(out=''):
             pg.click('.mdlr:has-text("need_a.safetensors") [data-mdm=""]'); pg.wait_for_function("()=>![...document.querySelectorAll('.mdlr')].some(r=>r.textContent.includes('need_a.safetensors'))", timeout=10000)
             assert not (m2 / 'diffusion_models' / 'need_a.safetensors').exists() and (m2 / 'vae' / 'have_v.safetensors').exists() and '缺測a' in dlg[-1] and '會自己重新下載' in dlg[-1] and '確定刪掉 3060 的' in dlg[-1], dlg[-1:]
             shot(pg, '17_mdl_after.png'); del E.NEED_WAIT; fsrv.shutdown(); s3.shutdown(); s3.server_close()
+            # V0.5.01 🧱 瀑布流：直的橫的照原本的長寬、4K 不另外佔一格、張數照照片算；點下去看 4K 那張
+            E.bg_set_pause('gen', True, '測試') if hasattr(E, 'bg_set_pause') else None; (E.data / 'outputs').mkdir(exist_ok=True); z = [(300, 450), (480, 270), (300, 400), (300, 300), (270, 480), (300, 450), (420, 300)]; b0 = 0
+            def add(wf, w, h, col, chain='', state='done'):
+                nm = f'outputs/wf_{time.time_ns()}.png'; (E.data / nm).write_bytes(F.png(w, h, col)); E.db.x('INSERT INTO gen_jobs(t,t1,wf,prompt,state,outs,out_w,out_h,batch,chain,run_s) VALUES(?,?,?,?,?,?,?,?,?,?,9)', (time.time(), time.time(), wf, '瀑布流', state, json.dumps([nm] if state == 'done' else []), w, h, b0, chain)); return E.db.one('SELECT MAX(id) FROM gen_jobs')[0], nm
+            ids = [add('兩張圖合併（Qwen 2.1 省顯存）', w, h, (40 * i % 255, 90, 200 - 20 * i)) for i, (w, h) in enumerate(z)]; b0 = ids[0][0]; E.db.x(f'UPDATE gen_jobs SET batch=? WHERE id>=?', (b0, b0)); k4 = add(E.RTX_UP, 600, 900, (9, 200, 9), json.dumps({'kind': 'upfit', 'of': ids[0][0], 'i': 0})); add('兩張圖合併（Qwen 2.1 省顯存）', 9, 9, (1, 1, 1), state='wait')
+            ev("()=>{CUR='hist';tabs();show()}"); pg.wait_for_selector(f'details.hgrp[data-b="{b0}"] summary', timeout=10000); t = pg.inner_text(f'details.hgrp[data-b="{b0}"] summary'); assert '批量 8 張' in t and '✔ 7' in t and '⏳ 1' in t and '4K ✔ 1' in t, t
+            pg.click(f'details.hgrp[data-b="{b0}"] summary .gT'); pg.wait_for_selector('.wfI', timeout=8000); pg.wait_for_timeout(900)
+            r = ev("()=>[...document.querySelectorAll('.wfI')].map(e=>{const b=e.getBoundingClientRect();return [+e.dataset.k,+(b.height/b.width).toFixed(2)]}).sort((a,b)=>a[0]-b[0]).map(x=>x[1])"); assert len(r) == 7 and all(abs(x - h / w) < .03 for x, (w, h) in zip(r, z)), ('照原本長寬，不裁切', r)
+            shot(pg, '18_waterfall.png', False); pg.click('.wfI[data-k="0"]'); pg.wait_for_timeout(500); assert ev("()=>OVCUR&&OVCUR.dataset.big") == k4[1], '點下去看 4K 那張'; ev("()=>history.back()"); pg.wait_for_timeout(400)
+            ev("()=>{const m=document.querySelector('.mg [data-wf=\"+\"]');m.click()}"); pg.wait_for_timeout(300); assert ev("()=>document.querySelectorAll('.wfB>div').length") == 3; ev("()=>document.querySelector('.mg [data-wf=\"mg\"]').click()"); pg.wait_for_selector('.mgGrid'); ev("()=>document.querySelector('.mg [data-m=\"wf\"]').click()"); pg.wait_for_selector('.wfB')
+            # 🖥 手機開 4080
+            E._hseen = {'t': time.time(), 'ver': '0.5.01', 'host': 'x', 'au': '0', 'cu': '0'}; E.cfg.set('helpers', [{'url': 'http://127.0.0.1:9', 'name': '4080'}]); E.__dict__.pop('_hstat', None); ev("()=>{CUR='gpu';tabs();show()}"); pg.wait_for_selector('[data-hctl="open"]', timeout=20000); shot(pg, '19_open4080.png', False)
+            pg.click('[data-hctl="open"]'); pg.wait_for_timeout(500); assert E.hwork_take(E.helper_key(), '0.5.01', '', 'x', 1) == {'kind': 'ctl', 'op': 'open'}
             dsplink.stop(); br.close()
         assert not errs, ('頁面有 JS 錯誤', errs[:5])
     finally:

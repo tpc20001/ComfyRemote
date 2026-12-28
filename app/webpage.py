@@ -178,7 +178,8 @@ details.hgrp>summary .gT{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 details.hgrp>summary .gS{display:flex;gap:3px;overflow:hidden;margin-top:5px}details.hgrp>summary .gS img{height:42px;border-radius:4px}
 details.hgrp>.gB{padding:0 8px 8px}details.hgrp .job{margin-left:6px}
 .mg{border:1px solid var(--tabline);border-radius:10px;padding:6px;margin:4px 0 8px;background:var(--panel)}
-.mgH{display:flex;align-items:center;gap:6px;margin-bottom:5px}.mgH b{font-size:14px}
+.wfB{display:flex;gap:6px;align-items:flex-start}.wfB>div{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:6px}.wfI{position:relative;border-radius:8px;overflow:hidden;background:#111;cursor:zoom-in}.wfI img{width:100%;height:auto;display:block}.wfI i{position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.55);color:#fff;font:700 11px/1.5 system-ui;padding:0 5px;border-radius:4px}.wfI i.k{left:auto;right:4px}.wfI i.v{bottom:auto;top:4px;color:#ffd479}
+.mgH{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:5px}.mgH b{font-size:14px}
 .mgPg{position:relative;overflow:hidden;background:#000;border-radius:6px}
 .mgGrid{position:relative;margin:0 auto}.mgG{position:absolute;overflow:hidden;background:#111;cursor:zoom-in}
 .mgG img{width:100%;height:100%;object-fit:cover;object-position:50% var(--mgfy,50%);display:block;pointer-events:none}
@@ -1232,11 +1233,13 @@ function gH3q(){const box=$('#gh3q');if(!box)return;const wf=$('#gw').value||'';
 let GLANES=null,GLT=0,GLME={};
 const gGpuS=g=>{const m=/(RTX|GTX)\s*(\d{3,4})(\s*(Ti|SUPER))?/i.exec(String(g||''));return m?m[2]+(m[4]?' '+m[4]:''):''};   // 「NVIDIA GeForce RTX 4080 Laptop GPU」→「4080」
 const gLaneNm=h=>{const g=gGpuS(h.gpu),n=String(h.name||'').trim();return '🖥 '+(g&&!n.includes(g)?g+(n?'（'+n+'）':''):(n||h.url))};   // V0.4.85 選單直接寫哪張顯示卡（只寫「幫手」會忘記是哪台）
+let GLDL={};
 async function gLane(){const box=$('#glanebar');if(!box)return;
-  if(GLANES===null||Date.now()-GLT>20000){try{const r=await api('/api/helpers');GLANES=(r&&r.helpers)||[];GLME=(r&&r.me)||{}}catch(e){GLANES=GLANES||[]}GLT=Date.now()}   // V0.4.84 每 20 秒重問一次：選單上看得到那台現在有沒有開
+  if(GLANES===null||Date.now()-GLT>20000){try{const r=await api('/api/helpers');GLANES=(r&&r.helpers)||[];GLME=(r&&r.me)||{};GLDL=(r&&r.dlh)||{}}catch(e){GLANES=GLANES||[]}GLT=Date.now()}   // V0.4.84 每 20 秒重問一次：選單上看得到那台現在有沒有開
   if(!GLANES.length){box.innerHTML='';return}
   const LK='glane:'+GKIND,cur=LS.get(LK,'');   // V0.4.85 圖片、影片各記各的
-  box.innerHTML=`<span class="mu">用哪台算</span><select id="glane" class="gsel"><option value="">自動（有空的先跑）</option><option value="local">🖥 這台（${esc(gGpuS(GLME.gpu)||'本機')}）</option>${GLANES.map(h=>`<option value="${esc(h.url)}">${esc(gLaneNm(h))}${h.online?'':'（現在沒開）'}</option>`).join('')}</select>`;
+  box.innerHTML=`<span class="mu">用哪台算</span><select id="glane" class="gsel"><option value="">自動（有空的先跑）</option><option value="local">🖥 這台（${esc(gGpuS(GLME.gpu)||'本機')}）</option>${GLANES.map(h=>`<option value="${esc(h.url)}">${esc(gLaneNm(h))}${h.online?'':'（現在沒開）'}</option>`).join('')}</select>${GLANES.some(h=>!h.online)?`<button class="pill acc" id="glo">▶ 打開 4080</button>`:''}`;
+  {const o=$('#glo');if(o)o.onclick=()=>hCtl(o,'open')}
   const s=$('#glane');s.value=cur;if(s.value!==cur){s.value='';LS.set(LK,'')}   // 存的幫手已經移除 → 回自動
   s.onchange=()=>{LS.set(LK,s.value);gModels();const hp=s.value&&s.value!=='local';toast('用哪台算：'+s.selectedOptions[0].textContent+(hp?'。這台再忙也會交過去；那台沒開就等它，不會改成這台算':''),hp?4500:1400)}}
 // V0.2.38 影片長度快選：3／4／6／8 秒（H3 越長越久、越吃記憶體；先用短的試動作）
@@ -1757,9 +1760,9 @@ async function gJobs(){const fs=LS.get('feedid',null);const j=await api(U('/api/
   const act=GJ.filter(x=>x.state==='run'||x.state==='wait').sort((a,b)=>(a.state!=='run')-(b.state!=='run')||(a.qpos||0)-(b.qpos||0));   // 正在跑的放最上面，排隊照順序                // 這一頁只放製作中的；做好的到「歷史紀錄」
   const was=GACT;GACT=new Set(act.map(x=>x.id));if(was){const fin=GJ.filter(x=>was.has(x.id)&&!GACT.has(x.id));
     const ok=fin.filter(x=>x.state==='done').length,bad=fin.filter(x=>x.state==='fail').length;if(ok||bad){toast((ok?`✔ 做好 ${ok} 個`:'')+(bad?` ✖ ${bad} 張失敗`:'')+' → 在「歷史紀錄」',4500);gNotify(ok,bad,!act.length)}}
-  LS.set('gpend',act.length>0);{const ca=$('#gcanall');if(ca){ca.style.display=GQS.n>0?'':'none';ca.textContent=`⏹ 全部取消（${GQS.n}）`;ca.onclick=()=>gCancelMany(0)}}const ge=$('#geta');if(ge){const e=gEta(act);ge.textContent=e||'做好的在「歷史紀錄」'}
+  LS.set('gpend',act.length>0);{const ca=$('#gcanall');if(ca){ca.style.display=GQS.n>0?'':'none';ca.textContent=`⏹ 全部取消（${GQS.p==null?GQS.n:GQS.p||GQS.n}）`;ca.onclick=()=>gCancelMany(0)}}const ge=$('#geta');if(ge){const e=gEta(act);ge.textContent=e||'做好的在「歷史紀錄」'}
   const nd=GJ.filter(x=>x.state==='done').length;
-  const hb=[],seenW=new Set();for(const x of act){const bk=x.batch||x.id;if(x.state==='wait'&&seenW.has(bk)&&!GEXP.has(bk))continue;if(x.state==='wait'){seenW.add(bk);const m=(GQS.b[String(bk)]||0)-1;hb.push(gCard(x));if(m>0&&!GEXP.has(bk))hb.push(`<div class="gfin gfold" data-gexp="${bk}" style="cursor:pointer;margin-top:-4px"><div class="h"><b style="flex:1 1 auto">📚 同一批還有 ${m} 張在排隊</b><span class="mu">點一下展開</span><button class="pill er" data-g="cancelb" data-id="${bk}">⏹ 取消這一批</button></div></div>`);continue}hb.push(gCard(x))}   // V0.3.61 批量的排隊卡片收成一張
+  const hb=[],seenW=new Set();for(const x of act){const bk=x.batch||x.id;if(x.state==='wait'&&seenW.has(bk)&&!GEXP.has(bk))continue;if(x.state==='wait'){seenW.add(bk);const m=((GQS.bp||GQS.b)[String(bk)]||0)-(x.up?0:1);hb.push(gCard(x));if(m>0&&!GEXP.has(bk))hb.push(`<div class="gfin gfold" data-gexp="${bk}" style="cursor:pointer;margin-top:-4px"><div class="h"><b style="flex:1 1 auto">📚 同一批還有 ${m} 張在排隊</b><span class="mu">點一下展開</span><button class="pill er" data-g="cancelb" data-id="${bk}">⏹ 取消這一批</button></div></div>`);continue}hb.push(gCard(x))}   // V0.3.61 批量的排隊卡片收成一張
   const h=hb.join('')||`<div class="empty2"><b>☕ 現在沒有在做的</b><span>選照片、打提示詞，按「開始」${nd?` · 最近做好 ${nd} 張在「歷史紀錄」`:''}</span></div>`;if(h!==GLAST){GLAST=h;$('#gj').innerHTML=h}
   // 剛做好的（最近 1 小時）：直接在這裡看，不用切到歷史紀錄
   const now=Date.now()/1000+GOFF,D=GJ.filter(x=>x.state==='done'&&x.outs&&x.outs.length&&now-(x.t1||x.t)<3600&&!x.cmp),DN=D.length;D.splice(12);
@@ -1776,8 +1779,9 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)document.t
 let GBGW=null;setInterval(async()=>{if(!document.hidden||!LS.get('gpend',false)||!TOK)return;try{const j=await api('/api/gen');if(!j.ok)return;const A=new Set((j.jobs||[]).filter(x=>x.state==='run'||x.state==='wait').map(x=>x.id));
   if(GBGW){const fin=(j.jobs||[]).filter(x=>GBGW.has(x.id)&&!A.has(x.id));const ok=fin.filter(x=>x.state==='done').length,bad=fin.filter(x=>x.state==='fail').length;if(ok||bad)gNotify(ok,bad,!A.size)}GBGW=A;if(!A.size)LS.set('gpend',false)}catch(e){}},15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)GBGW=null});
-function gEta(act){if(!act.length)return '';const now=SNOW();let s=0;act.forEach(x=>{const e=(x.est&&x.est.sec)||GSPD[x.wf]||(/H3|影片/.test(x.wf)?300:60);s+=x.state==='run'&&x.t_start?Math.max(3,e-(now-x.t_start)):e});
-  const d=new Date(Date.now()+s*1000);return `${act.length} 張 · 約 ${s<90?Math.round(s)+' 秒':Math.round(s/60)+' 分'}後全部做完（${d.toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false})}）`}
+function gCntT(act){const r=act.filter(x=>x.state==='run'),p=(GQS.p||0)+r.filter(x=>!x.up).length,u=(GQS.u||0)+r.filter(x=>x.up).length;return GQS.p==null?act.length+' 張':`${p} 張`+(u?`（另外 ${u} 張在等放大到 4K）`:'')}   // V0.5.01 照照片算
+function gEta(act){if(!act.length)return '';const now=SNOW();let s=0;act.forEach(x=>{const e=(x.est&&x.est.sec)||GSPD[x.wf]||(/H3|影片/.test(x.wf)?300:60);s+=x.state==='run'&&x.t_start?Math.max(3,e-(now-x.t_start)):e});if(GQS.sec)s=GQS.sec;
+  const d=new Date(Date.now()+s*1000);return `${gCntT(act)} · 約 ${s<90?Math.round(s)+' 秒':Math.round(s/60)+' 分'}後全部做完（${d.toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false})}）`}
 async function rGen(again){if(again)return gJobs();
   $('#v').innerHTML=`<div id="genv"><div class="gstat" id="gst"></div><div class="gkind" id="gkind"></div><div id="gwaitb"></div><div id="gerr"></div><div id="gnews"></div><div id="gtour"></div><div class="gmode" id="gmode"></div><div class="grcp" id="grcp"></div>
   <section class="gcard"><div class="ghd"><span class="gnum">1</span><b>流程與設定</b><span class="grow"></span><span class="mu" style="font-size:12px">先選要做什麼，下面才會跟著變</span></div>
@@ -2181,9 +2185,22 @@ function mgZ(S,c,r){return 1+(S.zv==='d'?r:500-r)*200+(S.zh==='r'?c:199-c)}
 function mgVis(S,c,r,C,R,cw,th,gp){const x=c*(cw+gp),y=r*(th+gp);let vx=x,vw=cw,vy=y,vh=th;
   if(gp<0){if(S.zh==='r'){if(c<C-1)vw=cw+gp}else if(c>0){vx=x-gp;vw=cw+gp}if(S.zv==='d'){if(r<R-1)vh=th+gp}else if(r>0){vy=y-gp;vh=th+gp}}return {x:vx,y:vy,w:Math.max(8,vw),h:Math.max(8,vh)}}
 function mgLabTxt(S,it,k){if(S.lab==='x')return '';if(S.lab==='f'){const m=/_f(\d{4,})\.\w+$/.exec(it.img||'');return m?'第 '+(+m[1])+' 格':'#'+it.id}return String(k+1)}
-function mgMount(box){if(!box)return;const b=+box.dataset.b,I=mgItems(b),N=I.length;if(N<2){box.remove();return}const S=mgSt(b);if(!S.lay||!mgPairs(N).some(p=>p[0]===S.lay[0]&&p[1]===S.lay[1]))S.lay=mgDefLay(N);
+/* V0.5.01 🧱 瀑布流：整批照每張原本的長寬排，直的就直的、橫的就橫的，不裁切。放大到 4K 的不另外佔一格，點下去看 4K 那張 */
+function wfItems(b){const L=HJ.filter(x=>x.batch===b).sort((a,c)=>a.id-c.id),B=L.some(x=>!x.up)?L.filter(x=>!x.up):L,K={};L.filter(x=>x.up&&x.state==='done'&&(x.outs||[]).length).forEach(x=>{try{const c=JSON.parse(x.chain||'{}');if(c.of)K[c.of+':'+(c.i||0)]=x.outs[0]}catch(e){}});
+  return B.flatMap(x=>(x.outs||[]).filter(o=>!ISV(o)).map((o,i)=>({o,id:x.id,k4:K[x.id+':'+i]||'',r:x.out_w>0&&x.out_h>0?x.out_h/x.out_w:0,v:x.vote||0})))}
+function wfMount(box){const b=+box.dataset.b,I=wfItems(b);box._W=I;
+  box.innerHTML=`<div class="mgH"><b>🧱 瀑布流</b><span class="mu">${I.length} 張${I.some(x=>x.k4)?` · 4K ${I.filter(x=>x.k4).length} 張`:''}</span><span class="grow"></span><button class="pill" data-wf="-">欄 −</button><button class="pill" data-wf="+">欄 ＋</button><button class="pill" data-wf="mg">▦ 合併成一張</button></div><div class="wfB"></div>`;
+  box.onclick=e=>{e.stopPropagation();const t=e.target.closest('[data-wf]'),g=e.target.closest('.wfI');
+    if(t){if(t.dataset.wf==='mg'){LS.set('wfall',false);mgMount(box);return}const n=Math.max(1,Math.min(8,wfCols(box)+(t.dataset.wf==='+'?1:-1)));LS.set('wfcol',n);wfDraw(box,true);return}
+    if(g){const it=box._W[+g.dataset.k],gd=box.closest('details.hgrp'),A=gd?[...gd.querySelectorAll('.job img[data-big]')]:[],im=(it.k4&&A.find(y=>y.dataset.big===it.k4))||A.find(y=>y.dataset.big===it.o);if(im)ovOpen(im)}};
+  box._wc=0;wfDraw(box,true);try{box._ro&&box._ro.disconnect();box._ro=new ResizeObserver(()=>wfDraw(box));box._ro.observe(box)}catch(e){}}
+function wfCols(box){const n=+LS.get('wfcol',0);return n>0?n:Math.max(2,Math.min(8,Math.round((box.clientWidth||340)/190)))}
+function wfDraw(box,force){const h=box.querySelector('.wfB');if(!h)return;const C=wfCols(box);if(!force&&box._wc===C)return;box._wc=C;const H=Array(C).fill(0),L=Array.from({length:C},()=>[]);
+  box._W.forEach((x,k)=>{const c=H.indexOf(Math.min(...H)),r=x.r||1.33;H[c]+=r+.03;L[c].push(`<div class="wfI" data-k="${k}"><img src="${IMGT(x.o)}" loading="lazy" ${x.r?`style="aspect-ratio:${(1/x.r).toFixed(4)}"`:''}><i>${k+1}</i>${x.k4?'<i class="k">4K</i>':''}${x.v?`<i class="v">★${x.v}</i>`:''}</div>`)});
+  h.innerHTML=L.map(c=>`<div>${c.join('')}</div>`).join('')}
+function mgMount(box){if(!box)return;if(LS.get('wfall',true)&&wfItems(+box.dataset.b).length>1)return wfMount(box);const b=+box.dataset.b,I=mgItems(b),N=I.length;if(N<2){box.remove();return}const S=mgSt(b);if(!S.lay||!mgPairs(N).some(p=>p[0]===S.lay[0]&&p[1]===S.lay[1]))S.lay=mgDefLay(N);
   if(S.lab==='n'&&!LS.get('mg:'+b,null)&&I.some(x=>/_f\d{4,}\./.test(x.img||'')))S.lab='f';box._S=S;box._I=I;
-  box.innerHTML=`<div class="mgH"><b>▦ 合併</b><span class="mu mgInf"></span></div><div class="mgPg"><div class="mgGrid">${I.map((x,k)=>`<div class="mgG" data-k="${k}"><img src="${IMGU(x.o)}" loading="lazy"></div>`).join('')}</div></div>
+  box.innerHTML=`<div class="mgH"><b>▦ 合併</b><span class="mu mgInf"></span><span class="grow"></span><button class="pill" data-m="wf">🧱 瀑布流</button></div><div class="mgPg"><div class="mgGrid">${I.map((x,k)=>`<div class="mgG" data-k="${k}"><img src="${IMGU(x.o)}" loading="lazy"></div>`).join('')}</div></div>
    <div class="mgGrip" title="上下拖：改每格的比例（點兩下恢復原圖比例）"><i></i></div>
    <div class="mgTool"><span class="mgFy" title="每一格的裁切位置一起往上／往下（▲▼ 一次 5、▴▾ 一次 1）"><button data-m="up">▲</button><button data-m="up1">▴</button><em class="mgFyV"></em><button data-m="dn1">▾</button><button data-m="dn">▼</button></span>
    <button class="pill" data-m="swap" title="欄列對調">⇄</button><button class="pill" data-m="opt">⚙ 版面</button><span class="grow"></span><button class="pill acc" data-m="dl">⬇ 下載合併圖</button></div>
@@ -2214,7 +2231,7 @@ function mgGrip(box){const gr=box.querySelector('.mgGrip'),pg=box.querySelector(
   gr.ondblclick=()=>{box._S.h=0;mgSave(+box.dataset.b,box._S);mgFit(box)}}
 function mgClick(box,e){e.stopPropagation();const S=box._S,b=+box.dataset.b,x=e.target.closest('button,[data-k].mgG,.mgG');if(!x)return;
   if(x.classList.contains('mgG')){const it=box._I[+x.dataset.k],gd=box.closest('details.hgrp');const im=gd&&[...gd.querySelectorAll('.job img[data-big]')].find(y=>y.dataset.big===it.o);if(im)ovOpen(im);return}
-  const m=x.dataset.m;if(m){if(m==='dl')return mgMerge(box);if(m==='swap')S.lay=[S.lay[1],S.lay[0]];else if(m==='opt')S.opt=!S.opt;else S.fy=Math.max(-50,Math.min(50,S.fy+({up:5,dn:-5,up1:1,dn1:-1})[m]));
+  const m=x.dataset.m;if(m){if(m==='dl')return mgMerge(box);if(m==='wf'){LS.set('wfall',true);box.style.height='';return mgMount(box)}if(m==='swap')S.lay=[S.lay[1],S.lay[0]];else if(m==='opt')S.opt=!S.opt;else S.fy=Math.max(-50,Math.min(50,S.fy+({up:5,dn:-5,up1:1,dn1:-1})[m]));
     if(m==='swap'&&!mgPairs(box._I.length).some(p=>p[0]===S.lay[0]&&p[1]===S.lay[1]))S.lay=[S.lay[1],S.lay[0]];mgSave(b,S);mgDraw(box);return}
   if(x.dataset.ly){S.lay=x.dataset.ly.split('x').map(Number);mgSave(b,S);mgDraw(box);return}
   if(x.dataset.g){S.gap=x.dataset.g==='0r'?2:Math.max(-80,Math.min(40,S.gap+ +x.dataset.g));mgSave(b,S);mgDraw(box);return}
@@ -2286,11 +2303,11 @@ function hRender(){const shut=LS.get('hshut',{}),G=[];HJ.forEach(x=>{const k=hDa
 // 同一批（一次送出的批量照片、影片挑的好幾格）→ 一組：預設收起來；點開第一個是「合併」（照 TikLive 截圖全覽），下面是每一張
 function hUnits(L){const U=[],M={};L.forEach(x=>{if(x.batch>0&&HVIEW!=='star'){if(M[x.batch])return M[x.batch].push(x);M[x.batch]=[x];U.push(M[x.batch])}else U.push([x])});
   U.forEach(u=>u.sort((a,b)=>a.id-b.id));return U}
-function hGroup(u){const b=u[0].batch,open=LS.get('hgopen',{})[b],ok=u.filter(x=>x.state==='done').length,bad=u.filter(x=>x.state==='fail').length,run=u.filter(x=>x.state==='run'||x.state==='wait').length;
+function hGroup(u){const b=u[0].batch,open=LS.get('hgopen',{})[b],P=u.some(x=>!x.up)?u.filter(x=>!x.up):u,K4=P===u?[]:u.filter(x=>x.up),ok=P.filter(x=>x.state==='done').length,bad=u.filter(x=>x.state==='fail').length,run=P.filter(x=>x.state==='run'||x.state==='wait').length,k4=K4.filter(x=>x.state==='done').length;   // V0.5.01 照照片算：放大到 4K 是同一張的第二步，不另外算
   const O=u.flatMap(x=>(x.outs||[]).filter(o=>!ISV(o))),ids=u.map(x=>x.id).join(','),sel=HSEL&&u.every(x=>HSEL.has(x.id));
   const tm=new Date(u[0].t*1000).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
-  return `<details class="hgrp" data-b="${b}" ${open?'open':''}><summary><div class="gT">${HSEL?`<input type="checkbox" class="hck" data-gck="${ids}" ${sel?'checked':''}>`:''}<b>${new Set(u.map(x=>x.wf)).size>1&&u.every(x=>BIG.some(b=>b[0]===x.wf))?`🔁 兩個流程 ${u.length} 張`:u.every(x=>ISV((x.outs||[])[0]||''))&&new Set(u.map(x=>x.img)).size>1&&new Set(u.map(x=>x.prompt)).size>1&&new Set(u.map(x=>x.wf)).size===1?`🎞 長片 ${u.length} 段`:new Set(u.map(x=>x.prompt)).size>1&&new Set(u.map(x=>x.img)).size===1?`📝 ${new Set(u.map(x=>x.prompt)).size} 種寫法 ${u.length} 張`:`📚 批量 ${u.length} 張`}</b>
-   <span style="color:var(--green);font-weight:800">${ok?'✔ '+ok:''}</span>${bad?`<span style="color:var(--red);font-weight:800">✖ ${bad}</span>`:''}${run?`<span style="color:var(--orange);font-weight:800">⏳ ${run}</span>`:''}<span class="grow"></span><span class="mu">#${u[0].id}～#${u[u.length-1].id} · ${tm}</span></div>
+  return `<details class="hgrp" data-b="${b}" ${open?'open':''}><summary><div class="gT">${HSEL?`<input type="checkbox" class="hck" data-gck="${ids}" ${sel?'checked':''}>`:''}<b>${new Set(P.map(x=>x.wf)).size>1&&P.every(x=>BIG.some(b=>b[0]===x.wf))?`🔁 兩個流程 ${P.length} 張`:P.every(x=>ISV((x.outs||[])[0]||''))&&new Set(P.map(x=>x.img)).size>1&&new Set(P.map(x=>x.prompt)).size>1&&new Set(P.map(x=>x.wf)).size===1?`🎞 長片 ${P.length} 段`:new Set(P.map(x=>x.prompt)).size>1&&new Set(P.map(x=>x.img)).size===1?`📝 ${new Set(P.map(x=>x.prompt)).size} 種寫法 ${P.length} 張`:`📚 批量 ${P.length} 張`}</b>
+   <span style="color:var(--green);font-weight:800">${ok?'✔ '+ok:''}</span>${bad?`<span style="color:var(--red);font-weight:800">✖ ${bad}</span>`:''}${run?`<span style="color:var(--orange);font-weight:800">⏳ ${run}</span>`:''}${K4.length?`<span class="mu" style="font-weight:700">4K ✔ ${k4}</span>`:''}<span class="grow"></span><span class="mu">#${u[0].id}～#${u[u.length-1].id} · ${tm}</span></div>
    <div class="mu clamp">${esc(u[0].prompt||'（沒有提示詞）')}</div><div class="gS">${O.slice(0,10).map(o=>`<img src="${IMGT(o)}" loading="lazy">`).join('')}${O.length>10?`<span class="mu">+${O.length-10}</span>`:''}</div></summary>
    <div class="gB">${HVIEW==='trash'?'':`<div class="row" style="margin:0 0 4px"><span class="mu">整批：</span>${hBtns(HVIEW).replace(/data-h=/g,'data-hg="'+ids+'" data-h2=')}${u.filter(x=>x.state==='done').length>1?`<a class="pill" href="${U('/api/zip',{ids:u.filter(x=>x.state==='done').map(x=>x.id).join(',')})}" download>⬇ 整組 zip</a>`:''}${u.some(x=>/#00FF00/i.test(x.prompt||'')&&x.state==='done')?`<button class="pill" data-hkey="${u.filter(x=>/#00FF00/i.test(x.prompt||'')&&x.state==='done').map(x=>x.id).join(',')}">⬇ 全部存透明 PNG</button>`:''}${HVIEW!=='trash'&&u.some(x=>x.vote>0)&&u.some(x=>!x.vote&&x.state==='done')?`<button class="pill" data-hg="${u.filter(x=>!x.vote&&x.state!=='run'&&x.state!=='wait').map(x=>x.id).join(',')}" data-h2="del" title="沒打星星的放進回收桶（30 天內可以還原）">🧹 只留有打星的（刪 ${u.filter(x=>!x.vote&&x.state!=='run'&&x.state!=='wait').length} 張）</button>`:''}</div>`}
    ${u.some(x=>/^🔬/.test(x.src||''))?benchTable(u):''}${u[0].cmp?`<button class="pill acc" data-gocmp="${u[0].cmp}" style="margin:2px 0 8px">🧪 到比較頁看結果表（比較 #${u[0].cmp}）</button>`:O.length>1?`<div class="mg" data-b="${b}"></div>`:''}${u.map(x=>gCard(x,HVIEW||true)).join('')}</div></details>`}
@@ -2480,7 +2497,7 @@ async function bgsClick(e){const b=e.target.closest('[data-a],[data-bc]');if(!b)
 async function qLoad(host){let j;try{j=await api('/api/gen?n=30')}catch(e){return}if(!j.ok||!host.isConnected)return;GOFF=(j.now||Date.now()/1000)-Date.now()/1000;
   const L=j.jobs||[];GJ=L;GQS=j.qsum||{n:0,b:{}};const A=L.filter(x=>x.state==='run'||x.state==='wait').sort((a,b)=>(a.state!=='run')-(b.state!=='run')||(a.qpos||0)-(b.qpos||0)),D=L.filter(x=>x.state==='done').slice(0,6);
   const c=j.comfy||{};const keep=host.scrollTop;
-  host.innerHTML=`${GQS.n>0||A.some(x=>x.state==='run')?`<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><b style="flex:1">排隊 ${GQS.n} 個</b><button class="pill er" data-qall="1">⏹ 全部取消</button></div>`:''}<div class="mu" style="margin-bottom:6px">${c.ok?`<span style="color:var(--green)">● ComfyUI ${esc(c.ver||'')}</span>${c.gpu?' · '+esc(c.gpu):''}`:'<span style="color:var(--red)">● 連不到 ComfyUI（工作會先排隊）</span>'}</div>
+  host.innerHTML=`${GQS.n>0||A.some(x=>x.state==='run')?`<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><b style="flex:1">還有 ${gCntT(A)}${A.length<GQS.n?`<small class="mu">　下面只列前 ${A.length} 個</small>`:''}</b><button class="pill er" data-qall="1">⏹ 全部取消</button></div>`:''}<div class="mu" style="margin-bottom:6px">${c.ok?`<span style="color:var(--green)">● ComfyUI ${esc(c.ver||'')}</span>${c.gpu?' · '+esc(c.gpu):''}`:'<span style="color:var(--red)">● 連不到 ComfyUI（工作會先排隊）</span>'}</div>
   ${A.length?A.map(x=>`<div class="bgsC" data-goto="${x.id}" style="margin-bottom:6px;cursor:pointer;${x.state==='run'?'border-color:#1f8ef1':''}"><div class="bgsCH"><b>#${x.id} ${x.state==='run'?'▶ '+esc(x.msg||'生成中'):'⏳ 排隊第 '+(x.qpos||'?')+' 個'}</b><span>${esc(x.src)}</span></div>
    <div class="bgsCN" style="opacity:.9">${esc(x.prompt||'（沒有提示詞）')}</div><div class="bgsCN">${esc(x.wf)}${x.brief?' · '+esc(x.brief):''}</div>
    ${x.state==='run'?gBar(x):''}<div>${gTimes(x)}</div></div>`).join(''):'<div class="empty" style="padding:16px 0">現在沒有在跑、也沒有排隊的 ✔</div>'}
@@ -2606,7 +2623,10 @@ function gpuCard(m){const on=m.online,v=m.vram,r=m.ram;
 function hjDl(m){const h=m.dlh;if(m.me||!h)return '';
   const t=h.on?`<b style="color:#45d483">● 已連上</b>${h.ver?'（'+esc(h.ver)+'）':''}${h.old?' <b style="color:#ffb454">是舊版，請換成新的 helper.py（這頁最下面可以下載）</b>':''}`
     :(h.age==null?'還沒開（要從這邊叫它下載模型才需要，做法在這頁最下面）':'<b style="color:#ffb454">○ 沒連上</b>（到那台點兩下 run_dl_helper.bat）');
-  return `<div class="mu" style="font-size:12px;margin-top:4px">⬇ 下載小程式：${t}</div>`}
+  const c=h.ctl,B=(op,x,k)=>`<button class="pill ${k||''}" data-hctl="${op}" style="font-size:12.5px">${x}</button>`;
+  return `<div class="mu" style="font-size:12px;margin-top:4px">⬇ 下載小程式：${t}</div>`+(h.on?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">${m.online||h.cu==='1'?'':B('open','▶ 打開 4080 的 ComfyUI','acc')}${h.au==='1'?B('auto_off','✔ 開機自己啟動（按一下取消）'):B('auto_on','🔌 設成開機自己啟動')}</div>`:'')
+    +(c?`<div style="font-size:12.5px;margin-top:4px;color:${c.st==='fail'?'#ff6b6b':'#45d483'}">🖥 ${esc(c.msg||'')}</div>`:!m.online&&h.cu==='1'?'<div class="mu" style="font-size:12.5px;margin-top:4px">ComfyUI 開了，還在準備，等它在線</div>':'')}
+async function hCtl(b,op){b.disabled=true;const r=await api('/api/helpers',{a:'ctl',op}).catch(()=>({message:'連不到電腦'}));toast(r.message||(r.ok?'好了':'失敗'),r.ok?3500:8000);b.disabled=false;GLT=0}
 function hjLine(m){const j=(m.jobs||[]).slice(-1)[0];if(!j)return '';const S='class="mu" style="font-size:12px;margin-top:4px"',n=`${j.done||0}/${j.total||0}`;
   const stop=`<button class="pill" data-hstop="${esc(m.url)}" data-hid="${esc(j.id)}" style="font-size:11px;height:24px;margin-left:6px">停止</button>`;
   const bar=`<div style="height:6px;border-radius:4px;background:#2a2f3a;margin-top:3px;overflow:hidden"><div style="height:100%;width:${j.pct||0}%;background:#45d483"></div></div>`;
@@ -2623,7 +2643,7 @@ async function rGpu(again){
   let d;try{d=await api('/api/helpers')}catch(e){if(!again)$('#v').innerHTML='<div class="gcard">連不到電腦</div>';return}
   if(CUR!=='gpu')return;if(!d||!d.ok)return;
   const cards=[gpuCard(d.me)].concat((d.helpers||[]).map(h=>gpuCard(Object.assign(h,{dlh:d.dlh})))).join('');
-  const bindDel=()=>{$$('[data-mclr]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='清理中…';const r=await api('/api/helpers',{a:'memclear',url:b.dataset.mclr});toast(r.ok?'🧹 '+r.message:(r.message||'失敗'),6000);rGpu(true)});$$('[data-hdel]').forEach(b=>b.onclick=async()=>{if(!confirm('移除這台幫手？'))return;await api('/api/helpers',{a:'del',url:b.dataset.hdel});rGpu(true)});
+  const bindDel=()=>{$$('[data-mclr]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='清理中…';const r=await api('/api/helpers',{a:'memclear',url:b.dataset.mclr});toast(r.ok?'🧹 '+r.message:(r.message||'失敗'),6000);rGpu(true)});$$('[data-hctl]').forEach(b=>b.onclick=async()=>{await hCtl(b,b.dataset.hctl);setTimeout(()=>CUR==='gpu'&&rGpu(true),1500)});$$('[data-hdel]').forEach(b=>b.onclick=async()=>{if(!confirm('移除這台幫手？'))return;await api('/api/helpers',{a:'del',url:b.dataset.hdel});rGpu(true)});
     $$('[data-hstop]').forEach(b=>b.onclick=async()=>{if(!confirm('停止下載？抓到一半的會留著，之後再按下載會接著抓。'))return;await api('/api/helpers',{a:'dlstop',url:b.dataset.hstop,id:b.dataset.hid});rGpu(true)})};
   const lo=/^(localhost$|127\.|\[::1\])/.test(location.hostname),crurl=lo?'<把這裡換成手機連這個App的網址>':location.origin;
   if(again&&$('#gpuCards')){$('#gpuCards').innerHTML=cards;bindDel();const hd=$('#hDisp');if(hd&&document.activeElement!==hd)hd.checked=d.dispatch==='test';clearTimeout(GPU_T);GPU_T=setTimeout(()=>rGpu(true),6000);return}

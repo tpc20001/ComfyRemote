@@ -63,6 +63,9 @@ def _gate(what):
 def install():
     if _S['inst']: return
     _S['inst'] = True
+    if WIN:                                                                     # V0.5.01 FusionStitch 提的：子程式會繼承，剛好在關機那一瞬間開不起來也只是安靜結束，不跳 0xc0000142 的視窗
+        try: import ctypes; k = ctypes.windll.kernel32; k.SetErrorMode(k.GetErrorMode() | 1)
+        except Exception: pass
     p0 = subprocess.Popen.__init__
 
     def init(self, args, *a, **k):

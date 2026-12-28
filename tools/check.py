@@ -751,7 +751,7 @@ def t_up4k(E, F, img, call, tok):
         assert E.up_methods()['rtx'], '背景要問到 ComfyUI 有這個節點了'
         n0 = len(F.STATE['prompts']); (b,) = E.gen_add('GROK 改圖', '放大B', img, lane='local', chain={'kind': 'up', 'up': {'how': 'auto'}})
         rb = job(b); ub = child(b, E.RTX_UP); PU = sent(n0, N); rb = E.db.one('SELECT * FROM gen_jobs WHERE id=?', (b,))
-        assert rb['state'] == 'done' and ub and ub['state'] == 'done' and json.loads(ub['chain']) == {'kind': 'upfit', 'side': 3840} and ub['lane'] == 'local' and ub['batch'] == rb['batch'] == b, (tuple(rb), ub and tuple(ub))
+        assert rb['state'] == 'done' and ub and ub['state'] == 'done' and json.loads(ub['chain']) == {'kind': 'upfit', 'side': 3840, 'of': b, 'i': 0} and ub['lane'] == 'local' and ub['batch'] == rb['batch'] == b, (tuple(rb), ub and tuple(ub))
         ins = node(PU, N)['inputs']; li = node(PU, 'LoadImage')['inputs']['image']
         assert ins['resize_type'] == 'scale by multiplier' and ins['resize_type.scale'] == 4.0 and ins['quality'] == 'ULTRA' and comfy.is_link(ins['images']), ('假的結果圖只有 8×8 → 用到節點的上限 4 倍', ins)
         assert json.loads(ub['imgs'])[0] != img and str(li).startswith('cr_') and E.gen_file(json.loads(rb['outs'])[0]) and E.gen_file(json.loads(ub['outs'])[0]), ('放大的是做好的那張；兩張都留著', li)
@@ -951,9 +951,10 @@ def t_dsp(E, F, img, call, tok):
         # V0.4.98 通知 10：正在算的時候中央說 go＝false → 讓它做完；再加 now＝1 → 馬上停、放回排隊、不算失敗，放行後自己重跑
         F.STATE['step_sec'] = 1.2; (w1,) = E.gen_add('GROK 改圖', 'dspW', img); assert until(lambda: (E.gen_active.get(w1) or {}).get('dsp') == 'run' and job(w1)['t_start']), tuple(job(w1))
         ST['go']['gen_image'] = False; assert until(lambda: not D.go('gen_image')); time.sleep(1.5); assert w1 in E.gen_active and not E.gen_active[w1].get('cancel') and not dsplink.now('gen_image'), '沒說馬上停就讓它做完'
+        nl0 = dsplink.NOW_LEFT; J8 = E.gen_active[w1]; assert dsplink._almost(E, w1, {'t_start': time.time()}) and not dsplink._almost(E, w1, {'t_start': time.time() - 300}) and not dsplink._almost(E, w1, {'now_till': time.time() - 1}) and not dsplink._almost(E, w1, {}); dsplink.NOW_LEFT = 0   # 15 秒內做得完的可以做完；不確定的、超過的就停
         ST['now']['gen_image'] = 1; D.poke(); t9 = time.time(); assert until(lambda: job(w1)['state'] == 'wait' or (E.gen_active.get(w1) or {}).get('dsp') == 'wait', 8), tuple(job(w1)); assert time.time() - t9 < 6, time.time() - t9
         F.STATE['step_sec'] = 0.1; time.sleep(2.5); assert job(w1)['state'] in ('wait', 'run') and (E.gen_active.get(w1) or {}).get('dsp') != 'run', tuple(job(w1))
-        ST['now'].clear(); ST['go']['gen_image'] = True; assert done(w1) and job(w1)['state'] == 'done', tuple(job(w1)); F.STATE['step_sec'] = 0.35
+        dsplink.NOW_LEFT = nl0; ST['now'].clear(); ST['go']['gen_image'] = True; assert done(w1) and job(w1)['state'] == 'done', tuple(job(w1)); F.STATE['step_sec'] = 0.35
         import sdcpp; sd = sdcpp.SDCPP(E); pr = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); sd.job = {'id': 1}; sd.proc = pr; sd0 = E.__dict__.get('_sd'); E._sd = sd; dsplink.sd_state('run')
         ST['go']['gen_stable'] = False; ST['now']['gen_stable'] = 1; assert until(lambda: sd.job.get('again') and pr.poll() is not None), 'Stable 也要馬上停'; assert not sd.yield_now(); dsplink.sd_state('idle'); ST['now'].clear(); ST['go'].pop('gen_stable'); E._sd = sd0
         ST['now']['dl_model'] = 1; ST['go']['dl_model'] = False; assert until(lambda: E._dsp_held('dl_model')); ST['now'].clear(); ST['go'].pop('dl_model'); assert until(lambda: not E._dsp_held('dl_model'))
@@ -1270,6 +1271,36 @@ def t_need(E, F, call, tok, wp):
     assert '不像金鑰' in lab(a='hf', file=fk, tok='abc')['message'] and '還沒按同意' in lab(a='hf', file=fk, tok=' hf_abcdefghijkl ')['message']; Z['c'] = 401; assert '金鑰不對' in lab(a='hf', file=fk)['message']; Z['c'] = 200; r = lab(a='hf', file=fk); assert r['ok'] and 'hf_abc' not in json.dumps(r), r
     E._hf_opener = o0; E.cfg.set('hf_token', h0 or ''); fm = [{'file': fk, 'folder': 'diffusion_models'}]; assert E._need_files(hu, fm)[0][0]['url'].startswith('https'); (md / 'diffusion_models' / fk).write_bytes(b'x' * 99); E.__dict__.pop('_mloc', None)
     assert E._need_files(hu, fm)[0][0]['url'] == 'cr://model' and E._need_files('', fm)[0][0]['url'].startswith('https'), '4080 要授權的：這台有就跟這台拿'; (md / 'diffusion_models' / fk).unlink(); E.__dict__.pop('_mloc', None)
+    # V0.5.01 4080 要授權的模型：這台也沒有 → 這台用金鑰換臨時網址，幫手自己去抓；金鑰不出門
+    E.cfg.set('hf_token', 'hf_abcdefghijkl'); f9 = E._need_files(hu, fm)[0][0]; assert f9['url'] == 'cr://model' and 'hf_abc' not in json.dumps(f9) and E._need_files('', fm)[0][0]['url'].startswith('https'); HI = {'n': 0, 'deny': False}
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    big = os.urandom(3000)
+    class CDN(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            assert not self.headers.get('Authorization') and 'hf_abc' not in self.path; HI['n'] += 1; m = re.match(r'bytes=(\d+)-', self.headers.get('Range') or ''); a = int(m.group(1)) if m else 0
+            self.send_response(206 if m else 200); m and self.send_header('Content-Range', f'bytes {a}-2999/3000'); self.send_header('Content-Length', str(3000 - a)); self.end_headers(); self.wfile.write(big[a:])
+    cd = ThreadingHTTPServer(('127.0.0.1', 0), CDN); threading.Thread(target=cd.serve_forever, daemon=True).start()
+    class NR:
+        def open(self, req, timeout=0):
+            assert req.get_header('Authorization') == 'Bearer hf_abcdefghijkl' and req.full_url.startswith('https://huggingface.co/')
+            if HI['deny']: raise urllib.error.HTTPError(req.full_url, 403, 'x', {}, None)
+            raise urllib.error.HTTPError(req.full_url, 307 if '/hop2' not in req.full_url else 302, 'x', {'Location': '/hop2' if '/hop2' not in req.full_url else 'https://cdn.example/x?sig=1'}, None)
+    E._hf_nored = NR(); assert E.hf_signed(fk) == 'https://cdn.example/x?sig=1' and E.hf_signed('nope.safetensors') == '' and E.hf_signed(fk, 'vae') == ''
+    sg0 = E.hf_signed; E.hf_signed = lambda n, f='': (sg0(n, f) and f'http://127.0.0.1:{cd.server_address[1]}/x?sig=1'); hz = tempfile.mkdtemp(); (pathlib.Path(hz) / 'diffusion_models').mkdir(); (pathlib.Path(hz) / 'diffusion_models' / (fk + '.part')).write_bytes(big[:1000])
+    E.helper_dl(hu, [{k: f9[k] for k in ('url', 'folder', 'name', 'size')} | {'size': 3000}]); sp9 = importlib.util.spec_from_file_location('hp501', KIT / 'tools' / 'helper.py'); H9 = importlib.util.module_from_spec(sp9); sp9.loader.exec_module(H9); H9.log = lambda *a: None; H9.TICK = 0.05; H9.WAIT = 0.05
+    a9 = types.SimpleNamespace(cr=f'http://127.0.0.1:{wp}', key=E.helper_key()); H9.do_job(a9, hz, E.hwork_take(E.helper_key(), H9.VER, '', '', 1)); assert (pathlib.Path(hz) / 'diffusion_models' / fk).read_bytes() == big and HI['n'] == 1, ('接著抓、內容對', E.helper_jobs(hu)[-1])
+    HI['deny'] = True; (pathlib.Path(hz) / 'diffusion_models' / fk).unlink(); E.helper_dl(hu, [{k: f9[k] for k in ('url', 'folder', 'name', 'size')}]); H9.do_job(a9, hz, E.hwork_take(E.helper_key(), H9.VER, '', '', 1)); assert '同意授權' in E.helper_jobs(hu)[-1]['err'], E.helper_jobs(hu)[-1]
+    E.__dict__.pop('hf_signed'); E.__dict__.pop('_hf_nored'); E.cfg.set('hf_token', h0 or ''); cd.shutdown()
+    # 手機開 4080：只認三個字、檔名寫死、正在下載也叫得動、放太久的不做
+    hd9 = pathlib.Path(tempfile.mkdtemp()); H9.ME = str(hd9 / 'helper.py'); ap9 = tempfile.mkdtemp(); st9 = pathlib.Path(ap9) / 'Microsoft/Windows/Start Menu/Programs/Startup'; st9.mkdir(parents=True); ad0 = os.environ.get('APPDATA'); os.environ['APPDATA'] = ap9; opened = []; sf0 = getattr(os, 'startfile', None); os.startfile = lambda p: opened.append(p); H9.comfy_up = lambda: False
+    ctl = lambda op: call('/api/helpers', {'a': 'ctl', 'op': op}, tok=tok); E.hwork_take(E.helper_key(), '0.4.98', '', 'x', 1); assert '換新版' in ctl('open')['message']; take = lambda: E.hwork_take(E.helper_key(), H9.VER, '', 'x', 1, 1, 0); take(); assert ctl('format c:')['ok'] is False
+    assert ctl('open')['ok']; j9 = take(); assert j9 == {'kind': 'ctl', 'op': 'open'} and take().get('kind') != 'ctl'; H9.do_ctl(a9, 'open'); c9 = E.helper_seen()['ctl']; assert c9['st'] == 'fail' and 'run_helper.bat' in c9['msg'] and not opened, c9
+    (hd9 / 'run_helper.bat').write_text('x'); (hd9 / 'run_dl_helper.bat').write_text('x'); assert ctl('open')['ok']; r9 = E.hwork_report(E.helper_key(), 'zz', {'pct': 1}); assert r9.get('ctl') == 'open'; H9.do_ctl(a9, 'open'); assert opened == [str(hd9 / 'run_helper.bat')] and E.helper_seen()['ctl']['st'] == 'done'
+    H9.do_ctl(a9, 'auto_on'); b9 = (st9 / H9.AUTO).read_text(encoding='utf-8'); assert 'run_dl_helper.bat' in b9 and str(hd9) in b9 and H9.auto_path(); H9.do_ctl(a9, 'auto_off'); assert not (st9 / H9.AUTO).exists() and H9.ctl('del *')[0] is False
+    ctl('open'); E._hctl['t'] -= 200; assert take().get('kind') != 'ctl'; E._hseen['t'] -= 100; assert '小程式沒開' in ctl('open')['message']; E._hctl = {}; os.environ.pop('APPDATA') if ad0 is None else os.environ.update(APPDATA=ad0)
+    if sf0 is None: del os.startfile
+    else: os.startfile = sf0
     e0 = E._hf_find; E._hf_find = lambda repo, rev, fn: f'https://huggingface.co/{repo}/resolve/{rev}/sub/{fn}'; assert lab(a='link', file='lab_z.safetensors', folder='vae', url='https://huggingface.co/a/b/tree/main')['ok'] and E.model_src('lab_z.safetensors')[1] == 'https://huggingface.co/a/b/resolve/main/sub/lab_z.safetensors'; E._hf_find = e0
     G = {'o': bytes(1024), 'p': bytes([90] * 1024), 'q': bytes([90] * 1000 + [140] * 24)}; g0 = E._gray32; E._gray32 = lambda p: G.get(p); assert '全黑' in E.out_warn('o', 'p') and '一樣' in E.out_warn('p', 'p') and not E.out_warn('q', 'p') and not E.out_warn('zz'); E._gray32 = g0
     J9 = {'id': -9, 't_start': 1}; W9 = {'J': J9, 'vram': 0.0, 'ram': 0.0}; E.gen_active[-9] = J9; threading.Timer(0.4, lambda: E.gen_active.pop(-9, None)).start(); E._hwatch(W9, hu, 0.1); assert W9['vram'] > 0, W9
@@ -1676,7 +1707,8 @@ def t_launch():
     d = tempfile.mkdtemp(); E = core.Engine(d, version='0.0.1', start=False)
     for i in range(1, 9): E.db.x("INSERT INTO gen_jobs(id, wf, prompt, state, batch, t) VALUES(?, 'G', 'p', 'wait', ?, 0)", (i, 1 if i <= 5 else 6))
     E.gen_q = __import__('collections').deque(range(2, 9)); E.gen_active = {1: {'batch': 1}}
-    Q = E.gen_qsum(); assert Q['n'] == 7 and Q['b'] == {'1': 4, '6': 3}, Q
+    Q = E.gen_qsum(); assert Q['n'] == 7 and Q['b'] == {'1': 4, '6': 3} and (Q['p'], Q['u']) == (7, 0), Q
+    E.db.x("UPDATE gen_jobs SET wf=? WHERE id=5", (E.RTX_UP,)); Q = E.gen_qsum(); assert (Q['n'], Q['p'], Q['u'], Q['bp']) == (7, 6, 1, {'1': 3, '6': 3}), Q; L5 = E.gen_jobs(3); assert {x['id'] for x in L5 if (x.get('qpos') or 99) <= 3} >= set(list(E.gen_q)[:3]) and next(x for x in E.gen_jobs(20) if x['id'] == 5)['up'], '排很多：最前面的一定看得到'; E.db.x("UPDATE gen_jobs SET wf='G' WHERE id=5")
     r = E.gen_cancel_many(1); assert r['n'] == 4 and r['run'] == 0 and list(E.gen_q) == [6, 7, 8] and not E.gen_active[1].get('cancel'), r
     assert {x[0] for x in E.db.q("SELECT id FROM gen_jobs WHERE state='stop'")} == {2, 3, 4, 5}
     r = E.gen_cancel_many(0, run=True); assert r['n'] == 3 and r['run'] == 1 and not E.gen_q and E.gen_active[1]['cancel'], r
