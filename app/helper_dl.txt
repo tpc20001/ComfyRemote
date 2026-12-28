@@ -7,7 +7,7 @@
 # ・之後會跟著 3060 的 ComfyRemote 自己更新，不用再手動換這個檔。
 # 只用 Python 內建的東西，不用另外裝套件。用法（整行在手機「🖥 兩台GPU」頁最下面，一鍵複製）：
 #   .\python_embeded\python.exe -s helper.py --cr <3060 的 ComfyRemote 網址> --key <通關密語>
-VER = '0.5.01'
+VER = '0.5.02'
 import argparse, hashlib, json, os, re, shutil, socket, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 UA = 'ComfyRemote-helper/' + VER
@@ -290,6 +290,13 @@ def comfy_up():
     except OSError: return False
 
 
+def lan_ip():
+    """這台在區域網路的位址（只是問 Windows 會從哪張網卡出去，不會真的傳東西）。3060 用它看 4080 是不是帶去公司了."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s: s.connect(('8.8.8.8', 80)); return s.getsockname()[0]
+    except OSError: return ''
+
+
 def auto_path():
     d = os.path.join(os.environ.get('APPDATA') or '', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup')
     return os.path.join(d, AUTO) if os.environ.get('APPDATA') and os.path.isdir(d) else ''
@@ -368,7 +375,7 @@ def main():
     while True:
         try:
             job = api(a.cr, '/api/hwork', q={'key': a.key, 'hv': VER, 'hs': sha, 'host': host, 'nu': 1 if a.updated and a.updated != sha else '',
-                                                 'au': int(bool(auto_path()) and os.path.isfile(auto_path())), 'cu': int(comfy_up())})   # nu＝更新試過了沒成，先照舊做事
+                                                 'au': int(bool(auto_path()) and os.path.isfile(auto_path())), 'cu': int(comfy_up()), 'ip': lan_ip()})   # nu＝更新試過了沒成，先照舊做事
             if not up: up = True; log('連上 3060 了。這個視窗開著就好，手機那邊按「叫 4080 下載」就會開始。')
             new = job.get('selfupdate') or ''
             if job.get('kind') == 'ctl': do_ctl(a, job.get('op'))

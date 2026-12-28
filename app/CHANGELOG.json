@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.5.02",
+  "date": "2026-12-29",
+  "items": [
+   "兩張圖合併的預設換成 Qwen 2.1（每支手機、平板只幫你換一次）|Two-photo merge now defaults to Qwen 2.1",
+   "兩張圖合併可以勾「擺姿勢」：圖一人物＋圖二衣服＋骨架的動作和鏡頭角度，一次做完；不勾就跟以前一樣|Optional pose tick in the merge: person + clothes + skeleton pose and camera in one run",
+   "修好擺姿勢的視窗卡住：按返回關得掉，按「用這個姿勢」馬上收起來|Fixed the pose window getting stuck",
+   "3D 人偶好拖了：從關節旁邊拖就可以，不會被手指擋住|Mannequin joints can be dragged from beside the dot",
+   "4080 不在家裡的網路時，大模型不自動下載，等你按|Large models are not auto-downloaded when the 4080 is away from home"
+  ]
+ },
+ {
   "version": "0.5.01",
   "date": "2026-12-28",
   "items": [

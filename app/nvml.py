@@ -1,6 +1,7 @@
 """V0.4.98 直接問顯示卡驅動（nvml.dll）用量，不用每 2 秒開一次 nvidia-smi.exe（共用規則 8：少開小程式）. 讀不到就回 None，呼叫的人改用 nvidia-smi."""
 import ctypes
 import os
+import time
 
 _S = {'lib': None, 'h': None, 'bad': 0}
 
@@ -35,8 +36,9 @@ def _open(paths=None):
 
 
 def read(paths=None):
-    """跟 nvidia-smi 一樣的那幾個數字（MiB、%、度）；讀不到回 None。連續 3 次不行就不再試."""
-    if _S['bad'] >= 3: return None
+    """跟 nvidia-smi 一樣的那幾個數字（MiB、%、度）；讀不到回 None。連續 3 次不行就 1 分鐘再試一次."""
+    if _S['bad'] >= 3 and time.time() - _S.get('t', 0) < 60: return None
+    _S['t'] = time.time()
     try:
         if _S['lib'] is None: _open(paths)
         L, h = _S['lib'], _S['h']; R = ctypes.byref; nm = ctypes.create_string_buffer(96); dv = ctypes.create_string_buffer(80); u = Util(); e = ctypes.c_uint(); d = ctypes.c_uint(); x = ctypes.c_uint(); t = ctypes.c_uint()

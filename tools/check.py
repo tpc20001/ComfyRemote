@@ -403,6 +403,7 @@ def t_js():
 const A=(c,t)=>{if(!c){console.error('✖ '+t);process.exit(1)}};
 const S={pose:{on:true,img:'p.png',kind:'sk',back:true},cloth:{on:true,img:'c.png',part:'上衣'},prod:{on:true,img:'d.png',hand:'用右手'},scene:{on:true,img:'s.png',where:'自然地坐在場景裡適合坐的地方'}};
 let P=mxPlan(S,'微笑。',true);
+{const q=mpPrompt('讓圖1的人穿上圖2的衣服；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變。',{kind:'sk'});A(!/姿勢和背景|姿勢完全不變/.test(q)&&/圖1人物的臉、五官、髮型、身材完全不變。同時，讓圖1的人擺出圖3骨架圖的姿勢/.test(q)&&/鏡頭的角度/.test(q),'合併＋姿勢 '+q);A(/髮型、身材不變/.test(mpPrompt('保持臉、髮型、身材和姿勢不變',{}))&&/穿上圖2/.test(mpPrompt('',{kind:'photo'})),'別的寫法、空的')}
 A(P.length===2&&P[0].feats.join()==='pose,cloth'&&P[1].feats.join()==='prod,scene','四個都勾：分兩步，姿勢＋衣服 → 商品＋場景');
 A(P[0].refs.join()==='p.png,c.png'&&P[1].refs.join()==='d.png,s.png','每一步帶自己的參考圖');
 A(/①【姿勢】讓圖1的人擺出圖2骨架圖的姿勢/.test(P[0].prompt)&&/②【衣服】讓圖1的人換上圖3的上衣/.test(P[0].prompt)&&/背對鏡頭/.test(P[0].prompt),'第一步：姿勢是圖2、衣服是圖3 '+P[0].prompt);
@@ -444,7 +445,7 @@ def t_gen():
     wf = comfy.load_workflow((APP / 'wf_GROK.json').read_bytes()); api, info = comfy.prepare(wf, 'x.jpg', '測試')
     assert api['117']['class_type'] == 'LoadImage' and api['5']['inputs']['prompt'] == '測試' and '119' not in api and '131' in api, info
     d = tempfile.mkdtemp(); E = core.Engine(d, version='0.0.1'); E.cfg.set('bg_ramp_sec', 0); E.cfg.set('comfy_url', f'http://127.0.0.1:{port}')
-    assert E.comfy_status(True)['ok'] and sorted(w['name'] for w in E.gen_workflows()) == ['GROK 改圖', 'GROK 改圖（INT8 快）', 'GROK 改圖（快速）', 'NVIDIA RTX 放大到 4K', '三張圖合併（人物＋衣服＋場景）', '兩張圖合併', '兩張圖合併（FLUX 3 最小）', '兩張圖合併（INT8 快）', '兩張圖合併（Qwen 2.1 省顯存）', '👗 Lucy 只換衣服（測試）']   # V0.1.15 影片換主角拿掉了
+    assert E.comfy_status(True)['ok'] and sorted(w['name'] for w in E.gen_workflows()) == ['GROK 改圖', 'GROK 改圖（INT8 快）', 'GROK 改圖（快速）', 'NVIDIA RTX 放大到 4K', '三張圖合併（人物＋衣服＋場景）', '兩張圖合併', '兩張圖合併（FLUX 3 最小）', '兩張圖合併（INT8 快）', '兩張圖合併（Qwen 2.1 省顯存）', '兩張圖合併＋擺姿勢（Qwen 2.1）', '👗 Lucy 只換衣服（測試）']   # V0.1.15 影片換主角拿掉了
     shutil.copy2(str(APP / 'wf_animate2.json'), str(E.data / 'workflows' / '影片換主角.json'))                                # 分段功能還在：測試自己放回去
     W2 = next(w for w in E.gen_workflows() if w['name'] == '兩張圖合併'); assert W2['n_img'] == 2 and len(W2['slots']) == 2, W2
     W3 = next(w for w in E.gen_workflows() if w['name'] == '兩張圖合併（INT8 快）'); assert W3['n_img'] == 2 and W3['slots'] == ['圖一：人物', '圖二：衣服／場景／動作'] and W3['pos'], W3   # V0.2.36
@@ -1301,6 +1302,11 @@ def t_need(E, F, call, tok, wp):
     ctl('open'); E._hctl['t'] -= 200; assert take().get('kind') != 'ctl'; E._hseen['t'] -= 100; assert '小程式沒開' in ctl('open')['message']; E._hctl = {}; os.environ.pop('APPDATA') if ad0 is None else os.environ.update(APPDATA=ad0)
     if sf0 is None: del os.startfile
     else: os.startfile = sf0
+    # V0.5.02 4080 帶去公司：大檔不自動抓；回家自己接著；你按了就抓
+    ip0 = E.__dict__.get('_my_ip'); E._my_ip = lambda: '192.168.1.20'; hs0 = E.__dict__.get('_hseen'); tk = lambda ip: E.hwork_take(E.helper_key(), H9.VER, '', 'x', 1, '', '', ip); E._hctl = {}
+    tk('192.168.1.9'); assert not E.helper_away(); tk(''); assert not E.helper_away(); tk('100.64.1.1'); assert not E.helper_away(); tk('10.20.3.4'); assert E.helper_away() and H9.lan_ip() is not None
+    fa = [{'file': 'lab_c.safetensors', 'folder': 'diffusion_models'}]; nk = lambda: E._need_mark(hu, '在公司測', fa, '4080'); assert '不在家裡的網路' in nk() and '不在家裡的網路' in nk()
+    tk('192.168.1.9'); assert '幾秒後自己下載' in nk(); E.need.pop((hu, '在公司測'), None); E.__dict__.pop('_my_ip', None); E._hseen = hs0 or {}
     e0 = E._hf_find; E._hf_find = lambda repo, rev, fn: f'https://huggingface.co/{repo}/resolve/{rev}/sub/{fn}'; assert lab(a='link', file='lab_z.safetensors', folder='vae', url='https://huggingface.co/a/b/tree/main')['ok'] and E.model_src('lab_z.safetensors')[1] == 'https://huggingface.co/a/b/resolve/main/sub/lab_z.safetensors'; E._hf_find = e0
     G = {'o': bytes(1024), 'p': bytes([90] * 1024), 'q': bytes([90] * 1000 + [140] * 24)}; g0 = E._gray32; E._gray32 = lambda p: G.get(p); assert '全黑' in E.out_warn('o', 'p') and '一樣' in E.out_warn('p', 'p') and not E.out_warn('q', 'p') and not E.out_warn('zz'); E._gray32 = g0
     J9 = {'id': -9, 't_start': 1}; W9 = {'J': J9, 'vram': 0.0, 'ram': 0.0}; E.gen_active[-9] = J9; threading.Timer(0.4, lambda: E.gen_active.pop(-9, None)).start(); E._hwatch(W9, hu, 0.1); assert W9['vram'] > 0, W9
@@ -1603,6 +1609,11 @@ def t_fastimg(E, F, img):
             return a['inputs']['image'] if a['class_type'] == 'LoadImage' else PQ[str(a['inputs']['image'][0])]['inputs']['image']
         assert img in src(k1) and iq in src(k2) and any(v['inputs'].get(p) == tag for v in PQ.values()), (nd, PQ)
         assert all(comfy_f in E.MODEL_SRC for _c, _i, comfy_f, _d in comfy.required_models(PQ)), '缺的模型都要能自己下載'
+    n0 = len(F.STATE['prompts']); (jn,) = E.gen_add('兩張圖合併＋擺姿勢（Qwen 2.1）', '讓圖1的人穿上圖2的衣服。同時，讓圖1的人擺出圖3骨架圖的姿勢', imgs=[img, iq, img])   # V0.5.02 圖三＝姿勢
+    for _ in range(100):
+        if E.db.one('SELECT state FROM gen_jobs WHERE id=?', (jn,))[0] in ('done', 'fail'): break
+        time.sleep(0.1)
+    nd = next(v for x in F.STATE['prompts'][n0:] for v in x.values() if v['class_type'] == 'TextEncodeQwenImage21')['inputs']; assert nd['images.image_3'] and nd['images.image_3'] != nd['images.image_1'] and '擺出<image3>骨架圖的姿勢' in nd['prompt'], nd
     E.__dict__.pop('gen_models', None)
     w_ = {'J': {'t_start': 0}, 'vram': 0.0, 'ram': 0.0}; E.perf.watch.append(w_); time.sleep(1.6); assert not w_['ram']; w_['J']['t_start'] = 1; time.sleep(2.2); E.perf.watch.remove(w_); assert w_['ram'] > 0 and not E.perf.watch, '開始運算才記、做完就拿掉'
     rid, ids, skip = E.cmp_start([img], '比較', None, cols=[{'key': 'FLUX Klein 4B 改圖'}, {'key': 'Qwen 2.1 Turbo（768 快速）', 'wf': 'Qwen 2.1 Turbo 改圖', 'params': E._var_params('Qwen 2.1 Turbo 改圖', {'.resolution': 768})},

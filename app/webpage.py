@@ -494,12 +494,15 @@ function pInp(it,O,k){const v=it.id in O?O[it.id]:(it.type==='seed'?'':it.value)
   if(num)return `<input type="number" inputmode="decimal" ${a} value="${esc(v)}" ${it.type==='seed'?'placeholder="隨機"':''} ${it.min!=null?`min="${it.min}"`:''} ${it.max!=null?`max="${it.max}"`:''} step="${it.step||(it.type==='float'?'any':1)}">`;
   return `<input ${a} value="${esc(v)}">`}
 // ================= V0.3.84 手機「返回」：先關掉開著的視窗 → 再回上一個分頁 → 再回生圖首頁 → 在首頁再按一次才離開
+const BACKOV=['dnOv','iaOv','mfOv','ofOv','stOv','vcOv','veOv','vpOv','vtOv'];
 let TSTACK=[],SHOWN='',NAVBK=false,EXITT=0;
 function backLayer(){const vis=e=>e&&e.isConnected&&!e.hidden&&getComputedStyle(e).display!=='none';
   const k=document.getElementById('tkdOv');if(vis(k)){const x=k.querySelector('[data-k="x"]');if(x){x.click();return true}}
   const wg=$('#wgOv');if(wg){wg.remove();return true}const p=$('#pkOv');if(p){p.click();if(p.isConnected)p.remove();return true}
   const h=$('#hsOv');if(h){h.remove();return true}
   const c=$('#crp');if(vis(c)){const x=$('#crx')||$('#mkx');if(x)x.click();else c.remove();return true}
+  if(vis($('#psOv'))){psClose();return true}   // V0.5.02 擺姿勢、衣服庫…這些小視窗，按返回也要關得掉
+  for(const id of BACKOV){const e=$('#'+id);if(vis(e)){e.style.display='none';return true}}
   if(vis($('#fpk'))){fpClose();return true}
   if(vis($('#ov'))){$('#ovx').click();return true}
   if($('#sysPop')){sysPopClose();return true}
@@ -525,7 +528,7 @@ async function ndPaint(){const e=$('#ndL');if(!e)return;let j;try{j=await api('/
   const g=$('#ndRG');if(g)g.onclick=async()=>{const v=$('#ndR').value.trim();if(!v)return;if(!confirm(`安裝 ${v}？\n\n⚠ 只裝你信得過的節點：它的程式會在電腦上執行。`))return;const r=await api('/api/nodes',{id:'custom',repo:v});toast(r.message||'',5000);ndPaint()};
   clearTimeout(ndPaint._t);if(busy&&CUR==='set')ndPaint._t=setTimeout(ndPaint,3000)}
 // ================= V0.3.98 🦴 擺姿勢（雛形）：選一種工具擺好姿勢 → 骨架圖當「參考圖」→ GROK 照這個動作改
-const PS_SRC=[['m','📱 手機 3D 人偶'],['lib','📚 骨架庫（照片反偵測、分類）'],['ope','🌐 3D Openpose Editor']];   // V0.4.06 手機不能直接用的（Posegeni、PromptChain、VNCCS、DocKr）拿掉
+const PS_SRC=[['m','📱 手機 3D 人偶'],['lib','📚 骨架庫（從照片抓動作、存起來下次用）'],['ope','🌐 3D Openpose Editor']];   // V0.4.06 手機不能直接用的（Posegeni、PromptChain、VNCCS、DocKr）拿掉
 // OpenPose 18 點：0鼻 1脖 2右肩 3右肘 4右腕 5左肩 6左肘 7左腕 8右髖 9右膝 10右踝 11左髖 12左膝 13左踝 14右眼 15左眼 16右耳 17左耳（人的右邊＝畫面左邊）
 const PS_LIMB=[[1,2],[1,5],[2,3],[3,4],[5,6],[6,7],[1,8],[8,9],[9,10],[1,11],[11,12],[12,13],[1,0],[0,14],[14,16],[0,15],[15,17]];
 const PS_COL=[[255,0,0],[255,85,0],[255,170,0],[255,255,0],[170,255,0],[85,255,0],[0,255,0],[0,255,85],[0,255,170],[0,255,255],[0,170,255],[0,85,255],[0,0,255],[85,0,255],[170,0,255],[255,0,255],[255,0,170],[255,0,85]];
@@ -628,8 +631,11 @@ function psBody(k){const P=PS.P,n=P[1],hip=[(P[8][0]+P[11][0])/2,(P[8][1]+P[11][
   const f=SC[k]/SC[cur];for(let i=0;i<18;i++){if([0,14,15,16,17].includes(i))continue;P[i]=[n[0]+(P[i][0]-n[0])*f,n[1]+(P[i][1]-n[1])*f,n[2]+(P[i][2]-n[2])*f]}
   PS.body=k;const g=PS.gnd;PS.gnd=true;psGround();PS.gnd=g;toast({m:'體型：男',f:'體型：女',k:'體型：小孩'}[k],1200)}
 function psBack(){if(!PS.P)return false;const q=PS.P.map(p=>psProj(p,100,100));return q[0][2]<q[1][2]-3}
-async function psUse(blob,how){toast('上傳姿勢圖…',2000);const r=await api('/api/gen_upload',await blob.arrayBuffer(),true);if(!r.ok)return toast('✖ 上傳失敗：'+(r.message||''),4000);
-  if(mxShow()){const bk=PS.src!=='ope'&&psBack();mxSet('pose',{img:r.img,kind:'sk',back:bk});psClose();return toast(`🦴 姿勢好了（${how}${bk?'，背面':''}）：已經勾上「擺姿勢」`,4000)}   // V0.4.85
+async function psUse(blob,how){if(!blob)return toast('✖ 這個姿勢畫不出來，換一個試試',4000);const ov=$('#psOv');if(ov)ov.style.display='none';toast('上傳姿勢圖…',20000);   // V0.5.02 先收起來再上傳：以前網路一慢，整個視窗就卡著不關
+  const no=m=>{if(ov)ov.style.display='';toast('✖ 上傳失敗：'+m+'。姿勢還在，再按一次「用這個姿勢」',6000)};let r;
+  try{r=await Promise.race([api('/api/gen_upload',await blob.arrayBuffer(),true),new Promise((_,x)=>setTimeout(()=>x(new Error('電腦 20 秒沒有回應')),20000))])}catch(e){return no(e.message||'連不到電腦')}
+  if(!r.ok)return no(r.message||'');
+  if(mxShow()||mpShow()){const bk=PS.src!=='ope'&&psBack();mxSet(mpShow()?'mpose':'pose',{img:r.img,kind:'sk',back:bk});psClose();return toast(`🦴 姿勢好了（${how}${bk?'，背面':''}）：已經勾上「擺姿勢」`,4000)}   // V0.4.85
   GREF=r.img;LS.set('gref',GREF);gRef();const g=$('#gp');const bk=PS.src!=='ope'&&psBack(),PT=LS.get('psprm','short')==='wf'?'讓圖一人物嚴格遵循圖二姿態圖動作改變':'讓人物擺出參考圖姿勢';if(g&&(!g.value.trim()||/^讓(人物擺出參考圖姿勢|圖一人物嚴格遵循圖二姿態圖動作改變)(，背對鏡頭)?$/.test(g.value.trim()))){g.value=PT+(bk?'，背對鏡頭':'');g.dispatchEvent(new Event('input'))}   // V0.4.04 只有提示詞是空的才填，而且只填這一句
   psClose();toast(`🦴 姿勢好了（${how}${bk?'，背面':''}）：當成參考圖，按「開始」就照這個動作改`,5000)}
 function psFromKps(j){const w=j.w||1,h=j.h||1,cw=720,ch=Math.max(480,Math.min(1280,Math.round(720*h/w)));const sv=[PS.yaw,PS.pitch,PS.vz,PS.vx,PS.vy];PS.yaw=0;PS.pitch=0;PS.vz=1;PS.vx=0;PS.vy=0;
@@ -891,7 +897,7 @@ function psPaint(){const o=$('#psOv');if(!o)return;const s=PS.src;
   $('#psX').onclick=psClose;$('#psS').onchange=e=>{PS.src=e.target.value;LS.set('psrc',PS.src);psPaint()};const B=$('#psB');
   if(s==='lib'){psLib();return}
   const up=`<button class="btn" id="psUp" style="margin-top:10px">📎 選剛存的姿勢圖</button><input type="file" id="psF" accept="image/*" style="display:none">`;
-  if(s==='m'){B.innerHTML=`<div class="mu" style="margin:4px 0 6px;font-size:12.5px">拖<b style="color:#a78bfa">紫色關節</b>擺動作；下面先選「拖關節往哪」就只會往那個方向動（右下角小圖示＝現在的左右／上下／前後）。<b>單指拖空白</b>＝轉視角、<b>雙指</b>＝捏合縮放＋一起移動；電腦：左鍵轉、右鍵移、滾輪縮放。</div>
+  if(s==='m'){B.innerHTML=`<div class="mu" style="margin:4px 0 6px;font-size:12.5px">從<b style="color:#a78bfa">紫色關節</b>旁邊拖就可以，不用壓在點上；懶得拖就點下面的動作範本。下面先選「拖關節往哪」就只會往那個方向動（右下角小圖示＝現在的左右／上下／前後）。<b>單指拖空白</b>＝轉視角、<b>雙指</b>＝捏合縮放＋一起移動；電腦：左鍵轉、右鍵移、滾輪縮放。</div>
     <canvas id="psC" width="${PS.bg?PS.bg.cw:720}" height="${PS.bg?PS.bg.ch:900}" style="width:100%;max-height:58vh;object-fit:contain;background:radial-gradient(#1b2230,#0b0f14);border-radius:14px;touch-action:none"></canvas>
     <div class="psbar"><span class="mu">視角</span>${[['f','正面'],['s','側面'],['b','背面'],['t','俯視'],['o','斜看']].map(([k,t])=>`<button class="pill" data-vw="${k}">${t}</button>`).join('')}<button class="pill" id="psZ0" title="放大、移動回原位">⟲ 歸位</button></div>
     <div class="psbar"><span class="mu">拖關節往</span>${[['','✋ 自由'],['x','↔ 左右'],['y','↕ 上下'],['z','⤢ 前後']].map(([k,t])=>`<button class="pill ${(PS.lock||'')===k?'acc':''}" data-lk="${k}" ${k?`style="border-color:${PS_AX[k][1]}"`:''}>${t}</button>`).join('')}</div>
@@ -926,13 +932,13 @@ function psPaint(){const o=$('#psOv');if(!o)return;const s=PS.src;
       const [x,y]=pt(e),Q=PS.P.map(p=>psProj(p,c.width,c.height,PS));let bi=-1,bd=1e9;Q.forEach((q,i)=>{if(i>13)return;const d=Math.hypot(q[0]-x,q[1]-y);if(d<bd){bd=d;bi=i}});
       const mouse=e.pointerType==='mouse';
       if(mouse&&e.button!==0){PS.pan={x:e.clientX,y:e.clientY,vx:PS.vx,vy:PS.vy};return}   // V0.4.30 右鍵／中鍵拖＝移動畫面
-      if(bd>60){PS.orb={x:e.clientX,y:e.clientY,yaw:PS.yaw,pit:PS.pitch};return}             // 單指／左鍵拖空白＝轉視角（手機、電腦一樣）
-      psSnap();PS.sel=bi;PS.d0=[x,y];PS.p0=PS.P[bi].slice();PS.axWarn=false;psDraw()};
+      if(bd>95){PS.orb={x:e.clientX,y:e.clientY,yaw:PS.yaw,pit:PS.pitch};return}             // 單指／左鍵拖空白＝轉視角（手機、電腦一樣）
+      psSnap();PS.sel=bi;PS.d0=[x,y];PS.q0=[Q[bi][0]-x,Q[bi][1]-y];PS.p0=PS.P[bi].slice();PS.axWarn=false;psDraw()};
     c.onpointermove=e=>{if(!PS.ptr.has(e.pointerId))return;PS.ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});
       if(PS.g2&&PS.ptr.size===2){const g=PS.g2,t=two(),k=sc();PS.vz=Math.max(.3,Math.min(6,g.vz*t.d/g.d));PS.vx=g.vx+(t.mx-g.mx)*k;PS.vy=g.vy+(t.my-g.my)*k;psDraw();return}   // V0.4.30 雙指＝捏合縮放＋一起移動畫面（不再扭轉轉身，免得亂轉）
       if(PS.pan){const k=sc();PS.vx=PS.pan.vx+(e.clientX-PS.pan.x)*k;PS.vy=PS.pan.vy+(e.clientY-PS.pan.y)*k;psDraw();return}
       if(PS.orb){const o=PS.orb;PS.yaw=wrap(o.yaw+(e.clientX-o.x)*.01);PS.pitch=Math.max(-1.5,Math.min(1.5,o.pit-(e.clientY-o.y)*.01));syncS();psDraw();return}   // 手指往右＝人跟著往右轉；往下拖＝從上面看
-      if(PS.sel<0)return;const [x,y]=pt(e),i=PS.sel,q=psProj(PS.P[i],c.width,c.height,PS);let t=psUnproj(x,y,q[2],c.width,c.height);const pa=PS_PAR[i];
+      if(PS.sel<0)return;const [x,y]=pt(e),i=PS.sel,q=psProj(PS.P[i],c.width,c.height,PS);let t=psUnproj(x+PS.q0[0],y+PS.q0[1],q[2],c.width,c.height);const pa=PS_PAR[i];
       if(PS.lock&&PS.p0){const d=PS_AX[PS.lock][0],a0=psProj(PS.p0,c.width,c.height,PS),a1=psProj(PS.p0.map((v,k)=>v+d[k]*10),c.width,c.height,PS),ux=a1[0]-a0[0],uy=a1[1]-a0[1],L2=ux*ux+uy*uy;   // V0.4.30 鎖方向：滑動量投影到那個軸在畫面上的方向
         PS.axWarn=L2<9;if(PS.axWarn){psDraw();return}const m=((x-PS.d0[0])*ux+(y-PS.d0[1])*uy)/L2*10;t=PS.p0.map((v,k)=>v+d[k]*m)}
       let np=t;if(pa>=0&&i!==8&&i!==11){const P0=PS.P[pa],L=Math.hypot(...PS.P[i].map((v,k)=>v-P0[k])),d=t.map((v,k)=>v-P0[k]),n=Math.hypot(...d)||1;np=P0.map((v,k)=>v+d[k]/n*L)}
@@ -974,7 +980,8 @@ function gWq(){const b=$('#gwq');if(!b)return;const cur=$('#gw').value,H=LS.get(
   b.innerHTML=H.length?'<span class="mu">最近用：</span>'+H.map(n=>`<button class="gpc" data-gwq="${esc(n)}">${esc(n)}</button>`).join(''):'';
   b.onclick=e=>{const x=e.target.closest('[data-gwq]');if(!x)return;$('#gw').value=x.dataset.gwq;gWfInfo()}}
 // V0.2.37 最上面四個模式（你最常做的四件事）：🎨 改一張圖／🧩 兩張圖合併／🎬 照片變影片／🎞 首尾幀影片；點了自動選好流程，下面只顯示這個模式用得到的東西
-const GMODES=[['edit','🎨','改一張圖',['GROK 改圖（INT8 快）','Qwen 2.1 Turbo 改圖']],['merge','🧩','兩張圖合併',['兩張圖合併（INT8 快）','兩張圖合併（Qwen 快）','兩張圖合併（Qwen 2.1 省顯存）','兩張圖合併（FLUX 3 最小）','三張圖合併（人物＋衣服＋場景）','兩張圖合併']],
+const MPW='兩張圖合併＋擺姿勢（Qwen 2.1）';   // V0.5.02 兩張圖合併時勾了「擺姿勢」就用這套（圖三＝骨架）
+const GMODES=[['edit','🎨','改一張圖',['GROK 改圖（INT8 快）','Qwen 2.1 Turbo 改圖']],['merge','🧩','兩張圖合併',['兩張圖合併（Qwen 2.1 省顯存）','兩張圖合併（INT8 快）','兩張圖合併（Qwen 快）','兩張圖合併（FLUX 3 最小）',MPW,'三張圖合併（人物＋衣服＋場景）','兩張圖合併']],
  ['vid','🎬','照片變影片',['H3 照片動起來','H3 照片動起來（臉穩定）','H3 照片動起來（臉穩定＋聲音）','H3 圖生影片']],['fl','🎞','首尾幀影片',['H3 首尾幀生影片']]];
 // V0.4.94 🧪 同樣功能的幾套，一次各跑一遍比速度和顯存
 const MALL=['兩張圖合併（INT8 快）','兩張圖合併（Qwen 2.1 省顯存）','兩張圖合併（FLUX 3 最小）'],mAll=()=>MALL.filter(n=>GWFS.some(x=>x.name===n)),
@@ -988,8 +995,8 @@ function gMode(){const box=$('#gmode');if(!box||!GWFS.length)return;const cur=gM
       api(U('/api/gen_tpl',{tpl:T[0],name:T[1]}),{}).then(async r=>{toast(r.message||(r.ok?'好了':'失敗'),5000);if(r.ok){LS.set('gwf',T[1]);show()}});return}
     const last=LS.get('gmode_wf:'+m[0],''),pm=gModeOf($('#gw').value)||'other',g=$('#gp');if(pm!==m[0]&&g){LS.set('gprompt:'+pm,g.value);g.value=LS.get('gprompt:'+m[0],'');LS.set('gprompt',g.value)}   // 每個模式記自己的提示詞
     $('#gw').value=av.includes(last)?last:av[0];LS.set('gboth',false);gWfInfo();scrollTo({top:0,behavior:'smooth'})};
-  const vs=$('#gvar');if(vs){const m=GMODES.find(x=>x[0]===cur),av=m?m[3].filter(n=>GWFS.some(w=>w.name===n)):[];
-    vs.innerHTML=cur&&cur!=='edit'&&av.length>1?av.map(n=>`<button class="gpc ${n===$('#gw').value?'on':''}" data-gv="${esc(n)}">${esc(n.replace(/^H3 /,'').replace(/^兩張圖合併（INT8 快）/,'🏆 GROK 合併').replace(/^兩張圖合併（Qwen 快）/,'⚡ Qwen 合併').replace(/^兩張圖合併（Qwen 2.1 省顯存）/,'🪶 Qwen 2.1 省顯存').replace(/^兩張圖合併（FLUX 3 最小）/,'🪶 FLUX 3 最小').replace(/^兩張圖合併/,'合併（舊 fp8）').replace(/^三張圖合併.*/,'＋場景（三張）'))}</button>`).join(''):'';
+  const vs=$('#gvar');if(vs){const m=GMODES.find(x=>x[0]===cur),av=m?m[3].filter(n=>GWFS.some(w=>w.name===n)&&(n!==MPW||$('#gw').value===MPW)):[];
+    vs.innerHTML=cur&&cur!=='edit'&&av.length>1?av.map(n=>`<button class="gpc ${n===$('#gw').value?'on':''}" data-gv="${esc(n)}">${esc(n.replace(/^H3 /,'').replace(/^兩張圖合併（INT8 快）/,'GROK 合併（舊）').replace(/^兩張圖合併（Qwen 快）/,'⚡ Qwen 合併').replace(/^兩張圖合併（Qwen 2.1 省顯存）/,'🏆 Qwen 2.1').replace(/^兩張圖合併（FLUX 3 最小）/,'🪶 FLUX 3 最小').replace(/^兩張圖合併/,'合併（舊 fp8）').replace(/^三張圖合併.*/,'＋場景（三張）'))}</button>`).join(''):'';
     const MP=['兩張圖合併（INT8 快）','兩張圖合併（Qwen 快）'];if(cur==='merge'&&MP.every(n=>GWFS.some(x=>x.name===n))&&MP.includes($('#gw').value))vs.innerHTML+=`<button class="gpc ${LS.get('gboth_m',false)?'on':''}" data-gbm="1" title="GROK 和 Qwen 合併各做一次">🔁 兩個都跑</button>`;   // V0.2.85
     if(cur==='merge'&&mAll().length>1&&mAll().includes($('#gw').value))vs.innerHTML+=`<button class="gpc ${LS.get('gall_m',false)?'on':''}" data-gall="1" title="GROK、Qwen 2.1、FLUX 3 用同樣的照片各做一次，結果會寫秒數和顯存">🧪 ${mAll().length} 套比速度和顯存</button>`;
     if(cur==='merge'&&(LS.get('gall_m',false)||MNOTE[$('#gw').value]))vs.innerHTML+=`<div class="mu" style="flex-basis:100%;font-size:12.5px">${LS.get('gall_m',false)&&mAll().includes($('#gw').value)?'🧪 每一套都跑。張數選 2，看第二張的秒數（第一張要載模型，不準）。沒有的模型會先下載':esc(MNOTE[$('#gw').value]||'')}<div id="gstat"></div></div>`,gStat();
@@ -1547,7 +1554,7 @@ function gKindPaint(){const box=$('#gkind');if(!box)return;
   box.onclick=e=>{const b=e.target.closest('[data-gk]');if(b)gKindSet(b.dataset.gk)};
   $$('#gw optgroup').forEach(g=>{const off=(GKIND==='vid')!==g.label.startsWith('🎬');g.hidden=off;g.disabled=off});   // 選單只列這一邊的流程（另一邊的還在，別的功能切得過去）
   const sh=(q,on)=>{const x=$(q);if(x)x.style.display=on?'':'none'},mx=mxShow();
-  sh('#gposeb',GKIND==='img'&&!mx);sh('#goutb',GKIND==='img'&&!mx);sh('#gdanb',GKIND==='vid');sh('#gvedb',GKIND==='vid')}
+  sh('#gposeb',GKIND==='img'&&!mx&&!mpShow());sh('#goutb',GKIND==='img'&&!mx);sh('#gdanb',GKIND==='vid');sh('#gvedb',GKIND==='vid')}
 function gKindSync(){const w=gWf();if(w.name){const k=gIsVid(w)?'vid':'img';LS.set('gkind_wf:'+k,w.name);if(k!==GKIND){GKIND=k;LS.set('gkind',k)}}gKindPaint()}   // 分頁跟著流程走：從歷史、配方、其他按鈕切到另一邊的流程，分頁自己跳過去
 function gKindSet(k){if(k===GKIND)return;const L=GWFS.filter(w=>(gIsVid(w)?'vid':'img')===k&&!w.err);if(!L.length)return toast(k==='vid'?'還沒有影片的流程':'還沒有圖片的流程',3000);
   const last=LS.get('gkind_wf:'+k,''),D=k==='img'?['GROK 改圖（INT8 快）','Qwen 2.1 Turbo 改圖']:['H3 照片動起來','H3 照片動起來（臉穩定）'];
@@ -1580,10 +1587,23 @@ function mxPrompt(F,S,extra){const C=F.map((k,i)=>mxClause(k,S[k],i+2)),ex=Strin
 function mxPlan(S,extra,has3,split){const A=MX_ORDER.filter(k=>S[k]&&S[k].on&&S[k].img);if(!A.length)return [];   // 一次最多帶兩張參考圖（模型吃三張圖）：勾三個以上就分兩步，第二步接著第一步的結果
   const per=has3&&!(split&&A.length===2)?2:1,G=[];for(let i=0;i<A.length;i+=per)G.push(A.slice(i,i+per));   // split＝勾兩個時也分兩步做（一次只顧一樣，比較穩；時間兩倍）
   return G.slice(0,2).map((F,i)=>({feats:F,refs:F.map(k=>S[k].img),prompt:mxPrompt(F,S,i===0?extra:'')}))}
+function mpPrompt(q,o){   // V0.5.02 兩張圖合併＋姿勢：原本那句寫「姿勢不變」的拿掉（不然跟骨架打架），鏡頭角度也照骨架；背景留同一個地方
+  let t=String(q||'').trim()||'讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變';
+  t=t.replace(/、姿勢(?=[和、])/g,'').replace(/[和、]姿勢(?=(完全)?不變)/g,'').replace(/和背景(?=(完全)?不變)/g,'').replace(/[，；。,.\s]+$/,'');
+  return t+'。同時，'+mxClause('pose',o,3)+'；鏡頭的角度、遠近，還有人在畫面裡的大小和位置也照圖3。背景跟圖1是同一個地方，角度跟著鏡頭調整'}
 /*MXPURE-END*/
-let MX=(()=>{const o=LS.get('gmx',null)||{};MXF.forEach(([k])=>{o[k]=Object.assign({on:false,img:''},o[k]||{})});return o})();
+let MX=(()=>{const o=LS.get('gmx',null)||{};MXF.forEach(([k])=>{o[k]=Object.assign({on:false,img:''},o[k]||{})});o.mpose=Object.assign({on:false,img:''},o.mpose||{});return o})();
 const mxSave=()=>LS.set('gmx',MX);
 function mxShow(){const w=gWf();return GKIND==='img'&&!!w.name&&!!w.need_img&&(w.n_img||0)<=1&&!w.err&&!/去背/.test(w.name)}
+// V0.5.02 兩張圖合併也可以勾「擺姿勢」：圖一人物、圖二衣服、圖三骨架，一次做完（跟「改一張圖」的勾分開記）
+function mpShow(){const w=gWf();return GKIND==='img'&&/^兩張圖合併/.test(w.name||'')&&w.name!==MPW&&(w.n_img||0)===2&&GWFS.some(x=>x.name===MPW&&!x.err)}
+const mpOn=()=>mpShow()&&MX.mpose.on;
+function mpDraw(box){const o=MX.mpose,H=LS.get('gmx_h:mpose',[]).filter(x=>x!==o.img).slice(0,6);
+  box.innerHTML=`<div class="mxrow"><button class="mxt ${o.on?'on':''}" data-mpt="1"><i>${o.on?'☑':'☐'}</i><span>🦴</span><b>擺姿勢</b><small>動作和鏡頭角度照骨架</small></button></div>${o.on?`<div class="mxc ${o.img?'':'need'}"><div class="mxth">${o.img?`<img src="${IMGT('inputs/'+o.img)}">`:'還沒選'}</div><div class="mxb"><div class="row" style="align-items:center"><b>🦴 擺姿勢</b>${o.img?'<span class="gt">圖3</span>':''}<span class="mu" style="font-size:12px">${!o.img?'<span style="color:var(--orange)">還沒選圖</span>':o.kind==='photo'?'照這張照片裡的人的動作':'骨架圖'+(o.back?'（背面）':'')}</span></div>
+    <div class="row"><button class="pill acc" data-mpp="1">🦴 擺一個（3D 人偶、骨架庫）</button><button class="pill" data-mpf="1">📷 用照片裡的動作</button></div>${H.length?`<div class="mxh"><span class="mu">最近用過：</span>${H.map(x=>`<img src="${IMGT('inputs/'+x)}" data-mph="${esc(x)}" loading="lazy" onerror="this.remove()">`).join('')}</div>`:''}</div></div>`:''}<div class="mxsum">${!o.on?'不勾：圖一的人穿圖二的衣服，姿勢不變。':!o.img?'<span style="color:var(--orange)">還沒選姿勢</span>':'圖一的人＋圖二的衣服＋這個姿勢，一次做完。固定用 🏆 Qwen 2.1。'}</div>${o.on&&o.img?`<details class="mxd"><summary class="mu">看實際會送出的提示詞</summary><pre>${esc(mpPrompt(($('#gp')||{}).value,o))}</pre></details>`:''}`;
+  box.onclick=e=>{const h=e.target.closest('[data-mph]');if(h){mxSet('mpose',Object.assign({img:h.dataset.mph},LS.get('gmx_m',{})[h.dataset.mph]||{}));return}
+    if(e.target.closest('[data-mpt]')){o.on=!o.on;mxSave();gMx();return}if(e.target.closest('[data-mpp]'))return psOpen();if(e.target.closest('[data-mpf]')){const i=$('#mxf');i.dataset.k='mpose';i.click()}};
+  const fi=$('#mxf');if(fi)fi.onchange=()=>{const f=fi.files[0],k=fi.dataset.k;fi.value='';if(f&&k)mxFile(k,f)}}
 const mxOn=()=>mxShow()?MX_ORDER.filter(k=>MX[k].on):[];
 const mxWf2=()=>xWf(['兩張圖合併（INT8 快）','兩張圖合併（Qwen 快）'],/^兩張圖合併/),mxWf3=()=>xWf([],/^三張圖合併/);
 const mxAuto=t=>!t||/^讓(人物擺出參考圖姿勢|圖一人物嚴格遵循圖二姿態圖動作改變)(，背對鏡頭)?$/.test(t)||/^讓人物換上參考圖裡的這幾件衣服/.test(t)||OF_MODES.some(m=>t===m[2])||GMRG.some(m=>t===m[2]);   // 以前自動填的那幾句（講的是「參考圖」）：現在用勾的，不用再帶
@@ -1591,12 +1611,12 @@ function mxSet(k,o){MX[k]=Object.assign({},MX[k],o,{on:true});if(o.img){const K=
     const M=LS.get('gmx_m',{});M[o.img]={kind:MX[k].kind||'',back:!!MX[k].back,names:MX[k].names||''};const ks=Object.keys(M);if(ks.length>60)delete M[ks[0]];LS.set('gmx_m',M)}mxSave();gMx()}   // 每張圖記著它是骨架還是照片、是不是拼起來的衣服：從「最近用過」挑回來才不會配錯句子
 async function mxFile(k,f){toast('上傳中…',20000);let bl;try{bl=await shrink(f)}catch(e){return toast('這張讀不到'+(/heic|heif/i.test(f.name||'')?'（HEIC 格式請先存成 JPG）':''),5000)}
   const r=await api('/api/gen_upload',await bl.arrayBuffer(),true);if(!r.ok)return toast('✖ 上傳失敗：'+(r.message||''),4000);
-  mxSet(k,Object.assign({img:r.img},k==='pose'?{kind:'photo',back:false}:k==='cloth'?{names:''}:{}));toast('✔ 放好了',1200)}
+  mxSet(k,Object.assign({img:r.img},/pose$/.test(k)?{kind:'photo',back:false}:k==='cloth'?{names:''}:{}));toast('✔ 放好了',1200)}
 function mxQual(){let it=null;GDEF.forEach(g=>g.items.forEach(x=>{if(!it&&/\.scale_to_length$/.test(x.id)&&(x.type==='int'||x.type==='float'))it=x}));if(!it)return {};const O=LS.get(PK(),{});return it.id in O?{'15.scale_to_length':+O[it.id]}:{}}   // 上面選的畫質（快／標準／精細）也套到這裡
 async function mxClean(wn,saved){   // 之前說好「只用乾淨的模型、不用成人向的」：流程裡掛的 LoRA 名字是 snofs／nsfw 這類的，這條路把它的強度設 0（等於不掛）。舊的流程照你原本的，不動
   try{const r=await api(U('/api/gen_params',{wf:wn})),I=(r.groups||[]).flatMap(g=>g.items||[]),O={};
     I.forEach(it=>{const m=/^(.+)\.lora_name$/.exec(it.id);if(!m||!/snofs|nsfw/i.test(String(it.id in saved?saved[it.id]:it.value)))return;[m[1]+'.strength_model',m[1]+'.strength_clip'].forEach(k=>{if(I.some(x=>x.id===k))O[k]=0})});return O}catch(e){return {}}}
-function gMx(){const sec=$('#gmxc'),box=$('#gmx');if(!sec||!box)return;const show=mxShow();sec.style.display=show?'':'none';gKindPaint();if(!show)return;
+function gMx(){const sec=$('#gmxc'),box=$('#gmx');if(!sec||!box)return;if(mpShow()){sec.style.display='';gKindPaint();return mpDraw(box)}const show=mxShow();sec.style.display=show?'':'none';gKindPaint();if(!show)return;
   const A=mxOn(),h3=!!mxWf3(),sp=!!LS.get('gmx_split',false),P=mxPlan(MX,'',h3,sp),num={},nm=k=>MXF.find(m=>m[0]===k)[2];
   P.forEach((ps,pi)=>ps.feats.forEach((k,i)=>num[k]=(P.length>1?`第 ${pi+1} 步的`:'')+'圖'+(i+2)));
   const chips=(L,cur,attr)=>L.map(([n,v])=>`<button class="gpc ${v===(cur||L[0][1])?'on':''}" data-${attr}="${esc(v)}">${n}</button>`).join('');
@@ -1653,6 +1673,7 @@ async function gNews(){const r=await api(U('/api/cmp',{a:'runs'}));const b=$('#g
   $('#gnewsx').onclick=()=>{LS.set('cmp_seen',R.id);b.innerHTML=''}}
 let GNOASK=false;   // IG 分享自動開始：批量不再跳確認
 async function gGo(){if(mxOn().length)return mxGo();const w=gWf();if(!w.name)return toast('先選流程');const p0=$('#gp').value.trim(),PKX=pkSuffix(),p=pkJoin(p0);   // V0.3.41 🏷 積木加在後面
+  const MPO=mpOn()?MX.mpose:null;if(MPO&&!MPO.img){$('#gmxc').scrollIntoView({block:'center',behavior:'smooth'});return toast('還沒選姿勢（不用的話把「擺姿勢」的勾拿掉）',4500)}
   if(w.need_img&&!GFILES.length&&!GIMGS.length)return toast(((w.kinds||[])[0]==='video'?'先選影片':'先選照片')+((w.n_img||0)>1?'：'+(w.slots||[])[0]:''));
   if((w.kinds||[])[0]==='video'&&gSrcList().some(x=>!x.v))return toast('這個流程第一格要放影片：把照片 ✕ 拿掉，點上面選一支影片',5000);   // V0.4.31
   const NS=w.n_img||0;
@@ -1676,15 +1697,15 @@ async function gGo(){if(mxOn().length)return mxGo();const w=gWf();if(!w.name)ret
     const KP=(LS.get('gkeep',false)&&w.need_img&&!/H3|minimax/i.test(w.name)&&!/保持.{0,6}臉/.test(p)?GKEEP:'')+(LS.get('vmusic',false)&&/H3/.test(w.name)&&(w.cr||{}).simple?' #music':'');
     let REF='';if(GREF&&w.need_img&&NS<=1&&!/參考圖/.test(p))toast('📎 提示詞沒寫「參考圖」：這次不帶參考圖',3000);if(GREF&&w.need_img&&NS<=1&&/參考圖/.test(p)){if(GREF instanceof File){toast('參考圖上傳中…',30000);let bl;try{bl=await shrink(GREF)}catch(e){return toast('參考圖讀不到',5000)}const r=await api('/api/gen_upload',await bl.arrayBuffer(),true);if(!r.ok)return toast('參考圖上傳失敗：'+(r.message||''),5000);GREF=r.img;LS.set('gref',GREF);gRef()}REF=GREF;LS.set('gref_hist',[REF].concat(LS.get('gref_hist',[]).filter(x=>x!==REF)).slice(0,8))}
     const MKS={};if(w.need_img&&(NS<=1||/^兩張圖合併/.test(w.name)))for(const n of GIMGS){const b=GMASK.get(n);if(!b)continue;if(!b._srv){const r=await api('/api/gen_upload',await b.arrayBuffer(),true);if(!r.ok)return toast('遮罩上傳失敗：'+(r.message||''),5000);b._srv=r.img}MKS[n]=b._srv}
-    const body={cue:GCUE&&Object.keys(MKS).length&&p.startsWith(GCUE.p)?GCUE.cue:'',ref:REF,masks:MKS,wf:w.name,prompt:p,neg:$('#gn').value,imgs:w.need_img?GIMGS:[],n:+$('#gc').value,params:LS.get(PK(),{}),lane:gLaneCur()};{const UPV=gUpVal();if(UPV)body.up=UPV}if(NS>1)body.slots=[GIMGS].concat(Array.from({length:NS-1},(_,k)=>GSI[k+1]||[]));
+    const body={cue:GCUE&&Object.keys(MKS).length&&p.startsWith(GCUE.p)?GCUE.cue:'',ref:REF,masks:MKS,wf:w.name,prompt:p,neg:$('#gn').value,imgs:w.need_img?GIMGS:[],n:+$('#gc').value,params:LS.get(PK(),{}),lane:gLaneCur()};{const UPV=gUpVal();if(UPV)body.up=UPV}if(NS>1)body.slots=[GIMGS].concat(Array.from({length:NS-1},(_,k)=>GSI[k+1]||[]));if(MPO){body.slots.push([MPO.img]);body.masks={}}
     LS.set('gwf_hist',[w.name].concat(LS.get('gwf_hist',[]).filter(n=>n!==w.name)).slice(0,8));
     const SEQ=LS.get('vseq',false)&&/H3/.test(w.name)&&!/首尾幀/.test(w.name)&&p.includes('\n')?p.split('\n').map(x=>x.trim()).filter(Boolean):null;
     if(SEQ&&SEQ.length>1){body.chain={kind:'seq',wf:w.name,prompts:SEQ.slice(1).map(x=>x+KP),params:LS.get(PK(),{})}}
-    const PL0=SEQ?[SEQ[0]]:/H3|minimax/i.test(w.name)?[p]:gFinal();let PL=SEQ?PL0:PL0.length?PL0:[p];let r={ok:true},tot=0;if(PL.some(q=>q.includes('〔🎲'))){const n=Math.max(1,+$('#gc').value||1);PL=PL.flatMap(q=>Array.from({length:n},()=>pkRoll(q))).slice(0,100);body.n=1}   // 每一行一個提示詞：各排一次
-    const MP2=['兩張圖合併（INT8 快）','兩張圖合併（Qwen 快）'];const WL=gBoth()?gBigOn().map(b=>b[0]):LS.get('gall_m',false)&&mAll().includes(w.name)&&mAll().length>1?mAll():LS.get('gboth_m',false)&&MP2.includes(w.name)&&MP2.every(n=>GWFS.some(x=>x.name===n))?MP2.slice():[w.name];   // 🔁 兩個都跑：快的先排，先看到結果
+    const PL0=SEQ?[SEQ[0]]:/H3|minimax/i.test(w.name)?[p]:gFinal();let PL=SEQ?PL0:PL0.length?PL0:[p];if(MPO)PL=PL.map(q=>mpPrompt(q,MPO));let r={ok:true},tot=0;if(PL.some(q=>q.includes('〔🎲'))){const n=Math.max(1,+$('#gc').value||1);PL=PL.flatMap(q=>Array.from({length:n},()=>pkRoll(q))).slice(0,100);body.n=1}   // 每一行一個提示詞：各排一次
+    const MP2=['兩張圖合併（INT8 快）','兩張圖合併（Qwen 快）'];const WL=MPO?[MPW]:gBoth()?gBigOn().map(b=>b[0]):LS.get('gall_m',false)&&mAll().includes(w.name)&&mAll().length>1?mAll():LS.get('gboth_m',false)&&MP2.includes(w.name)&&MP2.every(n=>GWFS.some(x=>x.name===n))?MP2.slice():[w.name];   // 🔁 兩個都跑：快的先排，先看到結果
     WL.sort((a,b)=>(GSPD[a]||99)-(GSPD[b]||99));
     const FS=PL.length>1?Math.floor(Math.random()*2147483000)+1:0;   // V0.2.70 好幾種寫法一起試：用同一個種子，比較公平（差別只來自提示詞）
-    let J0=0;for(const wn of WL){body.wf=wn;body.params=LS.get('gpar:'+wn,{});if(FS&&wn===$('#gw').value){const sid=(GDEF.flatMap(g=>g.items).find(it=>it.type==='seed')||{}).id;if(sid&&!(sid in body.params))body.params=Object.assign({},body.params,{[sid]:FS})}const PR=LS.get('gorder','txt')==='pair'&&PL.length>1&&NS<=1&&body.imgs.length>1;if(PR){const IM0=body.imgs,MK0=body.masks,N=Math.max(IM0.length,PL.length);for(let i=0;i<N;i++){const im=IM0[i%IM0.length];body.imgs=[im];body.masks=MK0[im]?{[im]:MK0[im]}:{};body.prompt=PL[i%PL.length]+KP;if(J0)body.join=J0;r=await api('/api/gen_run',body);if(!r.ok)break;tot+=(r.ids||[]).length;if(!J0)J0=(r.ids||[])[0]||0}body.imgs=IM0;body.masks=MK0;if(!r.ok)break;continue}   // V0.3.57 一對一
+    let J0=0;for(const wn of WL){body.wf=wn;body.params=LS.get('gpar:'+(MPO?'兩張圖合併（Qwen 2.1 省顯存）':wn),{});if(FS&&wn===$('#gw').value){const sid=(GDEF.flatMap(g=>g.items).find(it=>it.type==='seed')||{}).id;if(sid&&!(sid in body.params))body.params=Object.assign({},body.params,{[sid]:FS})}const PR=LS.get('gorder','txt')==='pair'&&PL.length>1&&NS<=1&&body.imgs.length>1;if(PR){const IM0=body.imgs,MK0=body.masks,N=Math.max(IM0.length,PL.length);for(let i=0;i<N;i++){const im=IM0[i%IM0.length];body.imgs=[im];body.masks=MK0[im]?{[im]:MK0[im]}:{};body.prompt=PL[i%PL.length]+KP;if(J0)body.join=J0;r=await api('/api/gen_run',body);if(!r.ok)break;tot+=(r.ids||[]).length;if(!J0)J0=(r.ids||[])[0]||0}body.imgs=IM0;body.masks=MK0;if(!r.ok)break;continue}   // V0.3.57 一對一
       const IMO=LS.get('gorder','txt')==='img'&&PL.length>1&&NS<=1&&body.imgs.length>1;   // V0.3.38 🔀 一張圖先跑完全部文字
       const IG=IMO?body.imgs.map(x=>[x]):[body.imgs],IM0=body.imgs,MK0=body.masks;
       for(const ig of IG){for(const q of PL){body.prompt=q+KP;body.imgs=ig;if(IMO){body.masks={};for(const n of ig)if(MK0[n])body.masks[n]=MK0[n]}const MANY=WL.length>1||PL.length>1;if(MANY&&J0)body.join=J0;r=await api('/api/gen_run',body);if(!r.ok)break;tot+=(r.ids||[]).length;if(MANY&&!J0)J0=(r.ids||[])[0]||0}if(!r.ok)break}body.imgs=IM0;body.masks=MK0;if(!r.ok)break}
@@ -1741,7 +1762,7 @@ function gNeed(j){const e=$('#gneed');if(!e)return;const L=j.need||[];GNDX=L;if(
   const h=L.map((x,i)=>{const who=esc(x.mn),n=x.files.length+x.unknown.length,sz=x.size?`（約 ${fmtB(x.size)}）`:'';let hd,bd,bt='';
     if(x.state==='count'){hd=`⬇ ${who} 還缺 ${n} 個模型${sz}`;bd=`<b data-ncd="${esc(key(x))}" style="color:var(--orange)"></b>，抓完會自己開始做。`;bt=B(i,'go','⬇ 現在下載','acc')+B(i,'hold','先不要')}
     else if(x.state==='dl'){hd=`⬇ ${who} 正在下載模型${x.pct!=null?' '+x.pct+'%':''}`;bd=(x.on?esc(x.now||'排隊中，馬上開始'):'<span style="color:var(--orange)">那台的下載小程式沒開：到那台點兩下 run_dl_helper.bat 就會開始抓。</span>')+'<br>抓完會自己開始做，手機可以關掉。';bt=B(i,'stop','⏹ 停止下載')}
-    else if(x.state==='hold'){hd=`⏸ ${who} 還缺 ${n} 個模型${sz}，還沒下載`;bd='工作留在排隊。按下載，抓完會自己開始做。';bt=B(i,'go','⬇ 下載','acc')}
+    else if(x.state==='hold'){hd=`⏸ ${who} 還缺 ${n} 個模型${sz}，還沒下載`;bd=x.away?'4080 現在不在家裡的網路（例如在公司），大檔先不自動抓。要在那邊抓就按下載，不然等回家會自己開始。':'工作留在排隊。按下載，抓完會自己開始做。';bt=B(i,'go','⬇ 下載','acc')}
     else if(x.state==='fail'){hd=`✖ ${who} 的模型下載失敗`;bd=`<span style="color:var(--red)">${esc(x.err)}</span>`;bt=(/同意授權/.test(x.err||'')?`<button class="pill acc" data-hfn="${i}">🔑 在手機上處理授權</button>`:'')+B(i,'go','⬇ 再下載',/同意授權/.test(x.err||'')?'':'acc')}
     else{hd=`⚠ ${who} 還缺模型，不知道去哪下載`;bd=x.m?'要在那台的 ComfyUI 自己下載（範本頁按「全部下載」）。放好後工作會自己開始。':'要自己放進 ComfyUI 的模型資料夾。'}
     return `<div class="gfin gnd" data-ns="${x.state}" style="border-color:var(--orange);margin-bottom:10px"><div class="h"><b style="white-space:normal">${hd}</b></div><div class="mu" style="font-size:13px;margin-top:4px">「${esc(x.wf)}」要用。${bd}</div>
@@ -1782,6 +1803,8 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)GBGW=null}
 function gCntT(act){const r=act.filter(x=>x.state==='run'),p=(GQS.p||0)+r.filter(x=>!x.up).length,u=(GQS.u||0)+r.filter(x=>x.up).length;return GQS.p==null?act.length+' 張':`${p} 張`+(u?`（另外 ${u} 張在等放大到 4K）`:'')}   // V0.5.01 照照片算
 function gEta(act){if(!act.length)return '';const now=SNOW();let s=0;act.forEach(x=>{const e=(x.est&&x.est.sec)||GSPD[x.wf]||(/H3|影片/.test(x.wf)?300:60);s+=x.state==='run'&&x.t_start?Math.max(3,e-(now-x.t_start)):e});if(GQS.sec)s=GQS.sec;
   const d=new Date(Date.now()+s*1000);return `${gCntT(act)} · 約 ${s<90?Math.round(s)+' 秒':Math.round(s/60)+' 分'}後全部做完（${d.toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false})}）`}
+// V0.5.02 使用者比過：兩張圖合併的預設換成 Qwen 2.1。每支手機／平板只幫你換一次，之後你自己選哪套就記哪套
+function gDef21(){const N='兩張圖合併（Qwen 2.1 省顯存）',O='兩張圖合併（INT8 快）';if(LS.get('mdef21',false)||!GWFS.some(w=>w.name===N))return;LS.set('mdef21',true);LS.set('gall_m',false);if([O,''].includes(LS.get('gmode_wf:merge','')))LS.set('gmode_wf:merge',N);if(LS.get('gwf','')===O)LS.set('gwf',N)}
 async function rGen(again){if(again)return gJobs();
   $('#v').innerHTML=`<div id="genv"><div class="gstat" id="gst"></div><div class="gkind" id="gkind"></div><div id="gwaitb"></div><div id="gerr"></div><div id="gnews"></div><div id="gtour"></div><div class="gmode" id="gmode"></div><div class="grcp" id="grcp"></div>
   <section class="gcard"><div class="ghd"><span class="gnum">1</span><b>流程與設定</b><span class="grow"></span><span class="mu" style="font-size:12px">先選要做什麼，下面才會跟著變</span></div>
@@ -1835,7 +1858,7 @@ async function rGen(again){if(again)return gJobs();
       const x=e.target.closest('[data-rec]');if(!x)return;const n=x.dataset.rec;if(GIMGS.includes(n)){GIMGS=GIMGS.filter(y=>y!==n);x.classList.remove('on')}else{GIMGS.push(n);x.classList.add('on')}LS.set('gimgs',GIMGS);gPrev()}};
   $('#gfvb').onclick=()=>$('#gfv').click();$('#gfv').onchange=()=>{const f=$('#gfv').files[0];$('#gfv').value='';if(f)fpOpen(f)};
   $('#ggo').onclick=gGo;$('#gj').onclick=gClick;$('#gdone').onclick=gClick;gPrev();gNews();
-  const j=await api('/api/gen?full=1');if(!j.ok)return;GWFS=(j.wfs||[]).filter(w=>!w.hide);if(j.upm)GUPM=j.upm;GMP=j.mp;const want=LS.get('gwf','')||j.wf;
+  const j=await api('/api/gen?full=1');if(!j.ok)return;GWFS=(j.wfs||[]).filter(w=>!w.hide);if(j.upm)GUPM=j.upm;GMP=j.mp;gDef21();const want=LS.get('gwf','')||j.wf;
   GLINE=j.lineup||{};const SPD=j.spd||{};GSPD=SPD;GSTAR=j.stars||{};const opt=w=>`<option value="${esc(w.name)}" ${w.name===want?'selected':''}>${esc(w.name)}${SPD[w.name]?` · 約 ${SPD[w.name]} 秒`:''}</option>`;
   // 分組：改圖／文字生圖／影片／其他（流程多了比較好找）
   const grp=w=>{if(gIsVid(w))return '🎬 影片';if(!w.need_img)return '✏ 文字生圖（不用照片）';if((w.n_img||0)>1)return '🧩 好幾張圖';if(/去背/.test(w.name))return '✂ 去背';return '🎨 改圖'};
@@ -2468,7 +2491,7 @@ function pfRender(host){if(!PF.diskT||Date.now()-PF.diskT>60000){PF.diskT=Date.n
 <div class="pfax"><span>3 分鐘</span><span>0–100%</span><span>現在</span></div><div class="pfdt">${pfDetail(P,sel.k)}</div></section>
 <div class="pft">${tiles.map(t=>`<button class="pftl${t.k===PF.sel?' on':''}" data-pk="${t.k}"><canvas></canvas><div><b>${esc(t.t)}</b><span>${t.v}</span><small>${t.sub||''}</small></div></button>`).join('')}</div>
 <section class="ssec"><h3>🌡 溫度</h3><div class="pftemp"><div><span>GPU</span><b class="${g.temp>=80?'hot':g.temp>=65?'warm':''}">${g.temp!=null?Math.round(g.temp)+'°C':'—'}</b></div></div>
-<div class="snote" style="margin:0 2px 10px">${g.name?'顯示卡溫度從 nvidia-smi 讀的。CPU 溫度 Windows 沒有直接提供。':'沒有偵測到 NVIDIA 顯示卡（nvidia-smi）。'}</div></section>
+<div class="snote" style="margin:0 2px 10px">${g.name?'顯示卡溫度直接問顯示卡驅動。CPU 溫度 Windows 沒有直接提供。':'沒有偵測到 NVIDIA 顯示卡（nvidia-smi）。'}</div></section>
 <section class="ssec" id="pfDisk">${pfDiskH()}</section>`;
   pfDraw(host.querySelector('.pfcv'),pfSeries(P,sel.k),true);$$('.pftl',host).forEach(b=>{pfDraw(b.querySelector('canvas'),pfSeries(P,b.dataset.pk),false);
     b.onclick=()=>{PF.sel=b.dataset.pk;LS.set('pf_sel',PF.sel);pfRender(host)}});pfDiskBind();host.scrollTop=keep}

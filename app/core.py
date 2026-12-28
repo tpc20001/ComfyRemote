@@ -325,7 +325,7 @@ class Perf:
             winend.poll()                                                       # V0.4.98 Windows 正在關機（Qt 沒通知到也接得住）
             g0 = nvml.read() if k % 2 == 0 else None                            # V0.4.98 直接問驅動；不行才開 nvidia-smi
             if g0: self.gpu = g0
-            elif self.smi and k % 2 == 0 and not winend.ending():
+            elif self.smi and k % 30 == 0 and not winend.ending():               # V0.5.02 驅動問不到才開 nvidia-smi，30 秒最多一次
                 rc, out, _e = run([self.smi, '--query-gpu=name,utilization.gpu,utilization.encoder,utilization.decoder,memory.used,memory.total,temperature.gpu,driver_version',
                                    '--format=csv,noheader,nounits'], timeout=8)
                 try:
@@ -779,6 +779,7 @@ class Engine:
                             ('gen_preset8_done', 'wf_lucy.json', '👗 Lucy 只換衣服（測試）'),
                             ('gen_preset10_done', 'wf_merge_qwen21.json', '兩張圖合併（Qwen 2.1 省顯存）'),   # V0.4.94 省顯存的兩套，跟 GROK 合併同樣的功能，拿來比速度和顯存（都是縮到長邊約 960、只用內建節點）
                             ('gen_preset11_done', 'wf_merge_flux3.json', '兩張圖合併（FLUX 3 最小）'),
+                            ('gen_preset12_done', 'wf_merge_qwen21_pose.json', '兩張圖合併＋擺姿勢（Qwen 2.1）'),   # V0.5.02 圖一人物、圖二衣服、圖三骨架
                             ('gen_preset9_done', 'wf_rtx_up.json', 'NVIDIA RTX 放大到 4K')):   # V0.4.86 ✨ 做完放大到 4K：NVIDIA RTX Video Super Resolution（要先在 ComfyUI 的 Manager 裝「RTX」那一包節點）   # V0.4.52 Lucy Edit 1.1：不用遮罩，只換衣服（要先裝 Lucy-Edit-ComfyUI 擴充）   # V0.2.69 一次換衣服又換場景   # V0.2.36 圖一人物＋圖二衣服／場景／動作，跟 GROK INT8 同一個模型   # 5b：加速 LoRA 換 2511 專用、取樣 euler／simple（舊的覆蓋，備份到 _old）   # 主模型換官方 INT8 ConvRot：RTX 30 沒有 fp8 運算，int8 直接算比較快   # 快速版：拿掉每張都清記憶體的節點（模型、LoRA、步數都一樣）   # 第一次才放，之後不覆蓋
             pre = HERE / fn
             if not self.cfg.get(key) and pre.exists():
@@ -2060,13 +2061,13 @@ class Engine:
         if not s: raise comfy.ComfyError('這版沒有帶小程式')
         return {'ok': True, 'ver': s['ver'], 'sha': s['sha'], 'code': s['code']}
 
-    def hwork_take(self, key, hv='', hs='', host='', nu='', au='', cu=''):
+    def hwork_take(self, key, hv='', hs='', host='', nu='', au='', cu='', ip=''):
         """幫手小程式來拿工作（它會一直來問）。對密語，給它一個要做的下載工作。V0.4.79
         V0.4.83：① 舊版小程式（不報版本的 V0.4.79）不給工作——它在連線中途斷掉時會把沒抓完的檔當成完成，要先換成新的。
         ② 內容跟這邊自帶的不一樣 → 先叫它自己更新（更新不成它會帶 nu=1 來，那就照樣給工作）。
         ③ 下載中卻很久沒回報的（小程式關過、斷線過）、失敗了還能再試的，也會再交給它（它會跳過抓好的、從斷的地方接著）。"""
         if not key or key != self.helper_key(): raise comfy.ComfyError('密語不對')
-        now = time.time(); self._hseen = {'t': now, 'ver': str(hv or '')[:20], 'host': str(host or '')[:60], 'au': str(au or '')[:1], 'cu': str(cu or '')[:1]}
+        now = time.time(); self._hseen = {'t': now, 'ver': str(hv or '')[:20], 'host': str(host or '')[:60], 'au': str(au or '')[:1], 'cu': str(cu or '')[:1], 'ip': str(ip or '')[:40]}
         if not hv: return {}
         src = self.helper_src()
         if hs and src and src['sha'][:16] != str(hs)[:16] and not nu: return {'selfupdate': src['sha'][:16], 'ver': src['ver']}
@@ -2084,6 +2085,18 @@ class Engine:
                         j['state'] = 'run'; j['t'] = now; j.pop('held', None); self._hj_save()
                         return {'id': j['id'], 'from': url, 'kind': j.get('kind') or 'download', 'files': j['files']}
         return {}
+
+    @staticmethod
+    def _my_ip():
+        try:
+            import socket
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s: s.connect(('8.8.8.8', 80)); return s.getsockname()[0]
+        except OSError: return ''
+
+    def helper_away(self):
+        """V0.5.02（TikLive 通知 13）4080 現在是不是在別的地方（公司）：兩台的區網位址不是同一段。問不到就當在家."""
+        a, b = self._my_ip(), (self.__dict__.get('_hseen') or {}).get('ip') or ''; ok = lambda x: bool(re.match(r'(192\.168|10|172\.(1[6-9]|2\d|3[01]))\.', x))
+        return ok(a) and ok(b) and a.rsplit('.', 1)[0] != b.rsplit('.', 1)[0]
 
     CTL = {'open': '打開 ComfyUI', 'auto_on': '開機自己啟動', 'auto_off': '取消開機自己啟動'}
 
@@ -3259,7 +3272,7 @@ class Engine:
         except Exception as ex: add('warn', '比較清單的模型', f'讀不到：{ex}')
         try:                                                                 # V0.3.17 四個模式能不能用
             names = {w['name']: w for w in self.gen_workflows()}
-            for title, cands in (('🎨 改一張圖', ('GROK 改圖（INT8 快）', 'Qwen 2.1 Turbo 改圖')), ('🧩 兩張圖合併', ('兩張圖合併（INT8 快）', '兩張圖合併（Qwen 快）', '三張圖合併（人物＋衣服＋場景）')),
+            for title, cands in (('🎨 改一張圖', ('GROK 改圖（INT8 快）', 'Qwen 2.1 Turbo 改圖')), ('🧩 兩張圖合併', ('兩張圖合併（Qwen 2.1 省顯存）', '兩張圖合併（INT8 快）', '兩張圖合併（Qwen 快）', '三張圖合併（人物＋衣服＋場景）')),
                                  ('🎬 照片變影片', ('H3 照片動起來', 'H3 照片動起來（臉穩定）')), ('🎞 首尾幀影片', ('H3 首尾幀生影片',))):
                 have = [n for n in cands if n in names and not names[n].get('err')]
                 if not have: add('warn', title, '流程還沒做好', 'ComfyUI 開著時會自動從官方範本做；也可以在生圖頁點那個模式，會問要不要現在做'); continue
@@ -3948,6 +3961,9 @@ class Engine:
         if unk: e['state'] = 'cant'; e['prog'] = {}
         else:
             if e['state'] == 'cant': e.update(state='count', t=now)
+            away = bool(m) and self.helper_away()                               # V0.5.02 4080 在公司：大檔不自動抓，等你按（回家了自己接著倒數）
+            if away and e['state'] == 'count': e.update(state='hold', away=True)
+            elif not away and e.get('away'): e['away'] = False; e['state'] == 'hold' and e.update(state='count', t=now)
             P = self._need_prog(e); n = len(files); st = e['state']
             if st in ('count', 'hold', 'fail') and P['live'] == n: e['state'] = 'dl'; self._need_set_hold(e, False)   # 已經在下載了（你自己在別的地方按過）
             elif st == 'count' and now - e['t'] >= self.NEED_WAIT: self._need_go(e); P = self._need_prog(e)
@@ -3971,6 +3987,7 @@ class Engine:
             U = e.get('unknown') or []
             return '還缺模型：' + '、'.join(U[:3]) + ('…' if len(U) > 3 else '') + ('（CR 不知道去哪下載：要在那台的 ComfyUI 自己下載）' if e['m'] else '（CR 不知道去哪下載：要自己放進 ComfyUI）')
         if st == 'count': return f'還缺 {n} 個模型，幾秒後自己下載'
+        if st == 'hold' and e.get('away'): return f'還缺 {n} 個模型。4080 不在家裡的網路，大檔先不自動下載（主頁「製作中」按「⬇ 下載」就會抓）'
         if st == 'hold': return f'還缺 {n} 個模型，還沒下載（主頁「製作中」按「⬇ 下載」才會開始）'
         if st == 'fail': return '模型下載失敗：' + str(e.get('err') or '')[:120] + '（主頁「製作中」可以按「再下載」）'
         if e['m'] and not self.helper_seen()['on']: return '模型排好下載了，可是那台的下載小程式沒開（打開它就會開始抓）'
@@ -4065,7 +4082,7 @@ class Engine:
             out.append({'m': m, 'mn': NM.get(m) or e.get('name') or ('幫手' if m else '這台'), 'wf': wf, 'state': e['state'],
                         'left': round(max(0.0, self.NEED_WAIT - (now - e['t'])), 1) if e['state'] == 'count' else 0,
                         'files': [{'name': f['name'], 'size': f['size']} for f in fs], 'unknown': list(e.get('unknown') or []), 'size': sum(f['size'] for f in fs),
-                        'pct': P.get('pct'), 'now': P.get('now') or '', 'err': e.get('err') or '', 'on': bool(not m or on)})
+                        'pct': P.get('pct'), 'now': P.get('now') or '', 'err': e.get('err') or '', 'on': bool(not m or on), 'away': bool(e.get('away'))})
         return out
 
     def need_act(self, m, wf, op):

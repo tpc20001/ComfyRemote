@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QMenu, QSystemTrayIcon, QFormLayout, QGroupBox,
                                QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QStyledItemDelegate, QStyle, QSlider, QInputDialog)
 
-APP_VERSION = '0.5.01'
+APP_VERSION = '0.5.02'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import core  # noqa: E402
@@ -255,7 +255,7 @@ class GenPage(QWidget):
         self.b_h3.clicked.connect(lambda: (not self.prompt.toPlainText().strip() or QMessageBox.question(self, 'H3', '換成 H3 提示詞格式？（現在的字會被蓋掉）') == QMessageBox.Yes) and self.prompt.setPlainText(H3SK))
         self.neg = QPlainTextEdit(); self.neg.setPlaceholderText('負面提示詞'); self.neg.setMaximumHeight(60); rc.addWidget(self.neg)
         qb = QHBoxLayout(); rc.addLayout(qb)                                 # V0.2.03 定案的兩個流程一鍵換（跟手機一樣）＋常用改法
-        for nm, lab in (('GROK 改圖（INT8 快）', '🏆 GROK'), ('Qwen 2.1 Turbo 改圖', '⚡ Qwen'), ('兩張圖合併（INT8 快）', '🧩 合併'), ('H3 照片動起來', '🎬 影片'), ('H3 首尾幀生影片', '🎞 首尾幀')):   # V0.2.82 跟手機四個模式一樣
+        for nm, lab in (('GROK 改圖（INT8 快）', '🏆 GROK'), ('Qwen 2.1 Turbo 改圖', '⚡ Qwen'), ('兩張圖合併（Qwen 2.1 省顯存）', '🧩 合併'), ('H3 照片動起來', '🎬 影片'), ('H3 首尾幀生影片', '🎞 首尾幀')):   # V0.2.82 跟手機四個模式一樣
             b = QPushButton(lab); b.setToolTip(nm); b.clicked.connect(lambda _=False, n=nm: self.wf.findText(n) >= 0 and self.wf.setCurrentIndex(self.wf.findText(n))); qb.addWidget(b)
         self.tpl = QComboBox(); self.tpl.addItem('🪄 常用改法…')
         for t in ('把衣服換成黑色西裝外套', '換成白色連身裙', '把背景換成海邊夕陽', '背景換成純白攝影棚', '頭髮換成金色長捲髮', '改成黃金時段的溫暖光線', '去掉背景裡的路人', '修復老照片：去掉刮痕、補上顏色',
