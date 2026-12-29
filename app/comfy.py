@@ -816,10 +816,11 @@ def _guess_folder(cls, inp):
     return 'diffusion_models'
 
 
-def required_models(wf, get_info=None):
+def required_models(wf, get_info=None, params=None):
     """流程用到的模型檔：[(節點類別, 欄位, 檔名, 資料夾)]（只算真的會跑到的節點）。認得的讀模型節點照表；
     不認得的（新模型的專用讀取節點）：類別名有 Load、欄位值是模型檔（.safetensors 等）就算."""
     api, _A, _n = _build(wf, '', '', '', get_info, need_image=False); out = []
+    if params: apply_params(api, params)                                       # V0.5.10 你在手機上換了別的模型：看換過的，不是流程原本的
     api = fold_switches(api)   # V0.4.67 關著的開關那一邊（例如沒開的「放大」）用不到的模型不算，不用為了用不到的功能多下載
     for v in api.values():
         cls = v.get('class_type'); ins = v.get('inputs') or {}; m = MODEL_INPUTS.get(cls)

@@ -384,7 +384,7 @@ class WebServer:
                 if a == 'dl':                                             # V0.4.79 叫某台幫手下載它缺的模型（V0.5.08 預設只跟這台拿）
                     url = str(d.get('url') or '') or next(iter(E._helper_urls()), ''); h = next((x for x in E.helpers_status() if x['url'] == url), None)
                     if not h: return jresp({'ok': False, 'message': '找不到這台幫手'}, 404)
-                    files, unknown = E.helper_missing_src(h, str(d.get('wf') or ''))
+                    files, unknown = E.helper_missing_src(h, str(d.get('wf') or ''), d.get('params'))
                     if not files: return jresp({'ok': False, 'unknown': unknown, 'message': (('這些 3060 也沒有，先在 3060 下載好：' if E.h_only() else 'CR 不知道這些模型的網址，請在 4080 的 ComfyUI 範本頁按「全部下載」：') + '、'.join(unknown[:6])) if unknown else '這個流程要的模型，幫手都有了'})
                     r = E.helper_dl(url, files, wf=str(d.get('wf') or '')); E.arch_touch(url, str(d.get('wf') or '')); sn = E.helper_seen(); L = [x for x in E.helper_jobs(url) if x['away']]
                     try: nd = [x if isinstance(x, str) else str(x.get('n') or '') for x in E.helper_can(h, str(d.get('wf') or '')).get('nodes') or []]
@@ -661,19 +661,24 @@ class WebServer:
                 if ch is None: return {'kind': 'up', 'up': up}
                 return dict(ch, up=up) if ch.get('kind') == 'mix2' else ch
             if slots and all(slots):                                            # 好幾格照片（圖一、圖二…）：每格可以多張 → 每種組合各排一次
-                combos = list(itertools.product(*slots))[:500]
+                k_ = 1
+                for sl in slots: k_ *= len(sl)
+                if k_ > 5000: raise ValueError(f'這樣搭配起來是 {k_} 張，一次最多 5000 張（怕不小心選錯），先少選一點')   # V0.5.10 以前超過 500 的會默默丟掉
+                combos = list(itertools.product(*slots))
                 MK = d.get('masks') if isinstance(d.get('masks'), dict) else {}            # V0.2.47 合併也可以只改圖一的某一塊（例如只換衣服那塊，臉和背景一個像素都不動）
                 for c in combos: ids += E.gen_add(d.get('wf'), d.get('prompt', ''), c[0], d.get('neg', ''), int(d.get('n') or 1), '手機', params=P, imgs=list(c), mask=str(MK.get(c[0]) or ''), chain=chain_of(d.get('chain') if isinstance(d.get('chain'), dict) and (len(combos) == 1 or d['chain'].get('kind') == 'mix2') else None), lane=lane)   # V0.4.42 🎤 產品介紹：合併好接著做影片。V0.4.85 mix2（圖片分兩步）每一組都接
                 imgs = combos
             else:
-                imgs = [str(x) for x in d.get('imgs') or [] if x][:500] or [d.get('img', '')]       # 批量：每張照片各排一次，提示詞一樣
+                imgs = [str(x) for x in d.get('imgs') or [] if x]
+                if len(imgs) > 5000: raise ValueError(f'這樣是 {len(imgs)} 張，一次最多 5000 張，先少選一點')
+                imgs = imgs or [d.get('img', '')]       # 批量：每張照片各排一次，提示詞一樣
                 MK = d.get('masks') if isinstance(d.get('masks'), dict) else {}            # V0.1.90 🖌 每張照片自己的遮罩
                 for im in imgs: ids += E.gen_add(d.get('wf'), d.get('prompt', ''), im, d.get('neg', ''), int(d.get('n') or 1), '手機', params=P, mask=str(MK.get(im) or ''), cue=str(d.get('cue') or ''), ref=str(d.get('ref') or ''), chain=chain_of(d.get('chain') if isinstance(d.get('chain'), dict) else None), lane=lane)
             try: jn = int(d.get('join') or 0)
             except (TypeError, ValueError): jn = 0
-            E.gen_set_batch(ids + ([jn] if jn > 0 else []))                    # V0.1.92 「🔁 兩個都跑」：兩個流程的工作收成同一批（歷史紀錄放在一起）
+            for k_ in range(0, len(ids), E.BATCH): E.gen_set_batch(ids[k_:k_ + E.BATCH] + ([jn] if jn > 0 and not k_ else []))   # V0.5.10 很多的時候 500 張一組（1～500、501～1000…）                    # V0.1.92 「🔁 兩個都跑」：兩個流程的工作收成同一批（歷史紀錄放在一起）
             if len(imgs) > 1: E.log.w(f'📱 手機：批量 {len(imgs)} 組照片 → {len(ids)} 個工作')
-            self._gen_refresh(); return jresp({'ok': True, 'ids': ids, 'message': f'排好了 {len(ids)} 張' + (f'（{len(imgs)} 張照片）' if len(imgs) > 1 else '') + ('，做好會自動放大到 4K' if up else '')})
+            self._gen_refresh(); return jresp({'ok': True, 'ids': ids, 'message': f'排好了 {len(ids)} 張' + (f'（{len(imgs)} 張照片）' if len(imgs) > 1 else '') + (f'，分成 {-(-len(ids) // E.BATCH)} 組' if len(ids) > E.BATCH else '') + ('，做好會自動放大到 4K' if up else '')})
         except Exception as ex: return self._gen_err(ex)
 
     def api_cmp(self, req):
@@ -760,6 +765,14 @@ class WebServer:
             elif a == 'recheck':                                               # V0.3.45 連不到 ComfyUI：馬上再找一次
                 st = E.comfy_status(force=True); r = {'ok': st['ok'], 'message': ('✔ 連上 ComfyUI 了，繼續做' if st['ok'] else '還是連不到：' + (st.get('err') or ''))}
             elif a == 'cancel_many': r = E.gen_cancel_many(d.get('batch') or 0, bool(d.get('run')))   # V0.3.39 批量取消
+            elif a == 'fix': return jresp(dict(E.fix_info(jid), ok=True))        # V0.5.10 🔧 缺的模型：哪台有、哪台沒有
+            elif a == 'fixdir': return jresp({'ok': True, 'message': E.src_dir_set(d.get('path'), add=True)})
+            elif a == 'fixget': E.dl_add([str(d.get('file') or '')]); return jresp({'ok': True, 'message': '3060 開始抓了'})
+            elif a == 'rerun3': ids = E.gen_rerun(jid, '手機', lane='local'); r = {'ok': True, 'ids': ids, 'message': '排好了，用 3060 跑'}
+            elif a == 'rerun4':                                                # V0.5.10 失敗的這個改用 4080 跑：缺的模型它自己跟 3060 拿
+                u = next(iter(sorted(E._helper_urls())), '')
+                if not u: return jresp({'ok': False, 'message': '還沒加 4080：到「兩台GPU」加入'})
+                ids = E.gen_rerun(jid, '手機', lane=u); r = {'ok': True, 'ids': ids, 'message': '排給 4080 了。缺模型的話，「製作中」會看到它跟 3060 拿，拿完自己開始'}
             elif a == 'rerun':
                 ids = E.gen_rerun(jid, '手機', n=d.get('n') or 1); E.gen_set_batch(ids); r = {'ok': True, 'ids': ids, 'message': f'再排了 {len(ids)} 張（不同的隨機種子）'}
             elif a == 'other':

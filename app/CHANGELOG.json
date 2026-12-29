@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.5.10",
+  "date": "2026-12-29",
+  "items": [
+   "🔧 歷史裡缺模型失敗的，直接按「處理缺的模型」：看得到哪台缺哪個、可以貼 3060 的資料夾位置、叫 4080 去拿、拿好自己跑|Fix missing models right from the failed job in History",
+   "你在手機上換了別的模型時，檢查缺什麼改看你真的選的那個（以前看流程預設的）；清理模型也會算進去|Missing-model checks now follow the model you actually picked",
+   "一次可以排到 5000 張，500 張自動分一組；超過會講，不會默默丟掉|Queue up to 5000 at once, grouped by 500"
+  ]
+ },
+ {
   "version": "0.5.09",
   "date": "2026-12-29",
   "items": [

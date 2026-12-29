@@ -1500,11 +1500,18 @@ class Engine:
         return '・'.join(out)
 
     # ---- ⬇ 模型：流程要哪些模型、ComfyUI 有沒有（問 ComfyUI 的下拉選單，不翻你的資料夾）、缺的一鍵下載
-    def gen_models(self, wf, C=None, get=None):
+    @staticmethod
+    def _mp(params):
+        """V0.5.10 手機調過的參數裡，會影響「要哪些模型」的：選的模型檔、開關。回 dict（沒有就是空的）."""
+        try: P = json.loads(params or '{}') if isinstance(params, str) else dict(params or {})
+        except Exception: P = {}
+        return {k: v for k, v in sorted(P.items()) if isinstance(v, bool) or (isinstance(v, str) and v.lower().endswith(comfy.MODEL_EXT))}
+
+    def gen_models(self, wf, C=None, get=None, params=None):
         if C is None and get is None:
             st = self.comfy_status(); C = comfy.Comfy(st['url']) if st['ok'] else None
         get = get or self._obj_info(C); out = []; seen = set()
-        for cls, inp, fn, folder in comfy.required_models(self.gen_wf_load(wf), get):
+        for cls, inp, fn, folder in comfy.required_models(self.gen_wf_load(wf), get, params):
             if fn in seen: continue                                            # V0.4.29 同一個檔（例如兩段影片各讀一次主模型）只列一次
             seen.add(fn)
             typ, _o = comfy._spec(get(cls), inp); opts = typ if isinstance(typ, list) else (_o.get('options') if typ == 'COMBO' else None)
@@ -2354,13 +2361,13 @@ class Engine:
                     return {'ok': True, 'rate': j.get('rate') or 0}
         return {'ok': False, 'gone': True}
 
-    def helper_missing_src(self, h, wf):
+    def helper_missing_src(self, h, wf, params=None):
         """某台幫手缺的模型裡，CR 知道下載網址的挑出來（給「叫 4080 下載」用）。回 (可下載 files, 不知道網址的檔名)。
         model_src 回的是 (資料夾, 網址, 大小)，不是 dict —— V0.4.79 把它當 dict 用，一按就 AttributeError（V0.4.83 修）。
         檔名一律只留最後一段（跟這台自己下載的放法一樣：放在那個模型資料夾的最上層）。"""
-        can = self.helper_can(h, wf, force=True); ok, unknown = [], []
+        can = self.helper_can(h, wf, force=True, params=params); ok, unknown = [], []
         if self.h_only():                                                     # V0.5.08 只跟 3060 拿。那台的 ComfyUI 沒開就全部交代，它已經有的會自己跳過
-            miss = [m for m in self.gen_models(wf)] if can.get('err') else can.get('miss') or []
+            miss = [m for m in self.gen_models(wf, params=self._mp(params))] if can.get('err') else can.get('miss') or []
             fs, unk = self._need_files(h['url'], [{'file': m['file'], 'folder': m.get('folder') or '', 'size': m.get('size') or 0} for m in miss])
             return [{k: f[k] for k in ('url', 'folder', 'name', 'size')} for f in fs], unk
         if can.get('err'): raise comfy.ComfyError('問不到幫手還缺什麼：' + str(can['err']))
@@ -2430,7 +2437,7 @@ class Engine:
              ('E02', r'沒有這些節點', '在那台 ComfyUI 的管理器搜尋這些名字，裝好重開；裝不了就換另一台跑'),
              ('E12', r'同意授權|401|403', '用瀏覽器登入 Hugging Face，打開那個模型的頁面按同意，再到 設定 → ComfyUI 貼金鑰'),
              ('E04', r'連不到|斷線|ComfyDown|Connection|timed out|逾時', '看那台的 ComfyUI 有沒有開著，開好再按重跑'),
-             ('E03', r'模型|not in list|safetensors', '到 設定 → 實驗工作區 匯入同一份檔，看缺哪個模型、貼連結'),
+             ('E03', r'模型|not in list|safetensors', '按下面「🔧 處理缺的模型」：看得到缺哪一個、3060 有沒有，可以直接叫 4080 去拿'),
              ('E05', r'沒有輸出', '流程裡沒有存檔的節點：在電腦版加一個 SaveImage 再存一次'),
              ('E06', r'還沒選|要先選|張照片', '照片格子還有空的，補上再按開始'), ('E07', r'意外關閉|當掉', '重開那台的 ComfyUI，畫質改小再試一次'),
              ('E08', r'硬碟|No space', '硬碟滿了：到 設定 → 模型 刪掉或封存用不到的'), ('E09', r'範本', '先更新 ComfyUI，再重抓範本'),
@@ -2469,8 +2476,11 @@ class Engine:
             D = self.mdl_dirs()
             if D: self.cfg.get('mdl_dirs_last') == D or self.cfg.set('mdl_dirs_last', D)
             else: D = self.cfg.get('mdl_dirs_last') or {}                       # ComfyUI 沒開：用上次問到的位置
-            X = str(self.cfg.get('mdl_extra') or '')                             # V0.5.08 你自己多填的 models 資料夾
-            if X: D = {k: list(D.get(k) or []) + ([os.path.join(X, k)] if os.path.isdir(os.path.join(X, k)) else []) for k in self.MDL_FOLDERS}
+            D = {k: list(v) for k, v in D.items()}
+            for X in self._extra():                                              # V0.5.08 你自己多填的資料夾
+                S = [k for k in self.MDL_FOLDERS if os.path.isdir(os.path.join(X, k))]; b_ = os.path.basename(X.rstrip('\\/'))
+                for k in S: D.setdefault(k, []).append(os.path.join(X, k))
+                if not S: D.setdefault(b_ if b_ in self.MDL_FOLDERS else '', []).append(X)
             for kind, ps in D.items():
                 for root in ps:
                     for d, _s, F in os.walk(root):
@@ -2489,10 +2499,39 @@ class Engine:
             for p in ps: out.append(os.path.dirname(str(p).rstrip('\\/')))
         return list(dict.fromkeys(out))[:6]
 
-    def src_dir_set(self, p):
-        p = str(p or '').strip().strip('"')
-        if p and not any(os.path.isdir(os.path.join(p, k)) for k in self.MDL_FOLDERS): raise comfy.ComfyError('這個資料夾裡沒有 diffusion_models、vae、loras 這些，不像 ComfyUI 的 models 資料夾')
-        self.cfg.set('mdl_extra', p); self.__dict__.pop('_mloc', None); return '記住了，4080 也會來這裡拿' if p else '拿掉了'
+    def _extra(self): return [x.strip() for x in str(self.cfg.get('mdl_extra') or '').split(';') if x.strip()]
+
+    def _dir_ok(self, p):
+        """使用者貼的位置（資料夾，或那個模型檔本身）→ 資料夾。不像放模型的就講清楚；不收整顆硬碟."""
+        p = str(p or '').strip().strip('"').strip()
+        if p.lower().endswith(comfy.MODEL_EXT) and os.path.isfile(p): p = os.path.dirname(p)
+        if not os.path.isdir(p): raise comfy.ComfyError(f'3060 上找不到這個位置：{p[:120]}')
+        if len(Path(p).parts) < 2: raise comfy.ComfyError('不要填整顆硬碟，填放模型的那個資料夾')
+        if any(os.path.isdir(os.path.join(p, k)) for k in self.MDL_FOLDERS): return p
+        for i, (d, S, F) in enumerate(os.walk(p)):
+            if any(f.lower().endswith(comfy.MODEL_EXT) for f in F): return p
+            if i > 200: break
+        raise comfy.ComfyError('這個資料夾裡沒有模型檔')
+
+    def src_dir_set(self, p, add=False):
+        """4080 多來哪裡拿模型。好幾個用 ; 隔開；add＝加一個，原本的留著."""
+        L = [self._dir_ok(x) for x in str(p or '').split(';') if x.strip()]
+        if add: L = self._extra() + L
+        self.cfg.set('mdl_extra', ';'.join(dict.fromkeys(L))); self.__dict__.pop('_mloc', None); return '記住了，4080 也會來這裡拿' if L else '拿掉了'
+
+    def fix_info(self, jid):
+        """V0.5.10 🔧 失敗的那一筆：它要的模型，3060 有沒有、4080 有沒有（看你那次真的選的模型）."""
+        r = self.db.one('SELECT * FROM gen_jobs WHERE id=?', (int(jid),))
+        if r is None: raise comfy.ComfyError('找不到這一筆')
+        P = self._mp(r['params']); self.__dict__.pop('_mloc', None); out = []; h = next((x for x in self.helpers_status() if x.get('url')), None); hm = None; herr = ''
+        if h:
+            c = self.helper_can(h, r['wf'], force=True, params=P); herr = 'ComfyUI 沒開，不知道有沒有' if c['err'] else ''; hm = None if c['err'] else {m['file'] for m in c['miss']}
+        st = self.comfy_status(); C = comfy.Comfy(st['url']) if st['ok'] else None
+        for m in self.gen_models(r['wf'], C, params=P):
+            fn = m['file']; p = self.mdl_local(fn, m['folder']); src = self.model_src(fn)
+            out.append({'file': fn, 'name': os.path.basename(fn.replace('\\', '/')), 'folder': m['folder'], 'size': os.path.getsize(p) if p else int((src[2] if src else 0) or 0), 'have': bool(p), 'at': os.path.dirname(p) if p else '',
+                        'ok3': None if C is None or m.get('unknown') else bool(m['ok']), 'ok4': None if hm is None else fn not in hm, 'link': bool(src)})
+        out.sort(key=lambda x: (x['have'] and x['ok4'] is not False, x['name'])); return {'id': int(jid), 'wf': r['wf'], 'files': out, 'h4': bool(h), 'h4err': herr, 'on': self.helper_seen()['on'], 'dirs': self.src_dirs() + self._extra(), 'only': self.h_only()}
 
     # ---- V0.5.08 🧹 一鍵清理模型：哪些很久沒用、刪了拿不拿得回來
     def clean_plan(self, m, days=14):
@@ -2500,10 +2539,11 @@ class Engine:
         if m and (hs is None or not hs['online']): raise comfy.ComfyError('那台的 ComfyUI 沒開，看不到它有哪些模型。打開再按一次')
         if not m and not R['lok']: raise comfy.ComfyError('這台的 ComfyUI 沒開，看不到模型。打開再按一次')
         use = {}; men = {}
-        for r in self.db.q("SELECT wf, MAX(t1) t FROM gen_jobs WHERE state='done' AND (CASE WHEN COALESCE(mach,'') IN ('','local') THEN '' ELSE mach END)=? GROUP BY wf", (m,)):
-            try: men[r['wf']] = self._wf_mentions(r['wf'])
-            except Exception: continue
-            for b in men[r['wf']]: use[b] = max(use.get(b, 0), float(r['t'] or 0))
+        for r in self.db.q("SELECT wf, params, MAX(t1) t FROM gen_jobs WHERE state='done' AND (CASE WHEN COALESCE(mach,'') IN ('','local') THEN '' ELSE mach END)=? GROUP BY wf, params", (m,)):
+            if r['wf'] not in men:
+                try: men[r['wf']] = self._wf_mentions(r['wf'])
+                except Exception: men[r['wf']] = set()
+            for b in men[r['wf']] | {os.path.basename(str(v).replace('\\', '/')).lower() for v in self._mp(r['params']).values()}: use[b] = max(use.get(b, 0), float(r['t'] or 0))
         with _HJ_LOCK:
             for j in self._hj().get(m) or []:
                 if (j.get('kind') or 'download') == 'download' and (j.get('state') == 'done' or self._hj_live(j)):
@@ -2796,16 +2836,16 @@ class Engine:
         except Exception: pass
         return {'name': name, 'warn': warn, 'boxes': box, 'err': W.get('err') or '', 'n_img': W.get('n_img') or 0, 'kinds': W.get('kinds') or [], 'slots': W.get('slots') or [], 'pos': W.get('pos') or '', 'outs': W.get('outputs') or [], 'vid': bool(W.get('video_out')), 'mach': out}
 
-    def helper_can(self, h, wf, force=False):
+    def helper_can(self, h, wf, force=False, params=None):
         """幫手跑不跑得了這個流程：節點都有、模型都在。回 {'ok','miss':[檔],'nodes':[沒有的節點],'err'}（結果記 60 秒）."""
-        K = self.__dict__.setdefault('_hcan', {}); key = (h['url'], wf); e = K.get(key)
+        K = self.__dict__.setdefault('_hcan', {}); params = self._mp(params); key = (h['url'], wf, json.dumps(params, ensure_ascii=False)); e = K.get(key)
         if e and not force and time.time() - e['t'] < (300 if e['ok'] else 180): return e
         r = {'ok': False, 'miss': [], 'nodes': [], 'err': '', 't': time.time()}
         try:
             C = comfy.Comfy(h['url']); get = self._obj_info_h(C); W = self.gen_wf_load(wf)
-            api, _A, _n = comfy._build(W, '', '', '', get, need_image=False); api = comfy.fold_switches(api)
+            api, _A, _n = comfy._build(W, '', '', '', get, need_image=False); comfy.apply_params(api, params); api = comfy.fold_switches(api)
             r['nodes'] = sorted({str(v.get('class_type')) for v in api.values() if v.get('_missing') or get(v.get('class_type')) is None})
-            for m in self.gen_models(wf, C, get=get):
+            for m in self.gen_models(wf, C, get=get, params=params):
                 if not m['ok'] or m.get('unknown'): r['miss'].append({'file': m['file'], 'folder': m['folder'], 'size': m.get('size')})
             r['ok'] = not r['nodes'] and not r['miss']
         except Exception as ex: r['err'] = str(ex)[:200]
@@ -2872,20 +2912,24 @@ class Engine:
         for u in H:
             W = {j: (j, r, l) for j, r, l in rows if l == u}
             if W: HR += [W[j] for j in self._dsp_sort([(j, x[1]['wf']) for j, x in W.items()], u)]
+        VR = {}                                                               # V0.5.10 同一個流程、選了不同模型的：缺的合在一起抓
+        for _j, r, l in HR:
+            V = VR.setdefault((l, r['wf']), []); p = self._mp(r['params']); p in V or V.append(p)
         for jid, r, lane in HR:                                               # ① 指定幫手的
             h = H.get(lane) if lane and lane != 'local' else None
             if h is None: continue
             why = self._helper_why(h, busy); u = h['url']
             if h.get('online'):                                              # V0.4.89 那台正在算別的也先看模型齊不齊：缺的趁現在先抓，輪到時就能直接做
-                if self._need_live(u, r['wf']): why = self._need_mark(u, r['wf'], self.need[(u, r['wf'])]['miss'], h.get('name') or '')   # 正在抓：不用再問它缺什麼
+                V = VR[(u, r['wf'])]; mp = self._mp(r['params'])
+                if self._need_live(u, r['wf']) and (len(V) == 1 or not self.helper_can(h, r['wf'], params=mp)['ok']): why = self._need_mark(u, r['wf'], self.need[(u, r['wf'])]['miss'], h.get('name') or '')   # 正在抓：不用再問它缺什麼
                 else:
-                    c = self.helper_can(h, r['wf'])
+                    c = self.helper_can(h, r['wf'], params=mp)
                     if c['ok']:
-                        self.need.pop((u, r['wf']), None)
+                        if len(V) == 1 or all(self.helper_can(h, r['wf'], params=p)['ok'] for p in V): self.need.pop((u, r['wf']), None)
                         if not why:
                             if self._helper_give(jid, r, h): return True
                             continue
-                    elif c['miss'] and not c['nodes'] and not c['err']: why = self._need_mark(u, r['wf'], c['miss'], h.get('name') or '')   # 缺模型：主頁出下載鈕、幾秒後自己叫它下載，抓完自己開始
+                    elif c['miss'] and not c['nodes'] and not c['err']: why = self._need_mark(u, r['wf'], list({m['file']: m for p in V for m in self.helper_can(h, r['wf'], params=p)['miss']}.values()), h.get('name') or '')   # 缺模型：主頁出下載鈕、幾秒後自己叫它下載，抓完自己開始
                     elif not why: why = ('它的 ComfyUI 沒有這個流程要的節點：' + '、'.join(c['nodes'][:3])) if c['nodes'] else ('問不到它：' + str(c['err'] or '')[:80])
             msg = f'等{h.get("name") or "幫手"}：{why}'
             if r['msg'] != msg: self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (msg, jid))
@@ -2900,7 +2944,7 @@ class Engine:
         for jid, r, lane in rows:
             if only and not here(r): continue
             if jid == reserve or lane: continue                               # 指定這台的幫手不碰；指定幫手的上面處理過了
-            if not self.helper_can(h, r['wf'])['ok']: continue
+            if not self.helper_can(h, r['wf'], params=r['params'])['ok']: continue
             if self._dsp_active():
                 if dsplink.held(dsplink._kind(self, r['wf']) + '_' + dict(dsplink._helpers(self, dsplink._S.get('D'))).get(h['url'], 'helper')): continue   # 那台的這一種被按了先停
             if self._helper_give(jid, r, h): return True
@@ -3073,14 +3117,14 @@ class Engine:
     def _mdl_busy(self, b, m):
         """排隊中／正在做、而且會在 m 這台用到這個模型檔（檔名小寫）的工作編號。沒指定哪台的（自動）兩台都算."""
         HU = self._helper_urls(); out = []; men = {}
-        for r in self.db.q("SELECT id, wf, lane FROM gen_jobs WHERE state IN ('wait','run') ORDER BY id LIMIT 300"):
+        for r in self.db.q("SELECT id, wf, lane, params FROM gen_jobs WHERE state IN ('wait','run') ORDER BY id LIMIT 300"):
             J = self.gen_active.get(r['id']); lane = str(r['lane'] or '')
             on = str(J.get('helper') or '') if J else lane if lane in HU else '' if lane == 'local' else None
             if on is not None and on != m: continue
             if r['wf'] not in men:
                 try: men[r['wf']] = self._wf_mentions(r['wf'])
                 except Exception: men[r['wf']] = set()
-            if b in men[r['wf']]: out.append(int(r['id']))
+            if b in men[r['wf']] or b in {os.path.basename(str(v).replace('\\', '/')).lower() for v in self._mp(r['params']).values()}: out.append(int(r['id']))
         return out
 
     def mdl_del_on(self, m, name, kind='', path=''):
@@ -3681,6 +3725,8 @@ class Engine:
         with self.lock: self.gen_q.extend(ids)
         self.cfg.set('gen_wf', wf); self.log.w(f'生圖：{src}排了 {n} 張（{wf}；{self.param_brief(eff)}）：{str(prompt)[:80]}'); return ids
 
+    BATCH = 500                                                              # 一次送很多：幾張收成一組
+
     def gen_set_batch(self, ids):
         """同一次送出、超過一個工作 → 標成同一批（用最小的編號當批號）."""
         ids = sorted({int(x) for x in ids or []})
@@ -3957,7 +4003,7 @@ class Engine:
         if bad: tips.append('改的地方：Comfy Desktop 左下 ⚙ 設定 → Server-Config（伺服器設定），改完重開 ComfyUI')
         return ('warn' if bad else 'ok'), '；'.join(tips)
 
-    def gen_rerun(self, jid, src='電腦', wf=None, params=None, same_seed=False, n=1):
+    def gen_rerun(self, jid, src='電腦', wf=None, params=None, same_seed=False, n=1, lane=''):
         """再跑一次；wf＝換另一個流程跑（V0.1.81「🏆 用 GROK 精修」：同一張照片、同一句提示詞），params 用那個流程自己的設定."""
         r = self.db.one('SELECT * FROM gen_jobs WHERE id=?', (int(jid),))
         if not r: raise comfy.ComfyError('找不到這個工作')
@@ -3967,7 +4013,7 @@ class Engine:
         except Exception: I = []
         if wf and wf != r['wf']: P = dict(params or {})
         seed = r['seed'] if same_seed and 'seed' in r.keys() and r['seed'] is not None else -1
-        return self.gen_add(wf or r['wf'], r['prompt'], r['img'], r['neg'], max(1, min(8, int(n or 1))), src, seed=seed, params=P, imgs=I or None, mask=(r['mask'] if 'mask' in r.keys() else '') or '', cue=(r['cue'] if 'cue' in r.keys() else '') or '', ref=(r['ref'] if 'ref' in r.keys() else '') or '')
+        return self.gen_add(wf or r['wf'], r['prompt'], r['img'], r['neg'], max(1, min(8, int(n or 1))), src, seed=seed, params=P, imgs=I or None, mask=(r['mask'] if 'mask' in r.keys() else '') or '', cue=(r['cue'] if 'cue' in r.keys() else '') or '', ref=(r['ref'] if 'ref' in r.keys() else '') or '', lane=lane)
 
     def gen_reuse(self, jid, idx=0):
         """拿結果當新的照片（再改一次）→ 回傳 inputs 裡的檔名."""
@@ -4361,9 +4407,10 @@ class Engine:
             try:
                 st = self.comfy_status(cached=True)
                 if st['ok']:
-                    C = comfy.Comfy(st['url']); miss = [m for m in self.gen_models(wf, C) if not m['ok']]
+                    PV = (self.__dict__.get('_pvar') or {}).get(wf) or [{}]; allm = lambda C: list({m['file']: m for p in PV for m in self.gen_models(wf, C, params=p) if not m['ok']}.values())   # V0.5.10 排隊裡選了哪些模型就看哪些
+                    C = comfy.Comfy(st['url']); miss = allm(C)
                     if miss and ('', wf) not in self.need:                      # 第一次發現缺：重新問一次 ComfyUI（手上的清單可能是舊的），免得白下載
-                        self._models_changed(); miss = [m for m in self.gen_models(wf, C) if not m['ok']]
+                        self._models_changed(); miss = allm(C)
             except Exception: miss = []
             self.__dict__.setdefault('_needc', {})[wf] = (now, miss)
         if not miss or any(not m['known'] for m in miss): self.need.pop(('', wf), None); return ''
@@ -4380,10 +4427,14 @@ class Engine:
         self._need_t = now; t0 = self.__dict__.setdefault('_need_t0', now)
         if not self.gen_q and not self.need and not self.cfg.get('need_hold'): return
         HU = self._helper_urls(); want = set(); loc = {}
-        for r in self.db.q("SELECT id, wf, msg, lane FROM gen_jobs WHERE state='wait' ORDER BY id LIMIT 3000"):   # 整個排隊都看（不只前面幾個）：排在很後面的也算「還有工作在等」
+        PV = {}
+        for r in self.db.q("SELECT id, wf, msg, lane, params FROM gen_jobs WHERE state='wait' ORDER BY id LIMIT 3000"):   # 整個排隊都看（不只前面幾個）：排在很後面的也算「還有工作在等」
             lane = str(r['lane'] or ''); m = lane if lane in HU else ''
             want.add((m, r['wf']))
-            if not m: loc.setdefault((r['wf'], lane if lane == 'local' else ''), []).append((r['id'], r['msg']))
+            if not m:
+                loc.setdefault((r['wf'], lane if lane == 'local' else ''), []).append((r['id'], r['msg'])); V = PV.setdefault(r['wf'], []); p = self._mp(r['params'])
+                if p not in V and len(V) < 8: V.append(p)
+        if PV != self.__dict__.get('_pvar'): self._pvar = PV; self.__dict__.pop('_needc', None)
         if not self.bg_pause.get('gen'):
             for (wf, lane), L in loc.items():
                 msg = self._need_local(wf, lane)
@@ -5417,11 +5468,11 @@ class Engine:
             C = comfy.Comfy(st['url']); wf = self.gen_wf_load(J['wf'])
             if hu: self.__dict__.setdefault('_hsent', {})[jid] = C.sent       # V0.5.03 這個工作傳過去的照片：正在用，清理時跳過
             get_ = self._obj_info_h(C) if hu else self._obj_info(C)
-            miss = [m for m in self.gen_models(J['wf'], C, get=get_) if not m['ok']]
+            miss = [m for m in self.gen_models(J['wf'], C, get=get_, params=self._mp(J.get('params'))) if not m['ok']]
             if miss:                                                         # V0.4.89 都是 CR 會下載的：不算失敗——放回排隊、自己下載，抓完再做。有不知道去哪下載的才算失敗
                 fs_, unk_ = self._need_files(hu or '', miss)
-                if fs_ and not unk_ and not J.get('cancel') and not self.stop_all:
-                    if hu: self.__dict__.get('_hcan', {}).pop((hu, J['wf']), None)
+                if ((fs_ and not unk_) or (hu and self.h_only())) and not J.get('cancel') and not self.stop_all:
+                    if hu: [self._hcan.pop(k_, None) for k_ in [k_ for k_ in self.__dict__.get('_hcan', {}) if k_[:2] == (hu, J['wf'])]]
                     else: self.__dict__.pop('_needc', None)
                     RQ = self.__dict__.setdefault('_need_rq', {}); RQ[jid] = RQ.get(jid, 0) + 1
                     if RQ[jid] <= 20:                                          # 保險：同一個工作一直在這裡繞（不該發生）就不要再放回去

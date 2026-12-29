@@ -1588,6 +1588,7 @@ def t_v508(E, F, call, tok, wp):
     import types, importlib.util
     sp = importlib.util.spec_from_file_location('hp508', KIT / 'tools' / 'helper.py'); H = importlib.util.module_from_spec(sp); sp.loader.exec_module(H); H.log = lambda *x: None; H.WAIT = 0.05; H.TICK = 0.05; H.SHOW = 0.0
     hu = 'http://127.0.0.1:9'; keep = {k: E.cfg.get(k) for k in ('helpers', 'h_src_only', 'corp_nets', 'corp_wifi', 'corp_free_gb', 'mdl_extra', 'mdl_dirs_last')}; hs0 = E.__dict__.get('_hseen'); hj0 = E._hj().copy(); need0 = dict(E.need)
+    E._need_scan = lambda: None                                              # 背景每秒會把「沒有工作在等」的收掉：這裡自己一步一步來
     E._hj().clear(); E.need.clear(); E.cfg.set('helpers', [{'url': hu, 'name': '4080', 'gpu': 'RTX 4080'}]); E.cfg.set('h_src_only', True); E.cfg.set('corp_nets', []); E.cfg.set('corp_wifi', [])
     md = pathlib.Path(tempfile.mkdtemp()); hm = pathlib.Path(tempfile.mkdtemp()); [(md / k).mkdir() for k in ('vae', 'diffusion_models')]; big = os.urandom(3 << 20); (md / 'vae' / 'a8.safetensors').write_bytes(big); (md / 'vae' / 'b8.safetensors').write_bytes(big[::-1])
     E.mdl_dirs = lambda: {k: [str(md / k)] for k in ('vae', 'diffusion_models')}; E.__dict__.pop('_mloc', None); key = E.helper_key(); GB = 10**9; A = types.SimpleNamespace(cr=f'http://127.0.0.1:{wp}', key=key)
@@ -1651,11 +1652,28 @@ def t_v508(E, F, call, tok, wp):
         for bad in ('../cfg.json', str(hd / 'Downloads/client_secret.json'), ''): assert not call('/api/wf_pack', {'pc': bad} if bad else {'doc': '../x'}, tok=tok)['ok'], bad
         assert call('/api/pc_wf').get('login'), '沒登入不可以看'; assert not call('/api/pc_wf', {'dir': '/沒有這個'}, tok=tok)['ok'] and not call('/api/pc_wf', {'dir': '/'}, tok=tok)['ok']; assert call('/api/pc_wf', {'dir': str(hd / 'Downloads/LINE/a')}, tok=tok)['ok'] and '太深.json' in {z['name'] for z in pcl()['items']}
         call('/api/pc_wf', {'dir': ''}, tok=tok); wfkit._shell = sh0; F.STATE['userdata'] = ud0
+        # V0.5.10 手機上換了別的模型：看的是換過的那個；失敗那張卡直接處理
+        w1 = next(z['name'] for z in E.gen_workflows() if z.get('need_img') and (z.get('n_img') or 0) == 1 and not z.get('err') and not z.get('video_out')); W1 = E.gen_wf_load(w1); a1 = comfy.fold_switches(comfy._build(W1, '', '', '', E._obj_info(None), need_image=False)[0])
+        k1, f1 = next((f'{k}.{t}', v) for k, n in a1.items() for t, v in n['inputs'].items() if isinstance(v, str) and v.endswith('.safetensors')); P1 = {k1: 'sub\\other8.safetensors', 'x.text': '不相干', 'x.n': 3}
+        M0 = {m['file'] for m in E.gen_models(w1)}; M1 = {m['file'] for m in E.gen_models(w1, params=E._mp(P1))}; assert f1 in M0 and 'sub\\other8.safetensors' in M1 - M0 and E._mp(json.dumps(P1)) == {k1: 'sub\\other8.safetensors'}, (M0, M1)
+        E.bg_set_pause('gen', True, '測試'); im8 = E.gen_save_input(F.png(), 't8'); E.db.x("INSERT INTO gen_jobs(t,t1,wf,prompt,img,imgs,params,state,msg) VALUES(?,?,?,?,?,?,?,'fail',?)", (now, now, w1, '再跑', im8, json.dumps([im8]), json.dumps(P1), E.emsg('還缺模型：a'))); f8 = E.db.one('SELECT id, msg FROM gen_jobs ORDER BY id DESC LIMIT 1'); assert '處理缺的模型' in f8['msg'] and '實驗工作區' not in f8['msg']
+        act = lambda a, **k: call('/api/gen_act', dict(k, a=a, id=f8['id']), tok=tok); of = lambda: next(z for z in act('fix')['files'] if z['name'] == 'other8.safetensors'); assert of()['have'] is False
+        fd8 = pathlib.Path(tempfile.mkdtemp()) / '別的地方'; fd8.mkdir(); assert '找不到' in act('fixdir', path=str(fd8) + 'x')['message'] and '沒有模型' in act('fixdir', path=str(fd8))['message'] and not act('fixdir', path='/')['ok']; (fd8 / 'other8.safetensors').write_bytes(b'12345'); q = act('fixdir', path=f'"{fd8 / "other8.safetensors"}"'); assert q['ok'] and of()['have'] and of()['size'] == 5, q
+        q = act('rerun4'); r8 = E.db.one('SELECT id, lane, params FROM gen_jobs WHERE id=?', (q['ids'][0],)); assert q['ok'] and r8['lane'] == hu and json.loads(r8['params'])[k1] == P1[k1], q; assert E._mdl_busy('other8.safetensors', hu) == [r8['id']], '換過的模型也算正在用'
+        fs, un = E.helper_missing_src({'url': hu}, w1, P1); assert any(z['name'] == 'other8.safetensors' and z['url'] == 'cr://model' and z['size'] == 5 for z in fs), (fs, un)
+        hs8, hc8 = E.helpers_status, E.__dict__.get('_helper_give'); E.helpers_status = lambda *a, **k: [{'url': hu, 'online': True, 'name': '4080', 'gpu': 'RTX 4080'}]; E._hcan = {}; E.helper_can = lambda h, wf, force=False, params=None: (lambda M: {'ok': not M, 'miss': M, 'nodes': [], 'err': ''})([{'file': v, 'folder': 'vae', 'size': 0} for v in E._mp(params).values()]); E.need.clear(); q3 = act('rerun4'); E.need.clear(); E.db.x('UPDATE gen_jobs SET params=? WHERE id=?', ('{}', q3['ids'][0]))
+        E._helper_lane(); n8 = E.need.get((hu, w1)); assert n8 and 'other8.safetensors' in {f['name'] for f in n8['files']}, n8; E.helpers_status = hs8; E.__dict__.pop('helpers_status', None); E.__dict__.pop('helper_can', None); E.need.clear(); E._hcan = {}
+        for z in q['ids'] + q3['ids']: E.gen_cancel(z)
+        E.bg_set_pause('gen', False, '測試'); E.db.x('DELETE FROM gen_jobs WHERE id IN (?,?,?)', (f8['id'], q['ids'][0], q3['ids'][0]))
+        # V0.5.10 一次排很多：超過 500 分組，不會默默丟掉；多到不合理的講清楚
+        E.bg_set_pause('gen', True, '測試'); q = call('/api/gen_run', {'wf': w1, 'prompt': '很多', 'imgs': [im8] * 1100, 'n': 1}, tok=tok); assert q['ok'] and len(q['ids']) == 1100 and '3 組' in q['message'], q.get('message')
+        g8 = E.db.q(f"SELECT batch, COUNT(*) c FROM gen_jobs WHERE id>=? AND wf=? GROUP BY batch ORDER BY batch", (q['ids'][0], w1)); assert [z['c'] for z in g8] == [500, 500, 100], [tuple(z) for z in g8]; assert not call('/api/gen_run', {'wf': w1, 'prompt': 'x', 'imgs': [im8] * 5001}, tok=tok)['ok']
+        E.gen_cancel_many(0); E.db.x('DELETE FROM gen_jobs WHERE id>=?', (q['ids'][0],)); E.bg_set_pause('gen', False, '測試')
         # ⑧ 多填的資料夾：不像模型資料夾的不收
         ex = pathlib.Path(tempfile.mkdtemp()); assert not go(a='srcdir', path=str(ex))['ok']; (ex / 'loras').mkdir(); (ex / 'loras' / 'q8.safetensors').write_bytes(b'1'); assert go(a='srcdir', path=str(ex))['ok'] and E.mdl_local('q8.safetensors', 'loras'); assert go(a='srcdir', path='')['ok']
         g = call('/api/helpers', tok=tok); assert g['src']['only'] and g['dlh']['nn'] == '我家', g['src']; print('    ✔ 📥 4080 只跟 3060 拿模型：公司擱置、放行限速、半路換網路、抓完通知、一鍵清理')
     finally:
-        E.model_src = ms0; E.__dict__.pop('mdl_dirs', None); E.__dict__.pop('_mloc', None); [E.cfg.set(k, v) for k, v in keep.items()]; E._hj().clear(); E._hj().update(hj0); E.need.clear(); E.need.update(need0); E._hseen = hs0 or {}
+        E.__dict__.pop('_need_scan', None); E.model_src = ms0; E.__dict__.pop('mdl_dirs', None); E.__dict__.pop('_mloc', None); [E.cfg.set(k, v) for k, v in keep.items()]; E._hj().clear(); E._hj().update(hj0); E.need.clear(); E.need.update(need0); E._hseen = hs0 or {}
 
 
 def t_hdl(E, call, tok, wp):
