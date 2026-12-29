@@ -844,7 +844,9 @@ class WebServer:
         E = self.E()
         try:
             if req.q('name') is None or not req.q('name'):
-                d = req.json() or {}; nm = str(d.get('doc') or ''); data = wfkit.doc_path(E, nm).read_bytes()
+                d = req.json() or {}; nm = str(d.get('doc') or '')
+                if d.get('pc'): nm, data = wfkit.pc_get(E, d['pc'])                # V0.5.09 3060 電腦上的
+                else: data = wfkit.doc_path(E, nm).read_bytes()
             else:
                 if (e_ := _nobody(req)): return e_
                 nm, data = req.q('name'), req.body
@@ -855,6 +857,16 @@ class WebServer:
                 try: H[E._hash(json.loads(p.read_text(encoding='utf-8')))] = p.stem
                 except Exception: pass
             return jresp({'ok': True, 'id': i, 'items': [{'i': k, 'name': x['name'], 'err': x['err'], 'nodes': x['nodes'], 'exists': bool(E.gen_wf_path(x['name']).exists()), 'same': bool(x['data']) and E._hash(json.loads(x['data'])) in H} for k, x in enumerate(L)]})
+        except Exception as ex: return self._gen_err(ex)
+
+    def api_pc_wf(self, req):
+        """V0.5.09 📂 3060 電腦上有哪些工作流（GET）；拿其中一個（GET id=）；多看一個資料夾（POST dir）."""
+        import wfkit
+        E = self.E()
+        try:
+            if req.method == 'POST': return jresp({'ok': True, 'message': wfkit.pc_dir_set(E, (req.json() or {}).get('dir'))})
+            if req.q('id'): return Resp(200, wfkit.pc_get(E, req.q('id'))[1], 'application/octet-stream')
+            return jresp(dict(wfkit.pc_list(E), ok=True))
         except Exception as ex: return self._gen_err(ex)
 
     def api_wf_fav(self, req):

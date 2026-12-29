@@ -51,4 +51,7 @@ for c in (lambda: subprocess.run(['powershell', '-Command', '1']), lambda: subpr
     try: c(); raise SystemExit('關機中不該開得起來')
     except OSError as ex: assert '正在關機' in str(ex), ex
 assert hit == [1] and winend._S['blocked'] == 4; winend.cancel(); assert procs.run(['cmd', '/c', 'echo a'], capture_output=True).returncode == 0
+# V0.5.09 問 Windows「下載」「桌面」在哪（字型資料夾只有真的問到才對得上；問不到會回 home）
+import wfkit  # noqa: E402
+f = wfkit._shell('{FD228CB7-AE11-4AE3-864C-16F3910AB8FE}', 'no'); print('字型', f, '下載', wfkit._shell('{374DE290-123F-4565-9164-39C4925E467B}', 'Downloads')); assert f.name.lower() == 'fonts' and f.is_dir(), f
 print('WINTEST_OK')

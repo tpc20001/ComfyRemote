@@ -4,12 +4,14 @@
 連同「先看我.txt」「下載模型.bat」壓成一個 ZIP，檔名帶日期，放在程式資料夾的 Document；不會自動刪。
 裡面不放照片、電腦路徑、帳號、金鑰。
 """
+import hashlib
 import io
 import json
 import os
 import random
 import re
 import time
+import urllib.parse
 import zipfile
 from pathlib import Path
 
@@ -327,6 +329,101 @@ def doc_look(E, name):
             I = [i for i in z.infolist() if not i.is_dir()][:300]; t = next((i for i in I if _nm(i).endswith('先看我.txt') and i.file_size < 1e6), None)
             return {'files': [os.path.basename(_nm(i)) for i in I], 'text': z.read(t).decode('utf-8-sig', 'replace') if t else ''}
     except zipfile.BadZipFile: raise comfy.ComfyError('這個 ZIP 壞了')
+
+
+# ================================================================ V0.5.09 📂 3060 電腦上的工作流（按了才看）
+# 只看：ComfyUI 自己存的工作流、「下載」、「桌面」、你另外指定的一個資料夾。只列 ComfyUI 的工作流：別的 JSON（例如金鑰檔）連檔名都不列。
+# 手機只拿得到這裡列過的（用代號），不能自己指定路徑。
+def _shell(guid, name):
+    """Windows 的「下載」「桌面」可能搬過家（別的硬碟、OneDrive）：問 Windows，問不到用預設的."""
+    if os.name == 'nt':
+        try:
+            import ctypes
+            import uuid
+            g = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(guid).bytes_le); r = ctypes.c_void_p(); f = ctypes.windll.shell32.SHGetKnownFolderPath
+            f.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]; f.restype = ctypes.c_long
+            if f(ctypes.byref(g), 0, None, ctypes.byref(r)) == 0 and r.value:
+                p = Path(ctypes.wstring_at(r.value)); k = ctypes.windll.ole32.CoTaskMemFree; k.argtypes = [ctypes.c_void_p]; k.restype = None; k(r)
+                if p.is_dir(): return p
+        except Exception: pass
+    return Path.home() / name
+
+
+def pc_dirs(E):
+    L = [('dl', '下載', _shell('{374DE290-123F-4565-9164-39C4925E467B}', 'Downloads'), 1), ('desk', '桌面', _shell('{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}', 'Desktop'), 1)]; x = str(E.cfg.get('wf_pc_dir') or '')
+    return L + ([('my', '我的資料夾', Path(x), 4)] if x else [])
+
+
+def _is_wf(p, size):
+    """是不是 ComfyUI 的工作流（ZIP 只看裡面有沒有 .json）."""
+    try:
+        if p.suffix.lower() == '.zip':
+            if size > MAX_ALL: return False
+            with zipfile.ZipFile(p) as z: return any(n.lower().endswith('.json') and '__MACOSX' not in n for n in z.namelist()[:2000])
+        if size > MAX_ONE: return False
+        b = p.read_bytes(); return (b'"class_type"' in b and b'"inputs"' in b) or (b'"nodes"' in b and b'"links"' in b)
+    except Exception: return False
+
+
+def pc_list(E):
+    """[{id, name, src, sub, size, t}]，新的在前；note＝哪裡看不到、為什麼."""
+    out = []; note = []; M = {}; C0 = E.__dict__.setdefault('_pcsn', {}); seen = set()
+    def put(src, key, name, sub, size, t):
+        i = hashlib.sha256(f'{src}|{key}'.encode('utf-8', 'replace')).hexdigest()[:16]; M[i] = (src, key, name); out.append({'id': i, 'name': name, 'src': src, 'sub': sub, 'size': int(size or 0), 't': float(t or 0)})
+    st = E.comfy_status() or {}
+    if st.get('ok'):
+        try:
+            for x in comfy.Comfy(st['url']).get_json('/userdata?dir=workflows&recurse=true&full_info=true', timeout=10) or []:
+                r = str(x.get('path') if isinstance(x, dict) else x).replace('\\', '/')
+                if not r.lower().endswith('.json') or r.rsplit('/', 1)[-1].startswith('.'): continue
+                t = float((x.get('modified') if isinstance(x, dict) else 0) or 0); put('comfy', r, r.rsplit('/', 1)[-1], r.rpartition('/')[0], x.get('size') if isinstance(x, dict) else 0, t / 1000 if t > 1e11 else t)
+        except Exception: note.append('問不到 ComfyUI 存的工作流')
+    else: note.append('3060 的 ComfyUI 沒開，看不到它存的工作流')
+    for src, nm, root, deep in pc_dirs(E):
+        if not root.is_dir():
+            if src == 'my': note.append('找不到你指定的資料夾')
+            continue
+        F = []; end = time.time() + 6
+        for d, S, L in os.walk(root):
+            k = len(Path(d).relative_to(root).parts); S[:] = [] if k >= deep else sorted(s for s in S if not s.startswith(('.', '$')))[:300]
+            for f in L:
+                if f.lower().endswith(('.json', '.zip')) and not f.startswith('.'):
+                    p = Path(d) / f
+                    try: s = p.stat(); F.append((s.st_mtime, s.st_size, p))
+                    except OSError: pass
+            if time.time() > end or len(F) > 5000: break
+        F.sort(key=lambda x: -x[0])
+        for t, size, p in F[:400]:
+            k = (str(p), size, t)
+            if str(p) in seen: continue
+            if k not in C0:
+                if time.time() > end + 6: note.append(f'「{nm}」檔案太多，只看了比較新的'); break
+                C0[k] = _is_wf(p, size)
+            if C0[k]: seen.add(str(p)); sub = str(p.parent.relative_to(root)).replace('\\', '/'); put(src, str(p), p.name, '' if sub == '.' else sub, size, t)
+    if len(C0) > 6000: C0.clear()
+    E._pcw = M; out.sort(key=lambda x: -x['t']); return {'items': out[:800], 'note': note, 'dir': str(E.cfg.get('wf_pc_dir') or '')}
+
+
+def pc_get(E, i):
+    """列過的那一個 → (檔名, 內容)."""
+    x = (E.__dict__.get('_pcw') or {}).get(str(i or ''))
+    if x is None: raise comfy.ComfyError('清單過期了，重新打開再選一次')
+    src, key, name = x
+    if src == 'comfy':
+        st = E.comfy_status() or {}
+        if not st.get('ok'): raise comfy.ComfyError('3060 的 ComfyUI 沒開')
+        return name, comfy.Comfy(st['url'])._req('/userdata/' + urllib.parse.quote('workflows/' + key, safe=''), timeout=20)
+    p = Path(key)
+    if not p.is_file(): raise comfy.ComfyError('這個檔不見了（搬走或刪掉了）')
+    if p.stat().st_size > MAX_ALL: raise comfy.ComfyError('這個檔太大了')
+    return name, p.read_bytes()
+
+
+def pc_dir_set(E, p):
+    p = str(p or '').strip().strip('"')
+    if p and not os.path.isdir(p): raise comfy.ComfyError('3060 上找不到這個資料夾')
+    if p and len(Path(p).parts) < 2: raise comfy.ComfyError('不要選整顆硬碟，選放工作流的那個資料夾')
+    E.cfg.set('wf_pc_dir', p); return '記住了' if p else '拿掉了'
 
 
 # ================================================================ 匯入

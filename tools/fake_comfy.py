@@ -97,6 +97,12 @@ class H(BaseHTTPRequestHandler):
             return self._j({c: v} if c in STATE['info'] else {})
         if u.path.startswith('/history/'):
             pid = u.path.split('/')[-1]; h = STATE['hist'].get(pid); return self._j({pid: h} if h else {})
+        if u.path == '/userdata': return self._j([{'path': k[10:], 'size': len(v), 'modified': 1798000000000} for k, v in (STATE.get('userdata') or {}).items() if k.startswith('workflows/')])
+        if u.path.startswith('/userdata/'):
+            import urllib.parse as _up
+            b = (STATE.get('userdata') or {}).get(_up.unquote(u.path[10:]))
+            if b is None: return self._j({'error': 'nf'}, 404)
+            self.send_response(200); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b); return
         if u.path == '/queue': return self._j({'queue_running': [[0, STATE['running'], {}, {}, []]] if STATE['running'] else [], 'queue_pending': []})
         if u.path == '/view' and q.get('filename', [''])[0].endswith('.mp4'):
             b = STATE['mp4']; self.send_response(200); self.send_header('Content-Type', 'video/mp4'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b); return

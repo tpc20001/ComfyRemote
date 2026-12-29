@@ -1640,6 +1640,17 @@ def t_v508(E, F, call, tok, wp):
         g = call(f'/api/gen_info?id={a8}&nodes=1', tok=tok); assert g['real'] and (g['w'], g['h']) == (40, 24) and g['neg'] == '三隻手' and g['set']['steps'] == [8] and g['set']['cfg'] == [1.0] and g['set']['seed'] == ['987654321012345678'] and g['mach'] == '4080', g
         assert [(z['kind'], z['file'], z['str']) for z in g['models']] == [('主模型', 'main8.safetensors', None), ('LoRA', 'fast8.safetensors', 0.8), ('文字模型', 'te8.safetensors', None)] and len(g['nodes']) == 7, g['models']
         g = call(f'/api/gen_info?id={b8}', tok=tok); assert g['ok'] and not g['real'] and g['models'] and g['set'].get('steps') and 'nodes' not in g, g; assert not call('/api/gen_info?id=99999999', tok=tok)['ok']; E.db.x('DELETE FROM gen_jobs WHERE id IN (?,?)', (a8, b8))
+        # V0.5.09 📂 從 3060 電腦選工作流：ComfyUI 存的＋下載＋桌面＋指定的資料夾；別的 JSON 連檔名都不列；手機不能自己給路徑
+        import wfkit, zipfile, io
+        hd = pathlib.Path(tempfile.mkdtemp()); (hd / 'Downloads' / 'LINE').mkdir(parents=True); (hd / 'Downloads/LINE/a/b').mkdir(parents=True); (hd / 'Desktop').mkdir(); w8 = (KIT / 'app' / 'wf_merge_qwen21.json').read_bytes(); sh0, wfkit._shell = wfkit._shell, lambda g_, n_: hd / n_; ud0 = dict(F.STATE.get('userdata') or {})
+        (hd / 'Downloads/朋友給的.json').write_bytes(w8); (hd / 'Downloads/client_secret.json').write_text('{"client_secret":"x"}'); (hd / 'Downloads/LINE/深.json').write_bytes(w8); (hd / 'Downloads/LINE/a/b/太深.json').write_bytes(w8); (hd / 'Desktop/照片.zip').write_bytes(b'PK\x03\x04bad')
+        with zipfile.ZipFile(hd / 'Desktop/一包.zip', 'w') as z: z.writestr('x/甲.json', w8); z.writestr('乙.json', w8)
+        F.STATE['userdata'] = {'workflows/子/電腦存的.json': w8, 'workflows/.index.json': b'{}'}; pcl = lambda: call('/api/pc_wf', tok=tok); r = pcl(); P = {z['name']: z for z in r['items']}; assert set(P) == {'朋友給的.json', '深.json', '一包.zip', '電腦存的.json'} and P['深.json']['sub'] == 'LINE' and P['電腦存的.json']['src'] == 'comfy' and P['電腦存的.json']['sub'] == '子' and str(hd) not in json.dumps(r), r
+        for n_, k_ in (('朋友給的.json', 1), ('電腦存的.json', 1), ('一包.zip', 2)): q = call('/api/wf_pack', {'pc': P[n_]['id']}, tok=tok); assert q['ok'] and len(q['items']) == k_ and not any(z['err'] for z in q['items']), q
+        assert urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{wp}/api/pc_wf?id=' + P['電腦存的.json']['id'], headers={'x-app-token': tok})).read() == w8
+        for bad in ('../cfg.json', str(hd / 'Downloads/client_secret.json'), ''): assert not call('/api/wf_pack', {'pc': bad} if bad else {'doc': '../x'}, tok=tok)['ok'], bad
+        assert call('/api/pc_wf').get('login'), '沒登入不可以看'; assert not call('/api/pc_wf', {'dir': '/沒有這個'}, tok=tok)['ok'] and not call('/api/pc_wf', {'dir': '/'}, tok=tok)['ok']; assert call('/api/pc_wf', {'dir': str(hd / 'Downloads/LINE/a')}, tok=tok)['ok'] and '太深.json' in {z['name'] for z in pcl()['items']}
+        call('/api/pc_wf', {'dir': ''}, tok=tok); wfkit._shell = sh0; F.STATE['userdata'] = ud0
         # ⑧ 多填的資料夾：不像模型資料夾的不收
         ex = pathlib.Path(tempfile.mkdtemp()); assert not go(a='srcdir', path=str(ex))['ok']; (ex / 'loras').mkdir(); (ex / 'loras' / 'q8.safetensors').write_bytes(b'1'); assert go(a='srcdir', path=str(ex))['ok'] and E.mdl_local('q8.safetensors', 'loras'); assert go(a='srcdir', path='')['ok']
         g = call('/api/helpers', tok=tok); assert g['src']['only'] and g['dlh']['nn'] == '我家', g['src']; print('    ✔ 📥 4080 只跟 3060 拿模型：公司擱置、放行限速、半路換網路、抓完通知、一鍵清理')
