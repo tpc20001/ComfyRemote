@@ -4,7 +4,7 @@ V0.4.89：⬇ 排了工作才發現缺模型——主頁當場出下載鈕、倒
 V0.4.87：🚦 效能調度的公版按鈕（大小顏色照公版、四種狀態）、設定頁貼網址和金鑰、金鑰不留在手機。
 V0.4.86：✨ 做完放大到 4K 的勾（沒裝／有裝 NVIDIA RTX 節點、送出帶著、真的接一個放大的工作、影片那邊沒有）。
 V0.4.85：圖片／影片兩個分頁各記各的（流程、照片、用哪台算）、「要加什麼」勾選（一個／兩個／四個分兩步／都不勾）、3D 人偶和衣服庫放進格子、整頁沒有任何 JS 錯誤。"""
-import sys, os, json, time, tempfile, shutil, types, urllib.request, urllib.error, pathlib
+import sys, os, io, json, time, tempfile, shutil, types, zipfile, urllib.request, urllib.error, pathlib
 KIT = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(KIT / 'app')); sys.path.insert(0, str(KIT / 'tools'))
 
 
@@ -163,6 +163,12 @@ def run(out=''):
             ev("a=>{GSF[1]=[];GSI[1]=[a];gPrevSlot(1)}", pm); pg.click('[data-crs="2"]'); pg.wait_for_selector('#fcC'); pg.wait_for_function("()=>/找到 1 張臉/.test($('#fcM').textContent)", timeout=8000); shot(pg, '7u_face.png', False); pg.click('[data-fc="ok"]'); pg.wait_for_function("a=>!$('#fcOv')&&GSI[1][0]!==a", arg=pm, timeout=8000); cv = ev("()=>GSI[1][0]")
             px = ev("n=>new Promise(r=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=i.naturalWidth;c.height=i.naturalHeight;const g=c.getContext('2d');g.drawImage(i,0,0);const p=(x,y)=>[...g.getImageData(x,y,1,1).data].slice(0,3);r([p(50,10),p(45,48),p(50,52),p(55,58),p(50,120)])};i.src=IMGU('inputs/'+n)})", cv); near = lambda a, b, t=14: all(abs(i - j) < t for i, j in zip(a, b)); assert near(px[0], (0, 0, 250)) and near(px[4], (0, 200, 0)) and near(px[1], px[2]) and near(px[2], px[3]) and '蓋掉了 ✔' in pg.inner_text('#gpicks'), px
             pg.click('[data-crs="1"]'); pg.wait_for_selector('#crr .tl'); r0 = ev("()=>({...CR.r})"); b0 = ev("()=>{const b=$('#crr .tl').getBoundingClientRect();return [b.left+15,b.top+15]}"); pg.mouse.move(*b0); pg.mouse.down(); pg.mouse.move(b0[0] + 30, b0[1] + 40); pg.mouse.up(); r1 = ev("()=>({...CR.r})"); assert abs(r1['x'] - r0['x'] - 30) < 2 and abs(r1['y'] + r1['h'] - r0['y'] - r0['h']) < 1; shot(pg, '7v_crop.png', False)
+            for ar in (0, 1):   # V0.5.06 四個角都能拉：對角不動；選了比例，比例不能跑掉
+                if ar: pg.click('[data-ar="1"]')
+                else: ev("()=>{CR.r={x:60,y:60,w:160,h:200};crDraw()}")
+                for c, dx, dy in (('tl', 15, 20), ('tr', -15, 20), ('bl', 15, -20), ('br', -15, -20)):
+                    q0 = ev("()=>({...CR.r})"); m = ev("c=>{const b=$(`#crr [data-c=${c}]`).getBoundingClientRect();return [b.left+b.width/2,b.top+b.height/2]}", c); pg.mouse.move(*m); pg.mouse.down(); pg.mouse.move(m[0] + dx, m[1] + dy); pg.mouse.up(); q1 = ev("()=>({...CR.r})")
+                    fx = lambda q: q['x'] + (q['w'] if c[1] == 'l' else 0); fy = lambda q: q['y'] + (q['h'] if c[0] == 't' else 0); assert abs(fx(q0) - fx(q1)) < .6 and abs(fy(q0) - fy(q1)) < .6 and q1['w'] < q0['w'] - 10 and (abs(q1['w'] - q1['h']) < .6 if ar else abs(q0['h'] - q1['h'] - 20) < 1), (c, ar, q0, q1)
             pg.click('#crok'); pg.wait_for_function("a=>GSI[1][0]!==a", arg=cv, timeout=8000); assert ev('()=>isCov(GSI[1][0])'); pg.click('[data-crs="0"]'); assert ev("()=>GSI[1][0]") == pm, '換回原本的'; ev("()=>{window._cr=crOne(GSI[1][0],'t')}"); pg.wait_for_selector('#crx'); pg.click('#crx'); assert ev("()=>window._cr") is None
             posedet.detect = d0; ev("a=>{GSI[1]=a;gPrevSlot(1)}", [cloth])
             # V0.5.04 同一件衣服兩個角度：圖二單獨一張、另一個角度放圖三；有擺姿勢就拼成一張；切回「各做一次」就是兩個工作
@@ -171,6 +177,21 @@ def run(out=''):
             ev("()=>{MX.mpose.on=true;mxSave();gMx()}"); n0 = top(); pg.click('#ggo'); pg.wait_for_timeout(1500); r = last(n0); im = json.loads(r['imgs']); assert len(im) == 3 and im[1] not in (cloth, c2) and '並排的是同一件' in r['prompt'] and '圖3骨架圖' in r['prompt'], tuple(r)
             ev("on=>{MX.mpose.on=on;mxSave();gMx()}", on0); ev("a=>{GSI[1]=a;LS.set('gang',false);gPrevSlot(1)}", g1)
             n0 = top(); pg.click('#ggo'); pg.wait_for_timeout(1500); r = last(n0); hr = next(x for x in E.gen_history(limit=3)['rows'] if x['id'] == r['id']); assert len(hr['sk']) == 1; assert r and r['wf'] == '兩張圖合併＋擺姿勢（Qwen 2.1）' and len(json.loads(r['imgs'])) == 3 and '擺出圖3骨架圖的姿勢' in r['prompt'] and '姿勢和背景' not in r['prompt'], r and tuple(r)
+            # V0.5.06 📤 輸出 → Document → 下載；⭐ 我的最愛：匯入 ZIP、選了就能用、切回來原本的還在
+            I1 = dict(F.STATE['info']); TI = json.load(open(KIT / 'tools' / 'testdata' / 'object_info.json', encoding='utf-8')); F.STATE['info'].update({k: v for k, v in TI.items() if k not in I1}); c1 = dict(E.comfy_info); E.comfy_info.update(TI); E.info_fresh.update(TI)
+            pg.click('#gxp'); pg.wait_for_selector('#xpG'); shot(pg, '7w_export.png', False); pg.click('#xpG'); pg.wait_for_selector('.docr.on', timeout=15000); shot(pg, '7x_docs.png', False)
+            with pg.expect_download() as dl: pg.click('.docr.on a')
+            zb = open(dl.value.path(), 'rb').read(); zz = zipfile.ZipFile(io.BytesIO(zb)); xj = zz.read(next(x for x in zz.namelist() if x.endswith('.json'))).decode(); assert dl.value.suggested_filename.endswith('.zip') and '骨架圖' in xj, dl.value.suggested_filename
+            pg.click('.docr.on [data-dl]'); pg.wait_for_selector('#dlB'); assert '要的模型' in pg.inner_text('#pkOv'); pg.click('#dlB'); pg.wait_for_selector('.docr'); pg.click('#pkOv [data-kx]')
+            cw = ev("()=>$('#gw').value"); pg.click('[data-fv="1"]'); pg.wait_for_selector('#favI'); shot(pg, '7y_favempty.png', False); b0 = io.BytesIO(); base = json.loads((KIT / 'app' / 'wf_merge_qwen21.json').read_text(encoding='utf-8'))
+            with zipfile.ZipFile(b0, 'w') as q9:
+                for i in range(30): base['8']['inputs']['noise_seed'] = 100 + i; q9.writestr(f'包/朋友的流程 {i + 1:02}.json', json.dumps(base))
+                q9.writestr('壞的.json', '[]')
+            pg.set_input_files('#favF', files=[{'name': '三十個.zip', 'mimeType': 'application/zip', 'buffer': b0.getvalue()}]); pg.wait_for_selector('#fvG', timeout=9000); assert '找到 30 個' in pg.inner_text('#pkOv') and ev("()=>document.querySelectorAll('[data-fi]:checked').length") == 30; pg.fill('#fvCat', '朋友給的'); shot(pg, '7z_import.png', False); pg.click('#fvG'); pg.wait_for_function("()=>document.querySelectorAll('.fvrow').length===30", timeout=15000)
+            assert ev("()=>$('#gw').value").startswith('朋友的流程') and ev("()=>getComputedStyle($('#gmode')).display") == 'none'; pg.fill('#favQ', '07'); assert ev("()=>document.querySelectorAll('.fvrow').length") == 1; pg.click('.fvrow'); assert ev("()=>$('#gw').value") == '朋友的流程 07' and ev("()=>gWf().n_img") == 2; pg.fill('#favQ', ''); pg.wait_for_timeout(300); shot(pg, '7z2_fav.png', False)
+            pg.click('.fvrow [data-fm]'); pg.wait_for_selector('[data-m="chk"]'); pg.click('[data-m="chk"]'); pg.wait_for_function("()=>/3060/.test(($('#pkOv')||{}).textContent||'')", timeout=15000); pg.click('#pkOv [data-kx]')
+            pg.click('[data-fv="0"]'); assert ev("()=>$('#gw').value") == cw, '切回來：原本選的還在'; assert ev("()=>!document.querySelectorAll('.fvrow').length&&getComputedStyle($('#gmode')).display!=='none'"); [E.wf_fav(x, False) or E.gen_wf_path(x).unlink() for x in list(E.wf_favs())]; ev("()=>favReload()"); pg.wait_for_function("()=>!GWFS.some(w=>w.fav)", timeout=8000)
+            F.STATE['info'].clear(); F.STATE['info'].update(I1); E.comfy_info.clear(); E.comfy_info.update(c1); E.info_fresh.clear(); E.par_cache.clear()
             pg.click('[data-mpt]'); n0 = top(); pg.click('#ggo'); pg.wait_for_timeout(1200); r = last(n0); assert r and r['wf'] == '兩張圖合併（Qwen 2.1 省顯存）' and len(json.loads(r['imgs'])) == 2 and '圖3' not in r['prompt'], r and tuple(r); E.__dict__.pop('gen_models', None)
             for nm, fn in (('兩張圖合併（Qwen 2.1 省顯存）', 'q21'), ('兩張圖合併（INT8 快）', 'grok')):
                 ev("n=>{$('#gw').value=n;gWfInfo()}", nm); pg.click('#gwg'); pg.wait_for_selector('#wgS path', timeout=6000); assert '主模型' in pg.inner_text('#wgM'), pg.inner_text('#wgM'); shot(pg, f'7g_{fn}.png'); v0 = pg.get_attribute('#wgS', 'viewBox')
@@ -183,6 +204,7 @@ def run(out=''):
             pg.click('#wlC summary'); pg.wait_for_function("()=>/E13/.test(document.querySelector('#wlC').innerText)", timeout=5000); shot(pg, '7c_lab_codes.png'); ev("()=>wlInit()"); pg.wait_for_selector('[data-wlgo]', timeout=8000)
             F.STATE['info'].clear(); F.STATE['info'].update(I0); E.comfy_info.clear(); E.info_fresh.clear()
             pg.click('[data-wlgo]'); pg.wait_for_timeout(1200); x = info(); assert x['wf'] == '朋友 換衣服' and x['kind'] == 'img', x
+            assert ev("()=>favOn()"), '實驗區匯入的放在我的最愛'; pg.click('[data-fv="0"]')
             pg.click('#gmode [data-gm="merge"]'); pg.wait_for_timeout(700)
             pg.click('#gmode [data-gm="edit"]'); pg.wait_for_timeout(700); ev("()=>{MX.pose.on=true;mxSave();gMx()}"); pg.click('#greset'); pg.wait_for_timeout(500)
             assert ev("()=>MXF.every(([k])=>!MX[k].on&&!MX[k].img)"), '全部重來：勾的也清掉'

@@ -1370,7 +1370,7 @@ class Engine:
             self._rip_try = time.time(); threading.Thread(target=self.comfy_push_workflows, name='PushWF', daemon=True).start()
         if time.time() - getattr(self, '_tpl_try', 0) >= 60 and (int(self.cfg.get('tpl_ver') or 0) < self.TPL_VER or not all(self.cfg.get('tpl_done_' + n) for _t, n in self.TEMPLATES)):
             threading.Thread(target=self.gen_templates_auto, name='Templates', daemon=True).start()   # 背景抓，不卡畫面
-        L = []; AR = self._arch()
+        L = []; AR = self._arch(); FV = self.wf_favs()
         for p in sorted((self.data / 'workflows').glob('*.json'), key=lambda x: x.stem.lower()):
             try:
                 key = (p.stat().st_mtime, p.stat().st_size, len(self.comfy_info)); c = self.wf_cache.get(p.name)
@@ -1385,9 +1385,75 @@ class Engine:
                             info['kinds'] = list(info.get('kinds') or ['image'] * (info['n_img'] - len(xs))) + ['image'] * len(xs); info['need_img'] = True
                     except Exception as ex: info = {'err': str(ex)}
                     c = (key, info); self.wf_cache[p.name] = c
-                L.append(dict(c[1], name=p.stem, **({'arch': True, 'hide': bool(AR[p.stem].get('hide'))} if p.stem in AR else {})))
+                L.append(dict(c[1], name=p.stem, **({'fav': True, 'cat': FV[p.stem].get('cat') or '', 'ft': FV[p.stem].get('t') or 0} if p.stem in FV else {}), **({'arch': True, 'hide': bool(AR[p.stem].get('hide'))} if p.stem in AR else {})))
             except Exception: self.log.err(f'生圖：讀流程 {p.name}')
         return L
+
+    def gen_ptxt(self, wn, ptxt, P, cr):
+        """打的字 → 真的送出去的字（影片那幾套會包成官方格式）。跑、輸出工作流都用這個."""
+        ptpl = {self.SIMPLE_NAME: self.SIMPLE_TPL, self.FL_NAME: self.FL_TPL, self.FAST_NAME: self.SIMPLE_TPL, self.FAST_FL_NAME: self.FL_TPL}.get(wn) or cr.get('prompt_tpl')   # V0.2.40 照官方 H3 提示詞格式（程式裡的最新版，不用重做流程）
+        if ptpl and ptxt.strip() and not re.search(r'Scene\s*:|Shot\s*\d|<Picture|<Video|subject_definitions|integrated_multimodal_description', ptxt):
+            dur = next((float(v) for k, v in (P or {}).items() if isinstance(v, (int, float)) and ('duration' in str(k).lower() or any('影片長度' in str(it.get('label')) and it['id'] == k for g in self.gen_params(wn) for it in g['items']))), 4.0)
+            mus = '#music' in ptxt; ptxt = ptxt.replace('#music', '').strip()                 # V0.2.53 🎵 配樂開關
+            ptxt = ptpl.replace('{action}', ptxt.strip().rstrip('。.')).replace('{end}', f'{max(1.0, dur - 0.05):.2f}')
+            if mus: ptxt = ptxt.replace('non_diegetic_music: N/A', 'non_diegetic_music: Soft, warm and gentle background music that fits the mood, at a low volume.')       # 只打動作（例如「揮手」）→ 包成完整的 H3 提示詞
+        if wn == self.IA_NAME and not ptxt.strip(): ptxt = self.IA_PROMPT   # V0.4.47 對嘴沒打字：用中性的「對鏡頭講話」（不要範本的仙人掌）
+        return ptxt
+
+    @staticmethod
+    def gen_xslots(prompt, xs, img):
+        if xs:                                                           # V0.2.35 額外的照片格子：接到指定節點的指定入口（例如 H3 的 last_frame）
+            base = len(comfy.analyze(prompt)['image'])
+            for j, x in enumerate(xs):
+                if base + j >= len(img): raise comfy.ComfyError(f'還沒選：{x.get("title") or "第 " + str(base + j + 1) + " 張圖"}')
+                tgt = next((k for k, v in prompt.items() if v.get('class_type') == x.get('cls')), None)
+                if tgt is None: raise comfy.ComfyError(f'流程裡找不到 {x.get("cls")}（範本可能改版了，到 設定 → 流程 重抓）')
+                k = f'crx{j}'; prompt[k] = {'class_type': 'LoadImage', 'inputs': {'image': img[base + j]}, '_meta': {'title': str(x.get('title') or '')}}
+                lk = prompt[tgt]['inputs'].get(x.get('like') or ''); src = prompt.get(str(lk[0])) if isinstance(lk, list) else None
+                if src and isinstance(src.get('inputs', {}).get('image'), list):   # 照第一張的前處理（例如縮到同樣像素數）也做一份，兩張大小一致
+                    prompt[k + 's'] = {'class_type': src['class_type'], 'inputs': dict(src['inputs'], image=[k, 0]), '_meta': {'title': '尾幀縮放'}}; k = k + 's'
+                prompt[tgt]['inputs'][x['input']] = [k, 0]
+
+    def gen_tags(self, prompt):
+        """「圖1」「圖一」換成那個模型認得的寫法."""
+        for k, v in prompt.items():
+            if v.get('class_type') == 'TextEncodeQwenImage21' and any(x.startswith('images.image_') and x != 'images.image_1' for x in v['inputs']) and isinstance(v['inputs'].get('prompt'), str):
+                v['inputs']['prompt'] = self.qwen21_tags(v['inputs']['prompt'])
+        if any(v.get('class_type') == 'ReferenceMultiLatent' and 'images.image1' in v['inputs'] for v in prompt.values()):   # V0.4.94 FLUX 3
+            for v in prompt.values():
+                if v.get('class_type') == 'CLIPTextEncode' and isinstance(v['inputs'].get('text'), str): v['inputs']['text'] = self.flux3_tags(v['inputs']['text'])
+
+    def gen_cast(self, wf, P):
+        """手機調過的參數，只留這個流程有的."""
+        return comfy.cast_params(self.gen_params(wf), P or {})
+
+    # ---- V0.5.06 ⭐ 我的最愛：使用者自己匯入、自己管的工作流。記在設定 wf_fav {名字: {cat, t}}，檔案一樣在 Data\\workflows；更新 App 不會動到
+    def wf_favs(self): return dict(self.cfg.get('wf_fav') or {})
+
+    def wf_fav(self, name, on=True, cat=None):
+        p = self.gen_wf_path(name)
+        if on and not (p and p.exists()): raise comfy.ComfyError('找不到這個工作流')
+        F = self.wf_favs()
+        if on: F[p.stem] = {'cat': str(cat if cat is not None else (F.get(p.stem) or {}).get('cat') or '')[:20], 't': (F.get(p.stem) or {}).get('t') or time.time()}
+        else: F.pop(p.stem if p else name, None)
+        self.cfg.set('wf_fav', F)
+
+    def wf_rename(self, name, new):
+        p, q = self.gen_wf_path(name), self.gen_wf_path(str(new or '').strip()[:80]); F = self.wf_favs()
+        if not p or not p.exists(): raise comfy.ComfyError('找不到這個工作流')
+        if p.stem not in F: raise comfy.ComfyError('只有「我的最愛」裡的可以改名')
+        if not q or not q.stem: raise comfy.ComfyError('這個名字不能用')
+        if q.exists() and q.name.lower() != p.name.lower(): raise comfy.ComfyError(f'已經有「{q.stem}」了，換一個名字')
+        p.rename(q); self.db.x('UPDATE gen_jobs SET wf=? WHERE wf=?', (q.stem, p.stem)); F[q.stem] = F.pop(p.stem); self.cfg.set('wf_fav', F); self.wf_cache.pop(p.name, None); self.par_cache.pop(p.stem, None); return q.stem
+
+    def wf_add(self, items, cat=''):
+        """匯入好幾個到「我的最愛」：[(名字, 內容)]。同名的自己加 (2)，不會蓋掉原本的。回放進去的名字."""
+        out = []
+        for nm, data in items:
+            b = self.gen_wf_path(nm).stem; n = b; i = 2
+            while self.gen_wf_path(n).exists(): n = f'{b} ({i})'; i += 1
+            n = self.gen_wf_save(n, data); self.wf_fav(n, True, cat); out.append(n)
+        return out
 
     def gen_wf_save(self, name, data):
         if isinstance(data, (bytes, bytearray)) and bytes(data[:8]) == b'\x89PNG\r\n\x1a\n':   # V0.4.94 ComfyUI 存的 PNG 裡面帶著流程
@@ -5152,28 +5218,12 @@ class Engine:
             aud = P.pop('_audio', None) if isinstance(P, dict) else None
             lseg = P.pop('_seg', None) if isinstance(P, dict) else None          # V0.4.56 👗 Lucy 長片：這是第幾段（從第幾格開始、上一段的結果）          # V0.4.47 🗣 照聲音對嘴：聲音檔（inputs 裡的檔名）
             cr = ((wf.get('extra') or {}).get('cr') or {}) if isinstance(wf, dict) else {}; ptxt = J['prompt']
-            ptpl = {self.SIMPLE_NAME: self.SIMPLE_TPL, self.FL_NAME: self.FL_TPL, self.FAST_NAME: self.SIMPLE_TPL, self.FAST_FL_NAME: self.FL_TPL}.get(J['wf']) or cr.get('prompt_tpl')   # V0.2.40 照官方 H3 提示詞格式（程式裡的最新版，不用重做流程）
-            if ptpl and ptxt.strip() and not re.search(r'Scene\s*:|Shot\s*\d|<Picture|<Video|subject_definitions|integrated_multimodal_description', ptxt):
-                dur = next((float(v) for k, v in (P or {}).items() if isinstance(v, (int, float)) and ('duration' in str(k).lower() or any('影片長度' in str(it.get('label')) and it['id'] == k for g in self.gen_params(J['wf']) for it in g['items']))), 4.0)
-                mus = '#music' in ptxt; ptxt = ptxt.replace('#music', '').strip()                 # V0.2.53 🎵 配樂開關
-                ptxt = ptpl.replace('{action}', ptxt.strip().rstrip('。.')).replace('{end}', f'{max(1.0, dur - 0.05):.2f}')
-                if mus: ptxt = ptxt.replace('non_diegetic_music: N/A', 'non_diegetic_music: Soft, warm and gentle background music that fits the mood, at a low volume.')       # 只打動作（例如「揮手」）→ 包成完整的 H3 提示詞
-            if J['wf'] == self.IA_NAME and not ptxt.strip(): ptxt = self.IA_PROMPT   # V0.4.47 對嘴沒打字：用中性的「對鏡頭講話」（不要範本的仙人掌）
+            ptxt = self.gen_ptxt(J['wf'], ptxt, P, cr)
             blank = None if (ptxt.strip() or cr.get('blank_ok') or (self.TPL_CR.get(J['wf']) or {}).get('blank_ok')) else self.blank_prompt(J['wf'])   # V0.4.34 沒打字：不用範本預設的字
             if blank is not None: self.log.w(f'生圖：#{jid} 沒打提示詞 → ' + (f'用中性描述「{blank[:40]}…」' if blank else '留白') + '（不用範本自己的預設字）')
             prompt, info = comfy.prepare(wf, img, ptxt, J['neg'], J['seed'], get_, params=P, blank=blank); self._info_save()
             xs = [x for x in (cr.get('xslots') or []) if isinstance(x, dict)]
-            if xs:                                                           # V0.2.35 額外的照片格子：接到指定節點的指定入口（例如 H3 的 last_frame）
-                base = len(comfy.analyze(prompt)['image'])
-                for j, x in enumerate(xs):
-                    if base + j >= len(img): raise comfy.ComfyError(f'還沒選：{x.get("title") or "第 " + str(base + j + 1) + " 張圖"}')
-                    tgt = next((k for k, v in prompt.items() if v.get('class_type') == x.get('cls')), None)
-                    if tgt is None: raise comfy.ComfyError(f'流程裡找不到 {x.get("cls")}（範本可能改版了，到 設定 → 流程 重抓）')
-                    k = f'crx{j}'; prompt[k] = {'class_type': 'LoadImage', 'inputs': {'image': img[base + j]}, '_meta': {'title': str(x.get('title') or '')}}
-                    lk = prompt[tgt]['inputs'].get(x.get('like') or ''); src = prompt.get(str(lk[0])) if isinstance(lk, list) else None
-                    if src and isinstance(src.get('inputs', {}).get('image'), list):   # 照第一張的前處理（例如縮到同樣像素數）也做一份，兩張大小一致
-                        prompt[k + 's'] = {'class_type': src['class_type'], 'inputs': dict(src['inputs'], image=[k, 0]), '_meta': {'title': '尾幀縮放'}}; k = k + 's'
-                    prompt[tgt]['inputs'][x['input']] = [k, 0]
+            self.gen_xslots(prompt, xs, img)
             try: self._model_fix(prompt, get_, jid)
             except Exception: self.log.err('換模型路徑')
             try: self._people_inject(C, prompt, jid)
@@ -5182,12 +5232,7 @@ class Engine:
                 try: self._ref_inject(C, prompt, jid, J['ref'])
                 except Exception as ex: self.log.w(f'生圖：#{jid} 參考圖帶入失敗（照原本的跑）：{ex}')
             try:                                                             # V0.3.23 Qwen 2.1 多張圖：官方寫法用 <image1> <image2> 指圖，把「圖1／圖一／圖二中的人」換成這種
-                for k, v in prompt.items():
-                    if v.get('class_type') == 'TextEncodeQwenImage21' and any(x.startswith('images.image_') and x != 'images.image_1' for x in v['inputs']) and isinstance(v['inputs'].get('prompt'), str):
-                        v['inputs']['prompt'] = self.qwen21_tags(v['inputs']['prompt'])
-                if any(v.get('class_type') == 'ReferenceMultiLatent' and 'images.image1' in v['inputs'] for v in prompt.values()):   # V0.4.94 FLUX 3
-                    for v in prompt.values():
-                        if v.get('class_type') == 'CLIPTextEncode' and isinstance(v['inputs'].get('text'), str): v['inputs']['text'] = self.flux3_tags(v['inputs']['text'])
+                self.gen_tags(prompt)
             except Exception as ex: self.log.w(f'生圖：#{jid} 圖片標記轉換失敗（照原本的跑）：{ex}')
             if J.get('mask') and img and (self.data / 'inputs' / J['mask']).is_file():   # 🖌 只改塗到的地方：模型照常改整張，最後只把塗到的範圍貼回原圖（其他地方一個像素都不動）
                 mk = C.upload('cr_' + J['mask'], (self.data / 'inputs' / J['mask']).read_bytes())

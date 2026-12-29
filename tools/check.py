@@ -708,6 +708,7 @@ def t_gen():
     t_need(E, F, call, tok, wp)
     t_hdl(E, call, tok, wp)
     t_v503(E, F, call, tok, wp)
+    t_v506(E, F, call, tok, wp)
     S.close(); E.shutdown(); shutil.rmtree(d, ignore_errors=True)
 
 
@@ -1506,6 +1507,64 @@ def t_v503(E, F, call, tok, wp):
         if not E.db.one("SELECT 1 FROM gen_jobs WHERE state IN ('wait','run')"): break
         time.sleep(0.05)
     E.cfg.set('helpers', h0 or []); E._hseen = hs0 or {}; E._hstat = {}
+
+
+def t_v506(E, F, call, tok, wp):
+    """V0.5.06：📤 輸出工作流（ZIP 進 Document）、📥 匯入整包、⭐ 我的最愛."""
+    import wfkit, comfy, io, zipfile, glob
+    I = json.load(open(KIT / 'tools' / 'testdata' / 'object_info.json', encoding='utf-8')); get = I.get; n = 0
+    for f in sorted(glob.glob(str(KIT / 'app' / 'wf_*.json')) + glob.glob(str(KIT / 'tools' / 'testdata' / '*.json'))):   # 每一套：轉成一般格式再轉回來，一個值都不能差，節點不能疊在一起
+        if f.endswith('object_info.json'): continue
+        a, _A, _n = comfy._build(comfy.load_workflow(open(f, 'rb').read()), '', '', '', get, need_image=False); a = comfy.fold_switches(a); comfy.dedupe_loaders(a)
+        if any(get(v['class_type']) is None for v in a.values()): continue
+        ui = json.loads(json.dumps(wfkit.to_ui(a, get))); b = comfy.ui_to_api(ui, get); nx = max([int(k) for k in a if str(k).isdigit()], default=0) + 1; M = {}; n += 1
+        for k in a:
+            M[str(k)] = str(k) if str(k).isdigit() else str(nx); nx += not str(k).isdigit()
+        for k, v in a.items():
+            for x, y in v['inputs'].items():
+                z = b[M[str(k)]]['inputs'].get(x); y = [M.get(str(y[0])), y[1]] if comfy.is_link(y) else y
+                if comfy.is_link(z) and not isinstance(y, list): z = b[z[0]]['inputs']['value']
+                assert y == z, (f, v['class_type'], x, y, z)
+        R = ui['nodes']; assert not [1 for i, p in enumerate(R) for q in R[i + 1:] if p['pos'][0] < q['pos'][0] + q['size'][0] and q['pos'][0] < p['pos'][0] + p['size'][0] and p['pos'][1] - 30 < q['pos'][1] + q['size'][1] and q['pos'][1] - 30 < p['pos'][1] + p['size'][1]], f
+    assert n >= 20, n
+    info0 = dict(F.STATE['info']); ci0 = dict(E.comfy_info); F.STATE['info'].update(I); E.comfy_info.update(I); E.info_fresh.update(I); W = '兩張圖合併（Qwen 2.1 省顯存）'; E.par_cache.clear()
+    pid = next(it['id'] for g in E.gen_params(W) for it in g['items'] if it['id'].endswith('.largest_size')); img = E.gen_save_input(F.png(), 'secretname')
+    ex = lambda **k: call('/api/wf_export', k, tok=tok); it = {'wf': W, 'prompt': '讓圖1的人穿上圖2的紅色衣服', 'params': {pid: 1280}}
+    r = ex(items=[it]); assert r['ok'] and re.match(r'\d{4}-\d\d-\d\d_\d{4}_', r['name']), r; p = E.root / 'Document' / r['name']; assert p.is_file()
+    z = zipfile.ZipFile(p); N = z.namelist(); js = next(x for x in N if x.endswith('.json')); d = json.loads(z.read(js)); T = z.read(next(x for x in N if x.endswith('先看我.txt'))).decode('utf-8-sig'); B = z.read(next(x for x in N if x.endswith('.bat'))).decode('utf-8')
+    api = comfy.ui_to_api(d, get); te = next(v for v in api.values() if v['class_type'] == 'TextEncodeQwenImage21')['inputs']; assert '紅色衣服' in te['prompt'] and '<image1>' in te['prompt'], te
+    assert next(v['inputs']['largest_size'] for k, v in api.items() if k == pid.split('.')[0]) == 1280 and 'qwen_image_2.1_turbo_int8_convrot.safetensors' in T and '不能商用' in T and B.startswith('@echo off') and B.count('call :get') >= 3 and '\r\n' in B
+    al = z.read(js).decode() + T + B; assert not re.search(r'[A-Z]:\\\\?Users|/home/|secretname|hf_[A-Za-z0-9]{10}', al.replace('%USERPROFILE%', '')) and str(E.root) not in al and all(v['inputs']['image'] == 'example.png' for v in api.values() if v['class_type'] == 'LoadImage')
+    assert [x['title'][0] for x in d['nodes'] if x['type'] == 'LoadImage'] == ['①', '②'] and [x for x in d['nodes'] if x['type'] == 'RandomNoise'][0]['widgets_values'][1] == 'randomize'
+    r2 = ex(items=[it], text=False); z2 = zipfile.ZipFile(E.root / 'Document' / r2['name']); assert r2['name'] != r['name'] and '紅色衣服' not in ''.join(z2.read(x).decode('utf-8', 'ignore') for x in z2.namelist()), '不給提示詞就一個字都不能有'
+    j = E.gen_add(W, '歷史那一次', img, params={pid: 1024}, imgs=[img, img])[0]; E.db.x('UPDATE gen_jobs SET seed=777 WHERE id=?', (j,)); r3 = ex(job=j); assert r3['ok'], r3; z3 = zipfile.ZipFile(E.root / 'Document' / r3['name']); d3 = json.loads(z3.read(next(x for x in z3.namelist() if x.endswith('.json')))); assert [x for x in d3['nodes'] if x['type'] == 'RandomNoise'][0]['widgets_values'] == [777, 'fixed'] and '歷史那一次' in json.dumps(d3, ensure_ascii=False)
+    r4 = ex(items=[it, dict(it, wf='兩張圖合併＋擺姿勢（Qwen 2.1）')]); z4 = zipfile.ZipFile(E.root / 'Document' / r4['name']); assert sorted(os.path.basename(x)[:2] for x in z4.namelist() if x.endswith('.json')) == ['1_', '2_']; assert not ex(items=[])['ok'] and not ex(items=[{'wf': '沒有這個'}])['ok']
+    # 成人向的 LoRA 不給別人；別人電腦的路徑、子資料夾拿掉
+    A = {'1': {'class_type': 'UNETLoader', 'inputs': {'unet_name': 'a'}}, '2': {'class_type': 'LoraLoaderModelOnly', 'inputs': {'model': ['1', 0], 'lora_name': 'x\\snofs_v1.safetensors', 'strength_model': 1}}, '3': {'class_type': 'KSampler', 'inputs': {'model': ['2', 0]}}}; assert wfkit.drop_adult(A) == ['snofs_v1.safetensors'] and A['3']['inputs']['model'] == ['1', 0] and '2' not in A
+    # Document：看得到、下載得到、跑不出那個資料夾
+    L = call('/api/document', tok=tok); assert L['ok'] and {r['name'], r4['name']} <= {x['name'] for x in L['items']} and L['dir'].endswith('Document'); assert '先看我.txt' in call('/api/document?look=' + urllib.parse.quote(r['name']), tok=tok)['files']
+    g = urllib.request.urlopen(f'http://127.0.0.1:{wp}/api/docget?k={tok}&name=' + urllib.parse.quote(r['name']), timeout=9); assert g.read() == p.read_bytes() and 'attachment' in g.headers['Content-Disposition']
+    for bad in ('../cfg.json', '..\\x.zip', 'x.txt', '/etc/passwd', '.a.zip'): assert not call('/api/docget?name=' + urllib.parse.quote(bad), tok=tok)['ok'], bad
+    # 📥 一包 30 個：不用解壓縮；中文檔名（Big5 也行）、壞的跳過、資料夾只取檔名；同名加 (2) 不蓋掉
+    wfj = (KIT / 'app' / 'wf_merge_qwen21.json').read_text(encoding='utf-8'); buf = io.BytesIO(); W0 = E.gen_wf_path(W).read_bytes()
+    with zipfile.ZipFile(buf, 'w') as zz:
+        for i in range(28): q = json.loads(wfj); next(v for v in q.values() if v['class_type'] == 'RandomNoise')['inputs']['noise_seed'] = i + 5; zz.writestr(f'朋友/../子/流程{i:02}.json', json.dumps(q))
+        zz.writestr(W + '.json', wfj.replace('960', '970')); zz.writestr('壞掉.json', '{"a":1}'); zz.writestr('說明.txt', 'x'); zz.writestr('__MACOSX/._a.json', 'x')
+    pk = lambda b, nm='p.zip': call('/api/wf_pack?name=' + urllib.parse.quote(nm), raw=b, tok=tok); r = pk(buf.getvalue()); assert r['ok'] and len(r['items']) == 30 and sum(1 for x in r['items'] if x['err']) == 1 and next(x for x in r['items'] if x['name'] == W)['exists'], r
+    fv = lambda **k: call('/api/wf_fav', k, tok=tok); a = fv(a='add', id=r['id'], pick=[x['i'] for x in r['items']], cat='朋友給的'); assert a['ok'] and len(a['names']) == 29 and W + ' (2)' in a['names'] and E.gen_wf_path(W).read_bytes() == W0, a
+    G = {w['name']: w for w in call('/api/gen?full=1', tok=tok)['wfs']}; assert G['流程07']['fav'] and G['流程07']['cat'] == '朋友給的' and not G[W].get('fav') and not list((E.data).rglob('子')); assert all(x['same'] for x in pk(buf.getvalue())['items'] if not x['err']), '再匯入一次：認得是一樣的'
+    b5 = io.BytesIO()
+    with zipfile.ZipFile(b5, 'w') as zz: zz.writestr('XXXX.json', wfj)
+    b5 = b5.getvalue().replace(b'XXXX', '換衣'.encode('cp950')); assert pk(b5)['items'][0]['name'] == '換衣' and pk(wfj.encode(), '單一.json')['items'][0]['name'] == '單一' and not pk(b'PK\x03\x04xx')['ok']
+    assert fv(a='ren', wf='流程07', name='我的流程')['ok'] and not fv(a='ren', wf='我的流程', name='流程08')['ok'] and not fv(a='ren', wf=W, name='改內建的')['ok'] and fv(a='cat', wf='我的流程', cat='影片')['ok'] and E.wf_favs()['我的流程']['cat'] == '影片'
+    assert fv(a='del', wf='我的流程')['ok'] and not E.gen_wf_path('我的流程').exists() and list((E.data / 'workflows' / '_old').glob('我的流程_*')) and not fv(a='del', wf=W)['ok'] and E.gen_wf_path(W).exists()
+    x = call('/api/wf_pack', {'doc': r4['name']}, tok=tok); assert x['ok'] and len(x['items']) == 2; y = fv(a='add', id=x['id'], pick=[0])['names'][0]; assert next(w for w in E.gen_workflows() if w['name'] == y)['n_img'] == 2, '輸出的檔自己匯入得回來'
+    for w in list(E.wf_favs()): fv(a='del', wf=w)
+    assert call('/api/gen_wf?name=' + urllib.parse.quote('實驗區來的.json'), raw=wfj.encode(), tok=tok)['ok'] and '實驗區來的' in E.wf_favs(); fv(a='del', wf='實驗區來的')
+    F.STATE['info'].clear(); F.STATE['info'].update(info0); E.comfy_info.clear(); E.comfy_info.update(ci0); E.info_fresh.clear(); E.par_cache.clear(); E.wf_cache.clear()
+    for _ in range(300):
+        if not E.db.one("SELECT 1 FROM gen_jobs WHERE state IN ('wait','run')"): break
+        time.sleep(0.05)
 
 
 def t_hdl(E, call, tok, wp):

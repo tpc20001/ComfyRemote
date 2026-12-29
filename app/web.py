@@ -121,7 +121,7 @@ def tailscale_serve_off(local_port):
 
 
 # ------------------------------------------------------------------ HTTP
-MEDIA_K = ('/api/img', '/api/zip', '/api/igfile', '/api/igthumb')   # 只有看圖、下載這兩個能用網址裡的 k 登入（<img>/<video>/下載連結帶不了標頭）
+MEDIA_K = ('/api/img', '/api/zip', '/api/igfile', '/api/igthumb', '/api/docget')   # 只有看圖、下載這兩個能用網址裡的 k 登入（<img>/<video>/下載連結帶不了標頭）
 
 class Req:
     def __init__(self, method, path, query, headers, body, peer):
@@ -781,7 +781,82 @@ class WebServer:
     def api_gen_wf(self, req):
         """上傳流程 JSON（ComfyUI 一般存檔或 Export (API) 都可以）."""
         if (e_ := _nobody(req, '檔案')): return e_
-        try: nm = self.E().gen_wf_save(req.q('name') or 'workflow', req.body); self._gen_refresh(); return jresp({'ok': True, 'name': nm, 'message': f'已匯入流程「{nm}」'})
+        try:
+            E = self.E(); p = E.gen_wf_path(re.sub(r'\.(json|png)$', '', req.q('name') or 'workflow', flags=re.I)); new = not (p and p.exists()); nm = E.gen_wf_save(req.q('name') or 'workflow', req.body)
+            if new: E.wf_fav(nm)                                              # V0.5.06 自己匯入的放「我的最愛」
+            self._gen_refresh(); return jresp({'ok': True, 'name': nm, 'message': f'已匯入流程「{nm}」'})
+        except Exception as ex: return self._gen_err(ex)
+
+    # ---- V0.5.06 📤 輸出工作流、📁 Document、⭐ 我的最愛
+    def api_wf_export(self, req):
+        """{items:[{wf, prompt, neg, params} | {up: true}], text} 或 {job: 歷史編號, text} → 打包成 ZIP 放進 Document."""
+        import wfkit
+        E = self.E(); d = req.json() or {}
+        try:
+            it = [x for x in (d.get('items') or []) if isinstance(x, dict)]; note = []; nm = ''
+            if d.get('job'):
+                r = E.db.one('SELECT * FROM gen_jobs WHERE id=?', (int(d['job']),))
+                if not r: return jresp({'ok': False, 'message': '找不到這一筆'})
+                try: P = json.loads(r['params'] or '{}')
+                except Exception: P = {}
+                it = [{'wf': r['wf'], 'prompt': r['prompt'] or '', 'neg': r['neg'] or '', 'params': P, 'seed': r['seed'], 'fix': True}]
+                if r['ref']: note.append('那一次另外帶了一張參考圖，這份檔沒有接那一張')
+                if r['mask']: note.append('那一次是「只改塗到的地方」，這份檔會改整張')
+            up = any(x.get('up') for x in it); it = [x for x in it if not x.get('up')]; nm = str(it[0].get('wf') or '') if it else ''
+            if up and it:
+                p = E.gen_wf_path(E.RTX_UP)
+                try: wfkit.one(E, wfkit.getter(E, E.comfy_status()), {'wf': E.RTX_UP}); it.append({'wf': E.RTX_UP, 'name': '放大到4K'})
+                except Exception: note.append('放大到 4K 那一步沒有放進去（3060 的 ComfyUI 沒開，或沒裝那個擴充）')
+            n, no = wfkit.export(E, {'items': it, 'text': d.get('text') is not False, 'name': nm}); return jresp({'ok': True, 'name': n, 'notes': list(dict.fromkeys(note + no))})
+        except Exception as ex: return self._gen_err(ex)
+
+    def api_document(self, req):
+        import wfkit
+        E = self.E()
+        try:
+            if req.q('look'): return jresp(dict(wfkit.doc_look(E, req.q('look')), ok=True))
+            return jresp({'ok': True, 'items': wfkit.doc_list(E), 'dir': str(wfkit.docs(E))})
+        except Exception as ex: return self._gen_err(ex)
+
+    def api_docget(self, req):
+        import wfkit
+        try: p = wfkit.doc_path(self.E(), req.q('name') or ''); return Resp(200, p.read_bytes(), 'application/zip', {'Content-Disposition': "attachment; filename*=UTF-8''" + urllib.parse.quote(p.name)})
+        except Exception as ex: return self._gen_err(ex)
+
+    def api_wf_pack(self, req):
+        """📥 收一包（ZIP／JSON／PNG，或 Document 裡的 {doc}）→ 列出裡面有哪些工作流，等使用者勾."""
+        import wfkit, comfy
+        E = self.E()
+        try:
+            if req.q('name') is None or not req.q('name'):
+                d = req.json() or {}; nm = str(d.get('doc') or ''); data = wfkit.doc_path(E, nm).read_bytes()
+            else:
+                if (e_ := _nobody(req)): return e_
+                nm, data = req.q('name'), req.body
+            L = wfkit.read_pack(nm, data); K = E.__dict__.setdefault('_packs', {}); i = uuid.uuid4().hex[:12]; K[i] = L
+            while len(K) > 6: K.pop(next(iter(K)))
+            H = {}
+            for p in (E.data / 'workflows').glob('*.json'):
+                try: H[E._hash(json.loads(p.read_text(encoding='utf-8')))] = p.stem
+                except Exception: pass
+            return jresp({'ok': True, 'id': i, 'items': [{'i': k, 'name': x['name'], 'err': x['err'], 'nodes': x['nodes'], 'exists': bool(E.gen_wf_path(x['name']).exists()), 'same': bool(x['data']) and E._hash(json.loads(x['data'])) in H} for k, x in enumerate(L)]})
+        except Exception as ex: return self._gen_err(ex)
+
+    def api_wf_fav(self, req):
+        E = self.E(); d = req.json() or {}; a = d.get('a'); wf = str(d.get('wf') or '')
+        try:
+            if a == 'add':
+                L = (E.__dict__.get('_packs') or {}).get(str(d.get('id') or ''))
+                if not L: return jresp({'ok': False, 'message': '這包放太久了，再選一次檔案'})
+                N = E.wf_add([(L[i]['name'], L[i]['data']) for i in d.get('pick') or [] if isinstance(i, int) and 0 <= i < len(L) and L[i]['data']], str(d.get('cat') or '')); self._gen_refresh(); return jresp({'ok': True, 'names': N})
+            if a == 'ren': n = E.wf_rename(wf, d.get('name')); self._gen_refresh(); return jresp({'ok': True, 'name': n, 'message': '改好了'})
+            if a == 'cat': E.wf_fav(wf, True, str(d.get('cat') or '')); return jresp({'ok': True, 'name': wf, 'message': '分好了'})
+            if a in ('on', 'off'): E.wf_fav(wf, a == 'on'); return jresp({'ok': True, 'name': wf, 'message': '移好了'})
+            if a == 'del':
+                p = E.gen_wf_path(wf)
+                if not p or not p.exists() or p.stem not in E.wf_favs(): return jresp({'ok': False, 'message': '「我的最愛」裡沒有這個'})
+                bk = E.data / 'workflows' / '_old'; bk.mkdir(exist_ok=True); p.replace(bk / f'{p.stem}_{time.strftime("%Y%m%d_%H%M%S")}.json'); E.wf_fav(wf, False); self._gen_refresh(); return jresp({'ok': True, 'message': '拿掉了（在 _old 找得回來）'})
+            return jresp({'ok': False, 'message': '不知道要做什麼'}, 400)
         except Exception as ex: return self._gen_err(ex)
 
     def api_gen_tpl(self, req):

@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.5.06",
+  "date": "2026-12-29",
+  "items": [
+   "📤 輸出工作流：把你現在選的設定（或歷史某一次）打包成 ZIP，存進 3060 的 Document 資料夾，檔名有日期、不會自動刪；手機上隨時看、隨時下載|📤 Export the current (or a past) workflow with your settings as a dated ZIP in the Document folder; browse and download from the phone",
+   "ZIP 裡有排好版的工作流、要哪些模型的清單、下載模型的檔；不放照片和電腦路徑，提示詞要不要給可以勾|The ZIP has a laid-out workflow, a model list and a downloader; no photos or local paths, prompt optional",
+   "⭐ 我的最愛：自己收集的工作流跟一起研發的分開放；可以改名、分類、檢查能不能跑|⭐ My favourites: your own workflows, separate from the built-in ones",
+   "📥 匯入 ZIP 不用先解壓縮，幾十個 JSON 一次加進來；同名不會蓋掉原本的|📥 Import a whole ZIP of workflows at once; never overwrites",
+   "✂ 裁切的框四個角都能拉，選了比例也一樣|✂ All four crop corners can be dragged"
+  ]
+ },
+ {
   "version": "0.5.05",
   "date": "2026-12-29",
   "items": [
