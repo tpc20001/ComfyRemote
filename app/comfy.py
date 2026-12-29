@@ -196,8 +196,8 @@ def is_api_format(wf):
     return isinstance(wf, dict) and bool(wf) and all(isinstance(v, dict) and 'class_type' in v and 'inputs' in v for v in wf.values())
 
 
-def png_workflow(b):
-    """ComfyUI 存的 PNG：文字區塊裡的 workflow（電腦版格式），沒有就 prompt（API 格式）。沒有回 b''."""
+def _png_t(b):
+    """PNG 裡的文字區塊 {名稱 bytes: 內容 bytes}."""
     import zlib
     i = 8; T = {}
     while i + 8 <= len(b):
@@ -209,6 +209,15 @@ def png_workflow(b):
             if len(r) == 3:
                 try: T[a] = zlib.decompress(r[2]) if z else r[2]
                 except zlib.error: pass
+    return T
+
+
+def png_texts(b): return {k.decode('latin-1'): v.decode('utf-8', 'replace') for k, v in _png_t(b).items()}
+
+
+def png_workflow(b):
+    """ComfyUI 存的 PNG：文字區塊裡的 workflow（電腦版格式），沒有就 prompt（API 格式）。沒有回 b''."""
+    T = _png_t(b)
     for k in (b'workflow', b'prompt'):
         v = T.get(k)
         if v:

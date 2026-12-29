@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.5.08",
+  "date": "2026-12-29",
+  "items": [
+   "📥 4080 的模型只跟 3060 拿：匯入 JSON 後按「讓 4080 拿模型」，缺的自己去 3060 抓，抓完通知|The 4080 now fetches missing models only from the 3060",
+   "🏢 公司網路：超過 3 GB 先擱置、寫出連到哪個網路；可以放行、選限速；抓到一半帶去公司也會停|On the company network big downloads wait for approval, with an optional speed limit",
+   "🧹 清理模型檔：很久沒用、拿得回來的先幫你勾好（兩台GPU、設定→模型）|One-tap clean-up of unused models",
+   "ℹ 大圖按「詳細資料」：模型、尺寸、步數、提示詞、每個節點|Image details: model, size, steps, prompt and every node"
+  ]
+ },
+ {
   "version": "0.5.07",
   "date": "2026-12-29",
   "items": [

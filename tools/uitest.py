@@ -21,7 +21,7 @@ def run(out=''):
     if out: os.makedirs(out, exist_ok=True)
     shot = lambda pg, n, full=True: pg.screenshot(path=os.path.join(out, n), full_page=full) if out else None
     port = 23000 + os.getpid() % 500; srv = F.serve(port); F.STATE['step_sec'] = 0.05
-    d = tempfile.mkdtemp(); E = core.Engine(d, version='0.0.1'); E.cfg.set('bg_ramp_sec', 0); E.cfg.set('comfy_url', f'http://127.0.0.1:{port}'); assert E.comfy_status(True)['ok']
+    d = tempfile.mkdtemp(); E = core.Engine(d, version='0.0.1'); E.cfg.set('h_src_only', False); E.cfg.set('bg_ramp_sec', 0); E.cfg.set('comfy_url', f'http://127.0.0.1:{port}'); assert E.comfy_status(True)['ok']
     E.cfg.set('web_pin_salt', 's'); E.cfg.set('web_pin_hash', web.pin_hash('1234', 's'))
     S = web.WebServer(lambda: E, lambda: None, lambda f: f(), lambda: types.SimpleNamespace(LAB_LIST=[]), '0.0.1', core.BRAND); wp = port + 1; assert S.start(wp)
 
@@ -366,6 +366,18 @@ def run(out=''):
             ev("()=>{const e=document.querySelector('#hl [data-pz=hist]'),g=e.closest('details');for(let x=g;x;x=x.parentElement&&x.parentElement.closest('details'))x.open=true;e.scrollIntoView({block:'center'})}"); pg.wait_for_timeout(500); shot(pg, '18d_hist.png', False)
             E._hseen = {'t': time.time() + 90, 'ver': '0.5.01', 'host': 'x', 'au': '0', 'cu': '0', 'nw': 'abc123'}; E.cfg.set('helpers', [{'url': 'http://127.0.0.1:9', 'name': '4080'}]); E.__dict__.pop('_hstat', None); ev("()=>{CUR='gpu';tabs();show()}"); pg.wait_for_selector('[data-hctl="open"]', timeout=60000); shot(pg, '19_open4080.png', False)
             pg.click('[data-hctl="open"]'); pg.wait_for_timeout(500); assert E.hwork_take(E.helper_key(), '0.5.01', '', 'x', 1) == {'kind': 'ctl', 'op': 'open'}
+            # V0.5.08 ℹ 詳細資料：平常只有照片，按了才出來；再按看每個節點
+            ev("()=>{const j=HJ.concat(GJ).find(x=>x.state==='done'&&/合併/.test(x.wf)&&(x.outs||[]).some(o=>/png$/.test(o))),i=document.createElement('img');i.dataset.big=j.outs.find(o=>/png$/.test(o));i.dataset.id=j.id;i.dataset.i=0;ovOpen(i)}"); pg.wait_for_selector('#ovinf', state='visible', timeout=6000); assert not pg.locator('#ginB').count(); shot(pg, '19f_photo.png', False)
+            pg.click('#ovinf'); pg.wait_for_selector('#ginB', timeout=9000); t = pg.inner_text('#ginB'); assert '尺寸' in t and '主模型' in t and '步數' in t and '提示詞' in t, t; shot(pg, '19g_info.png', False); pg.click('#ginN'); pg.wait_for_selector('#wgOv svg', timeout=9000); shot(pg, '19h_nodes.png', False); pg.click('#wgX'); pg.click('#pkOv [data-kx]'); ev("()=>{$('#ov').style.display='none'}")
+            # V0.5.08 4080 跟 3060 拿模型：公司擱置 → 放行選速度 → 抓完通知；設定；一鍵清理
+            hu = 'http://127.0.0.1:9'; E._hj().clear(); E.need.clear(); E.cfg.set('h_src_only', True); E.cfg.set('corp_wifi', ['Office-5G']); wn = ev("()=>GWFS.find(w=>w.fav).name")
+            E._hseen = {'t': time.time() + 900, 'ver': '0.5.08', 'host': 'x', 'ip': '10.1.1.1', 'nw': 'abc', 'nn': 'wifi:Office-5G'}; nw = lambda: E.hwork_take(E.helper_key(), '0.5.08', '', 'x', 1, '', '', '10.1.1.1', 'abc', 'wifi:Office-5G')
+            r = E.helper_dl(hu, [{'url': 'cr://model', 'folder': 'vae', 'name': 'big.safetensors', 'size': 14 * 10**9}], wf=wn); ev("()=>{CUR='gen';tabs();show()}"); pg.wait_for_selector('#ghj [data-hjs="away"]', timeout=9000); t = pg.inner_text('#ghj'); assert 'Office-5G' in t and '3 GB' in t and '擱置' in t, t
+            ev("()=>$('#ghj').scrollIntoView({block:'center'})"); shot(pg, '19_away.png', False); pg.click('#ghj [data-hg]'); pg.wait_for_selector('[data-rt="1"]'); shot(pg, '19b_rate.png', False); pg.click('[data-rt="1"]'); pg.wait_for_function("()=>/每秒 1 MB/.test($('#ghj').textContent)", timeout=8000); J = nw(); assert J['rate'] == 1, J
+            E.hwork_report(E.helper_key(), J['id'], {'pct': 30, 'now': 'big　4 GB'}); pg.wait_for_function("()=>/30%/.test($('#ghj').textContent)", timeout=9000); E.hwork_report(E.helper_key(), J['id'], {'state': 'done', 'done': 1}); pg.wait_for_selector('#ghj [data-hu]', timeout=9000); shot(pg, '19c_done.png', False); pg.click('#ghj [data-hu]'); pg.wait_for_timeout(500); assert ev("()=>$('#gw').value") == wn and not pg.locator('#ghj .gfin').count(), (wn, ev("()=>[$('#gw').value,$('#ghj').textContent,LS.get('gfav'),GKIND,GWFS.length]"))
+            ev("()=>{CUR='gpu';tabs();show()}"); pg.wait_for_selector('#sGb', timeout=9000); assert 'Office-5G' in pg.inner_text('#gpuCards') and pg.is_checked('#sOnly'); shot(pg, '19d_gpu.png'); pg.fill('#sWf', '公司二樓'); pg.click('#sWfG'); pg.wait_for_selector('[data-wfx="公司二樓"]', timeout=8000); pg.click('[data-wfx="公司二樓"]'); pg.wait_for_timeout(900); assert E.cfg.get('corp_wifi') == ['Office-5G']
+            E.mdl_all = lambda: {'files': [{'name': f'm{i}.safetensors', 'kind': 'vae', 'path': '', 'size': (i + 1) * 10**9, 't': 0, 'used': [], 'on': ['', hu], 'pend': [], 'known': False} for i in range(4)], 'hs': [{'id': hu, 'online': True}], 'ms': [{'id': '', 'name': '3060'}, {'id': hu, 'name': '4080'}], 'lok': True}; ml0 = E.mdl_local; E.mdl_local = lambda n, f='': 'x' if n != 'm3.safetensors' else None
+            pg.click(f'#gpuCards button[data-u="{hu}"][onclick]'); pg.wait_for_selector('#clG', timeout=8000); assert ev("()=>document.querySelectorAll('[data-cf]:checked').length") == 3; shot(pg, '19e_clean.png', False); pg.click('#clG'); pg.wait_for_timeout(900); assert len(E._hj()[hu][-1]['files']) == 3 and E._hj()[hu][-1]['kind'] == 'delete'; E.__dict__.pop('mdl_all'); E.__dict__.pop('mdl_local')
             dsplink.stop(); br.close()
         assert not errs, ('頁面有 JS 錯誤', errs[:5])
     finally:

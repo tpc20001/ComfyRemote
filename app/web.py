@@ -381,16 +381,24 @@ class WebServer:
                 if a == 'add': return jresp({'ok': True, 'helpers': E.helper_add(d.get('url'), d.get('name'), d.get('pc'))})
                 if a == 'del': return jresp({'ok': True, 'helpers': E.helper_del(d.get('url'))})
                 if a == 'dispatch': E.cfg.set('gpu_dispatch', 'test' if str(d.get('mode')) == 'test' else 'off'); return jresp({'ok': True, 'dispatch': E.cfg.get('gpu_dispatch')})
-                if a == 'dl':                                             # V0.4.79 叫某台幫手自己連外網下載它缺的模型
-                    url = str(d.get('url') or ''); h = next((x for x in E.helpers_status() if x['url'] == url), None)
+                if a == 'dl':                                             # V0.4.79 叫某台幫手下載它缺的模型（V0.5.08 預設只跟這台拿）
+                    url = str(d.get('url') or '') or next(iter(E._helper_urls()), ''); h = next((x for x in E.helpers_status() if x['url'] == url), None)
                     if not h: return jresp({'ok': False, 'message': '找不到這台幫手'}, 404)
                     files, unknown = E.helper_missing_src(h, str(d.get('wf') or ''))
-                    if not files: return jresp({'ok': False, 'message': ('CR 不知道這些模型的網址，請在 4080 的 ComfyUI 範本頁按「全部下載」：' + '、'.join(unknown[:6])) if unknown else '這個流程要的模型，幫手都有了'})
-                    r = E.helper_dl(url, files); E.arch_touch(url, str(d.get('wf') or ''))   # V0.4.89 封存過的又抓回來：那台不算封存了
-                    return jresp({'ok': True, 'queued': r['n'], 'dup': r.get('dup', 0), 'unknown': unknown, 'on': E.helper_seen()['on'], 'old': E.helper_seen()['old']})
+                    if not files: return jresp({'ok': False, 'unknown': unknown, 'message': (('這些 3060 也沒有，先在 3060 下載好：' if E.h_only() else 'CR 不知道這些模型的網址，請在 4080 的 ComfyUI 範本頁按「全部下載」：') + '、'.join(unknown[:6])) if unknown else '這個流程要的模型，幫手都有了'})
+                    r = E.helper_dl(url, files, wf=str(d.get('wf') or '')); E.arch_touch(url, str(d.get('wf') or '')); sn = E.helper_seen(); L = [x for x in E.helper_jobs(url) if x['away']]
+                    try: nd = [x if isinstance(x, str) else str(x.get('n') or '') for x in E.helper_can(h, str(d.get('wf') or '')).get('nodes') or []]
+                    except Exception: nd = []
+                    msg = (f'下載已擱置：4080 連到「{E.net_label()}」，在下面按放行才會抓' if L else f'4080 開始跟 3060 拿 {len(files)} 個模型，共 {sum(f["size"] for f in files) / 1e9:.1f} GB' if sn['on'] else '排好了，4080 的下載小程式打開就會開始') + (f'。有 {len(unknown)} 個 3060 也沒有，要先在 3060 下載：' + '、'.join(unknown[:3]) if unknown else '') + (f'。4080 還缺 {len(nd)} 個節點，要在 4080 的管理器裝' if nd else '')   # V0.4.89 封存過的又抓回來：那台不算封存了
+                    return jresp({'ok': True, 'message': msg, 'queued': r['n'], 'dup': r.get('dup', 0), 'unknown': unknown, 'on': E.helper_seen()['on'], 'old': E.helper_seen()['old']})
                 if a == 'memclear':                                          # V0.4.88 🧹 現在就清這一台的記憶體
                     r = E.mem_clear(str(d.get('url') or ''), 8); g = lambda k, w: f'{(r[w][k] or 0) / 2**30:.1f}'
                     return jresp({'ok': True, 'message': f'記憶體剩 {g("ram", "before")} → {g("ram", "after")} GB，顯存剩 {g("vram", "before")} → {g("vram", "after")} GB'})
+                if a == 'dlgo': return jresp({'ok': True, 'message': E.helper_dl_go(d.get('url'), d.get('id'), d.get('rate'))})   # V0.5.08 放行／改限速
+                if a == 'wifi': return jresp({'ok': True, 'message': E.corp_wifi(d.get('name'), bool(d.get('on')))})
+                if a == 'srcdir': return jresp({'ok': True, 'message': E.src_dir_set(d.get('path'))})
+                if a == 'srconly': E.cfg.set('h_src_only', bool(d.get('on'))); return jresp({'ok': True, 'message': '4080 只跟 3060 拿模型' if d.get('on') else '4080 也可以自己上網抓（官方來源）'})
+                if a == 'corpgb': E.cfg.set('corp_free_gb', max(0.0, min(100.0, float(d.get('gb') or 0)))); return jresp({'ok': True, 'message': f'在公司，{E.corp_gb():g} GB 以下的會自動下載'})
                 if a == 'corp': return jresp({'ok': True, 'message': E.helper_corp(bool(d.get('on')))})   # V0.5.03 🏢 這裡是公司
                 if a == 'ctl': return jresp({'ok': True, 'message': E.CTL[E.helper_ctl(str(d.get('op') or ''))['op']] + '：叫 4080 了'})   # V0.5.01
                 if a == 'dlstop': return jresp({'ok': True, 'n': E.helper_dl_stop(d.get('url'), str(d.get('id') or ''))})   # V0.4.83 停掉幫手的下載（抓到一半的留著）
@@ -417,7 +425,7 @@ class WebServer:
         for h in hs:
             if h['url'] in hj: h['busy'] = True; h['job'] = hj[h['url']]
             h['mem'] = E.mem_last.get(h['url']); h['jobs'] = E.helper_jobs(h['url'])                                 # V0.4.79 這台幫手的下載佇列
-        return jresp({'ok': True, 'me': me, 'helpers': hs, 'dispatch': E.cfg.get('gpu_dispatch') or 'off', 'key': E.helper_key(), 'dlh': E.helper_seen(), 'wfs': [w['name'] for w in E.gen_workflows() if not w.get('err') and not w.get('hide')]})
+        return jresp({'ok': True, 'me': me, 'helpers': hs, 'dispatch': E.cfg.get('gpu_dispatch') or 'off', 'key': E.helper_key(), 'dlh': E.helper_seen(), 'src': {'only': E.h_only(), 'dirs': E.src_dirs(), 'extra': E.cfg.get('mdl_extra') or '', 'gb': E.corp_gb(), 'wifi': E.cfg.get('corp_wifi') or []}, 'wfs': [w['name'] for w in E.gen_workflows() if not w.get('err') and not w.get('hide')]})
 
     def api_hwork(self, req):   # V0.4.79 幫手小程式（4080 上跑的 helper.py）來拿下載工作、回報進度。用通關密語認證，不走 PIN
         E = self.E()
@@ -428,6 +436,7 @@ class WebServer:
                 if not same(req.q('key') or '', E.helper_key()): return jresp({'ok': False, 'message': '密語不對'}, 403)
                 p = E.mdl_local(req.q('name'), req.q('folder'))
                 if not p or not os.path.isfile(p):
+                    if E.h_only(): return Resp(404, b'not found', 'text/plain')     # V0.5.08 只跟這台拿：不轉到外面的網站
                     try: nx = E.hf_signed(req.q('name'), req.q('folder'))           # V0.5.01 要同意授權的：這台用金鑰換臨時網址，幫手自己去抓
                     except urllib.error.HTTPError as ex: return Resp(403 if ex.code in (401, 403) else 502, b'hf', 'text/plain')
                     return Resp(302, b'', 'text/plain', {'Location': nx}) if nx else Resp(404, b'not found', 'text/plain')
@@ -435,8 +444,12 @@ class WebServer:
                 if a >= size: return Resp(416, b'', 'application/octet-stream', {'Content-Range': f'bytes */{size}'})
                 b = min(int(rg.group(2)), size - 1) if rg and rg.group(2) else size - 1; r = Resp(206 if rg else 200, b'', 'application/octet-stream', {'Content-Range': f'bytes {a}-{b}/{size}'} if rg else {}); r.file = (p, a, b - a + 1); return r
             if req.q('get') == 'helper': return jresp(E.hwork_src(req.q('key')))     # V0.4.83 小程式自己更新：跟這邊要新版的自己
-            return jresp(E.hwork_take(req.q('key'), req.q('hv'), req.q('hs'), req.q('host'), req.q('nu'), req.q('au'), req.q('cu'), req.q('ip'), req.q('nw')))
+            return jresp(E.hwork_take(req.q('key'), req.q('hv'), req.q('hs'), req.q('host'), req.q('nu'), req.q('au'), req.q('cu'), req.q('ip'), req.q('nw'), req.q('nn')))
         except Exception as ex: return jresp({'ok': False, 'message': str(ex)}, 403)
+
+    def api_gen_info(self, req):   # V0.5.08 ℹ 這張圖的詳細資料（模型、尺寸、步數、提示詞、每個節點）
+        try: return jresp(dict(self.E().gen_info(int(req.q('id') or 0), req.q('f') or '', bool(req.q('nodes'))), ok=True))
+        except Exception as ex: return self._gen_err(ex)
 
     def api_cdisk(self, req):   # V0.4.53 💾 ComfyUI 模型佔硬碟多少（只看模型資料夾裡的檔案大小）
         return jresp(dict(self.E().comfy_disk(bool(req.q('force'))), ok=True))
@@ -587,7 +600,7 @@ class WebServer:
     def api_gen(self, req):
         """狀態：ComfyUI 連線、工作清單；full=1 再加流程清單和設定."""
         E = self.E(); out = {'ok': True, 'comfy': E.comfy_status_bg(), 'jobs': E.gen_jobs(int(req.q('n', '20') or 20)), 'info': E.info(), 'paused': E.bg_hold('gen'), 'pby': E.bg_by('gen'),
-                             'now': time.time(), 'wait': getattr(E, 'gen_wait', ''), 'wait_t': getattr(E, 'gen_wait_t', 0), 'cexe': E.comfy_can(), 'cauto': bool(E.cfg.get('comfy_autostart')), 'crh': E.cfg.get('comfy_restart_h'), 'crs': bool(getattr(E, '_comfy_rs_busy', False)), 'qsum': E.gen_qsum(), 'cdown': bool(E.comfy_st.get('t') and not E.comfy_st.get('url')), 'feed': E.igdl().feed(int(req.q('fs') or 0)) if req.q('fs') else None, 'upm': E.up_methods(), 'need': E.need_list()}   # upm：V0.4.86 ✨ 放大到 4K 有哪幾種（NVIDIA RTX 節點有沒有裝）；need：V0.4.89 ⬇ 排隊的工作還缺哪些模型（倒數、下載進度）
+                             'now': time.time(), 'wait': getattr(E, 'gen_wait', ''), 'wait_t': getattr(E, 'gen_wait_t', 0), 'cexe': E.comfy_can(), 'cauto': bool(E.cfg.get('comfy_autostart')), 'crh': E.cfg.get('comfy_restart_h'), 'crs': bool(getattr(E, '_comfy_rs_busy', False)), 'qsum': E.gen_qsum(), 'cdown': bool(E.comfy_st.get('t') and not E.comfy_st.get('url')), 'feed': E.igdl().feed(int(req.q('fs') or 0)) if req.q('fs') else None, 'upm': E.up_methods(), 'need': E.need_list(), 'hjs': E.helper_feed()}   # upm：V0.4.86 ✨ 放大到 4K 有哪幾種（NVIDIA RTX 節點有沒有裝）；need：V0.4.89 ⬇ 排隊的工作還缺哪些模型（倒數、下載進度）
         if req.q('full'): out.update(wfs=E.gen_workflows(), wf=E.cfg.get('gen_wf'), mp=E.cfg.get('gen_mp'), spd={k: round(v[0]) for k, v in E._wf_speed().items()}, stars={r[0]: [round(r[1], 1), r[2]] for r in E.db.q('SELECT wf, AVG(vote), COUNT(*) FROM gen_jobs WHERE vote>0 AND deleted=0 GROUP BY wf')}, lineup={n: {'steps': st, 'lic': lic, 'note': note} for n, _t, st, lic, note in E.LINEUP})
         return jresp(out)
 
@@ -707,6 +720,8 @@ class WebServer:
                 if d.get('a') == 'slim_plan': return jresp(dict(E.slim_plan(d.get('extra') or []), ok=True))
                 if d.get('a') == 'slim':
                     n, fr, err = E.slim_do(d.get('extra') or []); return jresp({'ok': not err, 'message': f'收掉 {n} 個流程、省下 {fr / 1e9:.1f} GB' + (f'（{len(err)} 個沒刪成功：{err[0]}）' if err else '')})
+                if d.get('a') == 'cplan': return jresp(dict(E.clean_plan(d.get('m'), d.get('days')), ok=True))   # V0.5.08 🧹 一鍵清理
+                if d.get('a') == 'cdo': return jresp({'ok': True, 'message': E.clean_do(d.get('m'), d.get('files'))})
                 if d.get('a') == 'arch_plan': return jresp(dict(E.arch_plan([str(x) for x in d.get('names') or []]), ok=True))   # V0.4.88 📦 封存
                 if d.get('a') == 'arch': return jresp(E.arch_do([str(x) for x in d.get('names') or []], [str(x) for x in d.get('ms') or []]))
                 if d.get('a') == 'back': return jresp(E.arch_back([str(x) for x in d.get('names') or []], [str(x) for x in d.get('ms') or []]))
@@ -907,7 +922,7 @@ class WebServer:
                 return jresp({'ok': True, 'n': n, 'message': f'開始下載 {n} 個模型' if n else '沒有要下載的'})
             if d.get('a') == 'cancel': return jresp({'ok': E.dl_cancel(str(d.get('file') or ''))})
             if d.get('a') == 'need':                                          # V0.4.89 主頁「還缺模型」那張卡：go＝現在下載、hold＝先不要、stop＝停掉正在抓的
-                try: return jresp({'ok': True, 'message': E.need_act(d.get('m'), d.get('wf'), str(d.get('op') or ''))})
+                try: return jresp({'ok': True, 'message': E.need_act(d.get('m'), d.get('wf'), str(d.get('op') or ''), d.get('rate'))})
                 except Exception as ex: return self._gen_err(ex)
             return jresp({'ok': False, 'message': '不認得的動作'}, 400)
         try:

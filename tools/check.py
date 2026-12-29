@@ -448,7 +448,7 @@ def t_gen():
     port = 18000 + os.getpid() % 1000; F.serve(port); F.STATE['step_sec'] = 0.1
     wf = comfy.load_workflow((APP / 'wf_GROK.json').read_bytes()); api, info = comfy.prepare(wf, 'x.jpg', '測試')
     assert api['117']['class_type'] == 'LoadImage' and api['5']['inputs']['prompt'] == '測試' and '119' not in api and '131' in api, info
-    d = tempfile.mkdtemp(); E = core.Engine(d, version='0.0.1'); E.cfg.set('bg_ramp_sec', 0); E.cfg.set('comfy_url', f'http://127.0.0.1:{port}')
+    d = tempfile.mkdtemp(); E = core.Engine(d, version='0.0.1'); E.cfg.set('bg_ramp_sec', 0); E.cfg.set('h_src_only', False); E.cfg.set('comfy_url', f'http://127.0.0.1:{port}')
     assert E.comfy_status(True)['ok'] and sorted(w['name'] for w in E.gen_workflows()) == ['GROK 改圖', 'GROK 改圖（INT8 快）', 'GROK 改圖（快速）', 'NVIDIA RTX 放大到 4K', '三張圖合併（人物＋衣服＋場景）', '兩張圖合併', '兩張圖合併（FLUX 3 最小）', '兩張圖合併（INT8 快）', '兩張圖合併（Qwen 2.1 省顯存）', '兩張圖合併＋擺姿勢（Qwen 2.1）', '👗 Lucy 只換衣服（測試）']   # V0.1.15 影片換主角拿掉了
     shutil.copy2(str(APP / 'wf_animate2.json'), str(E.data / 'workflows' / '影片換主角.json'))                                # 分段功能還在：測試自己放回去
     W2 = next(w for w in E.gen_workflows() if w['name'] == '兩張圖合併'); assert W2['n_img'] == 2 and len(W2['slots']) == 2, W2
@@ -709,6 +709,7 @@ def t_gen():
     t_hdl(E, call, tok, wp)
     t_v503(E, F, call, tok, wp)
     t_v506(E, F, call, tok, wp)
+    t_v508(E, F, call, tok, wp)
     S.close(); E.shutdown(); shutil.rmtree(d, ignore_errors=True)
 
 
@@ -973,7 +974,7 @@ def t_dsp(E, F, img, call, tok):
         E.bg_set_pause('gen', True); (u2,) = E.gen_add('GROK 改圖', 'dspU2', img); time.sleep(3); assert job(u2)['state'] == 'wait' and '在電腦按了暫停' in E.bg_by('gen'), '沒有再按繼續：這邊按的暫停算數'
         ST['force']['gen_image'] += 5; assert done(u2, 15) and job(u2)['state'] == 'done' and until(lambda: E.cfg.get('dsp_forced', {}).get('gen_image') == ST['force']['gen_image'])
         # 停生圖不等於停下載；下載模型：先不要下載的也解得開；速度上限照調度給的
-        E._need_scan = lambda: None; E.need[('', 'x9')] = {'m': '', 'wf': 'x9', 'state': 'hold', 'files': [{'name': 'n', 'file': 'n', 'size': 1}], 'seen': time.time()}; NG = []; ng0 = E._need_go; E._need_go = lambda e, auto=True: NG.append((e['wf'], auto))
+        E._need_scan = lambda: None; E.need[('', 'x9')] = {'m': '', 'wf': 'x9', 'state': 'hold', 'files': [{'name': 'n', 'file': 'n', 'size': 1}], 'seen': time.time()}; NG = []; ng0 = E._need_go; E._need_go = lambda e, auto=True, **k: NG.append((e['wf'], auto))
         assert dsplink._dl_row(E)['q'] == 1 and '先不要下載' in dsplink._dl_row(E)['block']; ST['limit']['dl_model'] = 25; ST['force']['dl_model'] = int(time.time()) + 9; assert until(lambda: NG == [('x9', False)]) and until(lambda: E._dl_cap() == 25), NG
         E._need_go = ng0; E.need.pop(('', 'x9'), None); E.__dict__.pop('_need_scan'); ST['limit'].clear(); assert until(lambda: E._dl_cap() == 80)
         # ComfyUI 沒開：寫得出來
@@ -1133,7 +1134,7 @@ def t_over(E, F, img):
         assert (a['state'], a['prog'], a['note'], a['q']) == ('run', 33, '1/3 個檔', 1) and a['cur'] == {'what': '模型', 'n': 1, 'gb': 2.0} and a['work'] == [{'what': '模型', 'n': 1, 'gb': 3.0}] and a['speed'] == {'now': 80.0, 'unit': 'MB/s'} and abs(a['left_s'] - 4.02e9 / (80 * W.MB)) < 2, a
         HOLD.add('dl_model_4080'); assert rpt(done=1, total=3, pct=40).get('stop') and rpt(done=1, total=3, pct=41).get('stop') and take() == {}; a = clean(acts())['dl_model_4080']; assert a['state'] == 'wait' and a['q'] == 2 and a['work'][0]['gb'] == 5.0, a
         HOLD.clear(); assert rpt(done=1, total=3, pct=41).get('stop'), '放行了，但它剛剛停手的那一次還在收尾：不要被晚到的回報搞亂'; j = take(); assert j.get('id') == hid and 'stop' not in rpt(done=2, total=3, pct=60), j
-        HOLD.add('dl_model_4080'); assert rpt(state='done', done=3, total=3) == {'ok': True} and E.helper_jobs(U)[0]['state'] == 'done' and acts()['dl_model_4080']['state'] == 'idle', '剛好抓完就算做完'; HOLD.clear()
+        HOLD.add('dl_model_4080'); assert rpt(state='done', done=3, total=3) == {'ok': True, 'rate': 0} and E.helper_jobs(U)[0]['state'] == 'done' and acts()['dl_model_4080']['state'] == 'idle', '剛好抓完就算做完'; HOLD.clear()
         # 放行（強制繼續）只解開那台「先不要下載」的；這邊的暫停不動
         rel = []; nr0 = E.need_release; E.need_release = lambda m, want=None: rel.append((m, want)) or 1; E.bg_set_pause('gen', True, '手機'); dsplink.unlock(E, 'dl_model_4080'); assert rel == [(U, None)] and E.bg_pause.get('gen'), rel; dsplink.unlock(E, 'gen_image_4080'); assert not E.bg_pause.get('gen') and rel[1][0] == U; E.need_release = nr0
         # ⑨ Stable 分頁
@@ -1327,8 +1328,8 @@ def t_need(E, F, call, tok, wp):
     # V0.5.02 4080 帶去公司：大檔不自動抓；回家自己接著；你按了就抓
     hs0 = E.__dict__.get('_hseen'); tk = lambda ip: E.hwork_take(E.helper_key(), H9.VER, '', 'x', 1, '', '', ip); E._hctl = {}
     tk('192.168.1.9'); assert not E.helper_away(); tk(''); assert not E.helper_away(); tk('10.20.3.4'); assert not E.helper_away() and H9.lan_ip() is not None; E.helper_corp(True); assert E.helper_away()   # V0.5.03 按過「這裡是公司」才算
-    fa = [{'file': 'lab_c.safetensors', 'folder': 'diffusion_models'}]; nk = lambda: E._need_mark(hu, '在公司測', fa, '4080'); assert '在公司的網路' in nk() and '在公司的網路' in nk()
-    tk('192.168.1.9'); assert '幾秒後自己下載' in nk(); E.need.pop((hu, '在公司測'), None); E.cfg.set('corp_nets', []); E._hseen = hs0 or {}
+    fa = [{'file': 'lab_c.safetensors', 'folder': 'diffusion_models'}]; nk = lambda: E._need_mark(hu, '在公司測', fa, '4080'); E.cfg.set('corp_free_gb', 0); assert '擱置' in nk() and '公司的網路' in nk()
+    tk('192.168.1.9'); assert '幾秒後自己下載' in nk(); E.need.pop((hu, '在公司測'), None); E.cfg.set('corp_nets', []); E.cfg.set('corp_free_gb', 3); E._hseen = hs0 or {}
     e0 = E._hf_find; E._hf_find = lambda repo, rev, fn: f'https://huggingface.co/{repo}/resolve/{rev}/sub/{fn}'; assert lab(a='link', file='lab_z.safetensors', folder='vae', url='https://huggingface.co/a/b/tree/main')['ok'] and E.model_src('lab_z.safetensors')[1] == 'https://huggingface.co/a/b/resolve/main/sub/lab_z.safetensors'; E._hf_find = e0
     G = {'o': bytes(1024), 'p': bytes([90] * 1024), 'q': bytes([90] * 1000 + [140] * 24)}; g0 = E._gray32; E._gray32 = lambda p: G.get(p); assert '全黑' in E.out_warn('o', 'p') and '一樣' in E.out_warn('p', 'p') and not E.out_warn('q', 'p') and not E.out_warn('zz'); E._gray32 = g0
     J9 = {'id': -9, 't_start': 1}; W9 = {'J': J9, 'vram': 0.0, 'ram': 0.0}; E.gen_active[-9] = J9; threading.Timer(0.4, lambda: E.gen_active.pop(-9, None)).start(); E._hwatch(W9, hu, 0.1); assert W9['vram'] > 0, W9
@@ -1580,6 +1581,70 @@ def t_v506(E, F, call, tok, wp):
     for _ in range(300):
         if not E.db.one("SELECT 1 FROM gen_jobs WHERE state IN ('wait','run')"): break
         time.sleep(0.05)
+
+
+def t_v508(E, F, call, tok, wp):
+    """V0.5.08：4080 只跟 3060 拿模型、公司網路超過 3 GB 先擱置、放行和限速、抓到一半帶去公司、抓完通知、一鍵清理."""
+    import types, importlib.util
+    sp = importlib.util.spec_from_file_location('hp508', KIT / 'tools' / 'helper.py'); H = importlib.util.module_from_spec(sp); sp.loader.exec_module(H); H.log = lambda *x: None; H.WAIT = 0.05; H.TICK = 0.05; H.SHOW = 0.0
+    hu = 'http://127.0.0.1:9'; keep = {k: E.cfg.get(k) for k in ('helpers', 'h_src_only', 'corp_nets', 'corp_wifi', 'corp_free_gb', 'mdl_extra', 'mdl_dirs_last')}; hs0 = E.__dict__.get('_hseen'); hj0 = E._hj().copy(); need0 = dict(E.need)
+    E._hj().clear(); E.need.clear(); E.cfg.set('helpers', [{'url': hu, 'name': '4080', 'gpu': 'RTX 4080'}]); E.cfg.set('h_src_only', True); E.cfg.set('corp_nets', []); E.cfg.set('corp_wifi', [])
+    md = pathlib.Path(tempfile.mkdtemp()); hm = pathlib.Path(tempfile.mkdtemp()); [(md / k).mkdir() for k in ('vae', 'diffusion_models')]; big = os.urandom(3 << 20); (md / 'vae' / 'a8.safetensors').write_bytes(big); (md / 'vae' / 'b8.safetensors').write_bytes(big[::-1])
+    E.mdl_dirs = lambda: {k: [str(md / k)] for k in ('vae', 'diffusion_models')}; E.__dict__.pop('_mloc', None); key = E.helper_key(); GB = 10**9; A = types.SimpleNamespace(cr=f'http://127.0.0.1:{wp}', key=key)
+    take = lambda nw='aa11', nn='wifi:我家': E.hwork_take(key, H.VER, '', 'x', 1, '', '', '10.0.0.5', nw, nn); go = lambda **k: call('/api/helpers', k, tok=tok); feed = lambda: call('/api/gen', tok=tok)['hjs']
+    F_ = lambda n, f='vae': {'file': 'sub\\' + n, 'folder': f, 'size': 0}
+    try:
+        # ① 只跟 3060 拿：有的走 cr://model，沒有的講 3060 也沒有，絕不給外面的網址
+        ms0 = E.model_src; E.model_src = lambda fn: ('vae', 'https://huggingface.co/x/resolve/main/' + os.path.basename(fn.replace('\\', '/')), 5) if 'zz' not in fn else None
+        fs, un = E._need_files(hu, [F_('a8.safetensors'), F_('c8.safetensors')]); assert [f['url'] for f in fs] == ['cr://model'] and fs[0]['size'] == len(big) and un == ['c8.safetensors'], (fs, un)
+        assert E._need_files('', [F_('c8.safetensors')])[0][0]['url'].startswith('https'), '3060 自己照舊'
+        try: urllib.request.urlopen(f'http://127.0.0.1:{wp}/api/hwork?get=model&key={key}&folder=vae&name=c8.safetensors'); raise AssertionError('沒有的不可以轉去外面')
+        except urllib.error.HTTPError as ex: assert ex.code == 404
+        # ② 公司網路：名稱認得、按鈕記得；代碼偶爾問不到也不會當成離開
+        take(); assert not E.helper_away() and go(a='wifi', name='Office-5G', on=True)['ok']; take('bb22', 'wifi:office-5g'); assert E.helper_away() and E.net_label() == 'office-5g'; take('', ''); assert E.helper_away(), '同一個位址、代碼問不到：沿用'
+        assert go(a='wifi', name='Office-5G', on=False)['ok'] and not E.helper_away(); assert go(a='corp', on=True)['ok'] and E.helper_away() and E.cfg.get('corp_wifi') == ['office-5g']; take('cc33', 'wifi:OFFICE-5G'); assert E.helper_away(), '公司另一台基地台'
+        E.cfg.set('corp_wifi', []); E.cfg.set('corp_nets', []); take('dd44', 'lan:網路'); go(a='corp', on=True); assert E.cfg.get('corp_wifi') == [] and E.helper_away(), '有線的名稱不記'; E.cfg.set('corp_nets', []); E.corp_wifi('公司'); take('ee', 'wifi:公司')
+        # ③ 小的照抓、大的擱置、放行帶限速
+        x = lambda n, g: {'url': 'cr://model', 'folder': 'vae', 'name': n, 'size': int(g * GB)}
+        E.helper_dl(hu, [x('s1.safetensors', 2.9)], wf='小的'); J = take('ee', 'wifi:公司'); assert J['kind'] == 'download' and J['rate'] == 0; E.hwork_report(key, J['id'], {'state': 'done', 'done': 1})
+        r = E.helper_dl(hu, [x('b1.safetensors', 2), x('b2.safetensors', 2)], wf='大的'); assert take('ee', 'wifi:公司') == {}; f = feed()[-1]; assert f['away'] and f['net'] == '公司' and f['gb'] == 3 and f['wf'] == '大的' and f['size'] == 4 * GB, f
+        assert not go(a='dlgo', url=hu, id=r['id'], rate='abc')['ok'] and not go(a='dlgo', url=hu, id=r['id'], rate=999)['ok'] and go(a='dlgo', url=hu, id=r['id'], rate=1)['ok']; J = take('ee', 'wifi:公司'); assert J['id'] == r['id'] and J['rate'] == 1 and not feed()[-1]['away']
+        assert E.hwork_report(key, r['id'], {'pct': 5, 'done': 0}) == {'ok': True, 'rate': 1.0}; go(a='dlgo', url=hu, id=r['id'], rate=0); assert E.hwork_report(key, r['id'], {'pct': 6})['rate'] == 0, '抓到一半改限速'
+        # ④ 在家抓到一半帶去公司：叫停、擱置、抓好的留著；回家自己接著
+        E.helper_dl_stop(hu); take('h1', 'wifi:我家'); r = E.helper_dl(hu, [x('c1.safetensors', 9)], wf='半路'); J = take('h1', 'wifi:我家'); assert J['id'] == r['id']; net = lambda nw, nn: {'pct': 40, 'done': 0, 'net': {'ip': '10.9.9.9', 'nw': nw, 'nn': nn}}
+        assert 'stop' not in E.hwork_report(key, r['id'], net('h1', 'wifi:我家')) and E.hwork_report(key, r['id'], net('ee', 'wifi:公司'))['stop'] and feed()[-1]['away'] and feed()[-1]['pct'] == 40
+        E._hseen['ip'] = ''; assert take('ee', 'wifi:公司') == {} and take('h1', 'wifi:我家')['id'] == r['id'], '離開公司自己接著'; E.helper_dl_stop(hu)
+        # ⑤ 排隊的工作：擱置的卡 → 放行；3060 沒有 → 先抓到 3060
+        E.gen_q0 = None; (md / 'vae' / 'big8.safetensors').write_bytes(b'x'); E.__dict__.pop('_mloc', None); E.cfg.set('corp_free_gb', 0); mk = lambda n: E._need_mark(hu, 'wf8', [F_(n)], '4080'); nd = lambda: next(z for z in E.need_list() if z['wf'] == 'wf8')
+        take('ee', 'wifi:公司'); assert '擱置' in mk('big8.safetensors') and '公司' in mk('big8.safetensors'); n = nd(); assert n['state'] == 'hold' and n['away'] and n['net'] == '公司', n
+        q = call('/api/models', {'a': 'need', 'm': hu, 'wf': 'wf8', 'op': 'go', 'rate': 2}, tok=tok); assert q['ok'], q; mk('big8.safetensors'); n = nd(); assert n['state'] == 'dl' and n['rate'] == 2 and not n['away'], n; assert take('ee', 'wifi:公司')['rate'] == 2
+        call('/api/models', {'a': 'need', 'm': hu, 'wf': 'wf8', 'op': 'rate', 'rate': 5}, tok=tok); mk('big8.safetensors'); assert nd()['rate'] == 5; assert not [z for z in feed() if z['wf'] == 'wf8'], '有工作在等的不重複列'
+        E.helper_dl_stop(hu); E.need.clear(); assert '3060 也沒有' in mk('c8.safetensors'); n = nd(); assert n['via']['n'] == 1 and n['state'] == 'cant', n; got = []; da0, E.dl_add = E.dl_add, lambda L: got.extend(L)
+        assert call('/api/models', {'a': 'need', 'm': hu, 'wf': 'wf8', 'op': 'via'}, tok=tok)['ok'] and got == ['sub\\c8.safetensors']; E.dl_add = da0; assert '3060 也不知道' in (mk('zz.safetensors') and call('/api/models', {'a': 'need', 'm': hu, 'wf': 'wf8', 'op': 'via'}, tok=tok)['message']); E.need.clear()
+        # ⑥ 真的抓一次（真的小程式、真的網頁服務）：限速有效、子資料夾裡已經有的不重抓、內容一樣、抓完通知
+        E.cfg.set('corp_free_gb', 3); (hm / 'vae' / 'old').mkdir(parents=True); (hm / 'vae' / 'old' / 'b8.safetensors').write_bytes(b'mine'); take('h1', 'wifi:我家')
+        r = E.helper_dl(hu, [{'url': 'cr://model', 'folder': 'vae', 'name': n_, 'size': len(big)} for n_ in ('a8.safetensors', 'b8.safetensors')], wf='真的', allow=True, rate=2); J = take('h1', 'wifi:我家'); t = time.time(); H.do_job(A, str(hm), J); dt = time.time() - t
+        assert (hm / 'vae' / 'a8.safetensors').read_bytes() == big and not (hm / 'vae' / 'b8.safetensors').exists() and dt > 1.2, dt; f = feed()[-1]; assert f['state'] == 'done' and f['wf'] == '真的', f
+        # ⑦ 一鍵清理：很久沒用＋拿得回來的才幫忙勾；正在用的不能刪；3060 不幫忙勾
+        now = time.time(); fl = lambda n, on, used=(): {'name': n, 'kind': 'vae', 'path': '', 'size': 5, 't': 0, 'used': list(used), 'on': on, 'pend': [], 'known': True}; ma0 = E.mdl_all; mb0 = E._mdl_busy
+        E.mdl_all = lambda: {'files': [fl('a8.safetensors', ['', hu]), fl('b8.safetensors', ['', hu]), fl('only.safetensors', [hu]), fl('big8.safetensors', ['', hu])], 'hs': [{'id': hu, 'online': True}], 'ms': [{'id': '', 'name': '3060'}, {'id': hu, 'name': '4080'}], 'lok': True}; E._mdl_busy = lambda b, m: [1] if b == 'big8.safetensors' else []
+        E._hj()[hu][-1]['files'] = [{'name': 'a8.safetensors'}]; P = {z['name']: z for z in call('/api/mdl', {'a': 'cplan', 'm': hu, 'days': 14}, tok=tok)['files']}; assert {k for k, z in P.items() if z['tick']} == {'b8.safetensors'} and P['only.safetensors']['back'] == '' and P['big8.safetensors']['busy'], P
+        assert not any(z['tick'] for z in E.clean_plan('')['files']); r = call('/api/mdl', {'a': 'cdo', 'm': hu, 'files': [P['b8.safetensors'], P['big8.safetensors']]}, tok=tok); assert r['ok'] and '跳過 1 個' in r['message'], r; J = take('h1', 'wifi:我家'); assert J['kind'] == 'delete' and [z['name'] for z in J['files']] == ['b8.safetensors'], J
+        E.mdl_all = ma0; E._mdl_busy = mb0
+        # ⑦之二 ℹ 詳細資料：圖檔裡有存就用真的那一份；沒有就照紀錄重組
+        import zlib, struct, comfy
+        ap = {'1': {'class_type': 'UNETLoader', 'inputs': {'unet_name': 'qwen\\main8.safetensors'}}, '2': {'class_type': 'LoraLoaderModelOnly', 'inputs': {'model': ['1', 0], 'lora_name': 'fast8.safetensors', 'strength_model': 0.8}}, '3': {'class_type': 'PrimitiveInt', 'inputs': {'value': 8}},
+              '4': {'class_type': 'CLIPTextEncode', 'inputs': {'text': '三隻手', 'clip': ['9', 0]}}, '5': {'class_type': 'CLIPTextEncode', 'inputs': {'text': '紅衣服', 'clip': ['9', 0]}}, '6': {'class_type': 'KSampler', 'inputs': {'model': ['2', 0], 'positive': ['5', 0], 'negative': ['4', 0], 'steps': ['3', 0], 'cfg': 1.0, 'seed': 987654321012345678, 'sampler_name': 'euler', 'scheduler': 'simple'}}, '9': {'class_type': 'CLIPLoader', 'inputs': {'clip_name': 'te8.safetensors'}}}
+        pn = F.png(40, 24); ck = lambda t, dd: struct.pack('>I', len(dd)) + t + dd + struct.pack('>I', zlib.crc32(t + dd)); (E.data / 'outputs').mkdir(exist_ok=True); (E.data / 'outputs/inf8.png').write_bytes(pn[:33] + ck(b'tEXt', b'prompt\0' + json.dumps(ap).encode()) + pn[33:])
+        (E.data / 'outputs/inf8b.png').write_bytes(pn); wn = '兩張圖合併（Qwen 2.1 省顯存）'; add = lambda nm: E.db.x("INSERT INTO gen_jobs(t,t1,wf,prompt,state,outs,run_s,mach) VALUES(?,?,?,?,'done',?,12,?)", (now, now, wn, '紅衣服', json.dumps([nm]), hu)); add('outputs/inf8.png'); add('outputs/inf8b.png'); b8, a8 = [z['id'] for z in E.db.q('SELECT id FROM gen_jobs ORDER BY id DESC LIMIT 2')]
+        g = call(f'/api/gen_info?id={a8}&nodes=1', tok=tok); assert g['real'] and (g['w'], g['h']) == (40, 24) and g['neg'] == '三隻手' and g['set']['steps'] == [8] and g['set']['cfg'] == [1.0] and g['set']['seed'] == ['987654321012345678'] and g['mach'] == '4080', g
+        assert [(z['kind'], z['file'], z['str']) for z in g['models']] == [('主模型', 'main8.safetensors', None), ('LoRA', 'fast8.safetensors', 0.8), ('文字模型', 'te8.safetensors', None)] and len(g['nodes']) == 7, g['models']
+        g = call(f'/api/gen_info?id={b8}', tok=tok); assert g['ok'] and not g['real'] and g['models'] and g['set'].get('steps') and 'nodes' not in g, g; assert not call('/api/gen_info?id=99999999', tok=tok)['ok']; E.db.x('DELETE FROM gen_jobs WHERE id IN (?,?)', (a8, b8))
+        # ⑧ 多填的資料夾：不像模型資料夾的不收
+        ex = pathlib.Path(tempfile.mkdtemp()); assert not go(a='srcdir', path=str(ex))['ok']; (ex / 'loras').mkdir(); (ex / 'loras' / 'q8.safetensors').write_bytes(b'1'); assert go(a='srcdir', path=str(ex))['ok'] and E.mdl_local('q8.safetensors', 'loras'); assert go(a='srcdir', path='')['ok']
+        g = call('/api/helpers', tok=tok); assert g['src']['only'] and g['dlh']['nn'] == '我家', g['src']; print('    ✔ 📥 4080 只跟 3060 拿模型：公司擱置、放行限速、半路換網路、抓完通知、一鍵清理')
+    finally:
+        E.model_src = ms0; E.__dict__.pop('mdl_dirs', None); E.__dict__.pop('_mloc', None); [E.cfg.set(k, v) for k, v in keep.items()]; E._hj().clear(); E._hj().update(hj0); E.need.clear(); E.need.update(need0); E._hseen = hs0 or {}
 
 
 def t_hdl(E, call, tok, wp):

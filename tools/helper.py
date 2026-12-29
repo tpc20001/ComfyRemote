@@ -7,7 +7,7 @@
 # ・之後會跟著 3060 的 ComfyRemote 自己更新，不用再手動換這個檔。
 # 只用 Python 內建的東西，不用另外裝套件。用法（整行在手機「🖥 兩台GPU」頁最下面，一鍵複製）：
 #   .\python_embeded\python.exe -s helper.py --cr <3060 的 ComfyRemote 網址> --key <通關密語>
-VER = '0.5.04'
+VER = '0.5.08'
 import argparse, hashlib, io, json, os, re, shutil, socket, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, zipfile
 
 UA = 'ComfyRemote-helper/' + VER
@@ -109,6 +109,9 @@ CAP = 80 * MB            # 寫硬碟最快每秒多少（共用規則：搬檔�
 STEP = 64 * MB           # 每寫這麼多就真的寫進硬碟一次，順便看硬碟有沒有變慢
 
 
+LIM = {'v': 0.0}          # V0.5.08 你在手機放行時選的限速（每秒幾 MB；0＝不限）。抓到一半也改得動
+
+
 class Slow:
     """每寫一塊叫一次：照上限放慢；硬碟明顯變慢（每秒不到 20 MB）就停下來休息，越來越久、最多 60 秒."""
     def __init__(self): self.t = time.time(); self.n = 0; self.un = 0; self.bad = 0
@@ -120,7 +123,7 @@ class Slow:
             if dt > 1 and un / dt < 20 * MB:
                 self.bad += 1; z = min(60, 5 * 2 ** (self.bad - 1)); log(f'硬碟變慢，先休息 {z} 秒再接著下載'); time.sleep(z); self.t = time.time(); self.n = 0
             else: self.bad = 0
-        z = self.n / CAP - (time.time() - self.t)
+        z = self.n / (min(CAP, LIM['v'] * MB) if LIM['v'] > 0 else CAP) - (time.time() - self.t)
         if z > 0: time.sleep(min(z, 5))
         if time.time() - self.t > 3: self.t = time.time(); self.n = 0
 
@@ -171,15 +174,29 @@ def fetch(url, dest, on_prog, hint=0):
     return have
 
 
+def have_model(models, folder, name):
+    """這台已經有這個模型了嗎（子資料夾、新舊兩種資料夾名字都看）。有就不用再抓一份."""
+    for fd in (folder,) + ALIAS.get(folder, ()):
+        for d, _s, L in os.walk(os.path.join(models, fd)):
+            for x in L:
+                if x.lower() == name.lower(): return os.path.join(d, x)
+    return ''
+
+
+def net_info(): return {'ip': lan_ip(), 'nw': net_id(), 'nn': net_name()}
+
+
 def do_job(a, models, job):
+    LIM['v'] = float(job.get('rate') or 0)
     files = [f for f in (job.get('files') or []) if isinstance(f, dict)]; jid = str(job.get('id')); n = len(files)
     log(f'拿到下載工作：共 {n} 個檔')
     sizes = [int(f.get('size') or 0) for f in files]; bad = []
     st = {'stop': False, 'end': False, 'data': None, 'ver': 0}
 
     def send(data, timeout=10):
-        r = api(a.cr, '/api/hwork', data={'key': a.key, 'id': jid, 'data': data}, timeout=timeout)
+        r = api(a.cr, '/api/hwork', data={'key': a.key, 'id': jid, 'data': dict(data, net=net_info())}, timeout=timeout)   # 順便說現在在哪個網路：抓到一半帶去公司，3060 會叫停
         if r.get('stop'): st['stop'] = True
+        if 'rate' in r: LIM['v'] = float(r['rate'] or 0)
         if r.get('ctl'): threading.Thread(target=do_ctl, args=(a, r['ctl']), daemon=True).start()   # 正在下載也叫得動
 
     def say(data): st['data'] = data; st['ver'] += 1      # 進度交給背景那條線去報，下載不會被回報卡住
@@ -207,8 +224,9 @@ def do_job(a, models, job):
             dest = os.path.join(models, folder, name)
             if os.path.commonpath([os.path.abspath(models), os.path.abspath(dest)]) != os.path.abspath(models):
                 bad.append((name, '路徑不對，不下載', True)); continue
-            if os.path.isfile(dest):
-                sizes[i] = os.path.getsize(dest); log(f'[{i + 1}/{n}] 已經有了，跳過：{name}')
+            old = dest if os.path.isfile(dest) else have_model(models, folder, name)
+            if old:
+                sizes[i] = os.path.getsize(old); log(f'[{i + 1}/{n}] 已經有了，跳過：{name}')
                 say({'done': i + 1, 'total': n, 'now': f'{name}（已經有了）', 'pct': pct_all(i, sizes[i])}); continue
             log(f'[{i + 1}/{n}] 下載 {name} → models/{folder}'); tries = 0; shown = [0.0]
             while True:
@@ -241,7 +259,7 @@ def do_job(a, models, job):
         else:
             log('這個下載工作全部做完了'); final = {'state': 'done', 'done': n, 'total': n, 'now': '全部好了', 'pct': 100}
     except Stop:
-        log('3060 那邊按了停止。抓到一半的檔留著，下次會接著抓。')
+        log('3060 那邊叫停（你按了停止，或這個網路先不抓）。抓到一半的檔留著，下次會接著抓。')
     finally:
         awake(False); st['end'] = True; th.join(timeout=15)
     for _ in range(6):                                       # 最後結果一定要報到（3060 剛好在重開就多試幾次）
@@ -328,12 +346,12 @@ def lan_ip():
     except OSError: return ''
 
 
-_NET = {'t': 0.0, 'v': ''}
+_NET = {'t': 0.0, 'v': ''}; _NAME = {'t': 0.0, 'k': '', 'v': ''}
 
 
 def net_id():
     """現在連的是哪個網路：路由器的硬體位址算成的一串代碼（看不出原本是什麼）。3060 用它認「這裡是公司」。問不到就空白，改用區網位址。"""
-    if time.time() - _NET['t'] < 60: return _NET['v']
+    if time.time() - _NET['t'] < 15: return _NET['v']
     v = ''
     if os.name == 'nt':
         try:
@@ -341,6 +359,22 @@ def net_id():
             v = net_parse(run('route', 'print', '-4', '0.0.0.0'), run('arp', '-a'), lan_ip())
         except Exception: v = ''
     _NET.update(t=time.time(), v=v); return v
+
+
+def net_name():
+    """V0.5.08 現在連的網路叫什麼（Wi-Fi 名稱），手機上才寫得出「連到哪裡」。前面加 wifi: 或 lan:。換網路才重問；問不到就空白。只回報給你自己的 3060。"""
+    ip = lan_ip(); k = ip + _NET['v']
+    if os.name != 'nt' or not re.fullmatch(r'\d+\.\d+\.\d+\.\d+', ip): return ''
+    if k == _NAME['k'] and time.time() - _NAME['t'] < (600 if _NAME['v'] else 60): return _NAME['v']
+    v = ''
+    try:
+        ps = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8;$i=(Get-NetIPAddress -IPAddress '%s').InterfaceIndex;"
+              "$m=(Get-NetAdapter -InterfaceIndex $i).PhysicalMediaType;$n=(Get-NetConnectionProfile -InterfaceIndex $i).Name;\"$m|$n\"") % ip
+        r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps], capture_output=True, timeout=20, creationflags=0x08000000)
+        m, _x, n = r.stdout.decode('utf-8', 'replace').strip().partition('|')
+        if n.strip(): v = ('wifi:' if '802.11' in m else 'lan:') + n.strip()[:40]
+    except Exception: v = ''
+    _NAME.update(t=time.time(), k=k, v=v); return v
 
 
 def net_parse(rt, arp, me):
@@ -466,7 +500,7 @@ def main():
     while True:
         try:
             job = api(a.cr, '/api/hwork', q={'key': a.key, 'hv': VER, 'hs': sha, 'host': host, 'nu': 1 if a.updated and a.updated != sha else '',
-                                                 'au': int(bool(auto_path()) and os.path.isfile(auto_path())), 'cu': int(comfy_up()), 'ip': lan_ip(), 'nw': net_id()})   # nu＝更新試過了沒成，先照舊做事
+                                                 'au': int(bool(auto_path()) and os.path.isfile(auto_path())), 'cu': int(comfy_up()), **net_info()})   # nu＝更新試過了沒成，先照舊做事
             if not up: up = True; log('連上 3060 了。這個視窗開著就好，手機那邊按「叫 4080 下載」就會開始。')
             new = job.get('selfupdate') or ''
             if job.get('kind') == 'ctl': do_ctl(a, job.get('op'))

@@ -13,6 +13,7 @@ from pathlib import Path
 from collections import OrderedDict, deque
 
 HERE = Path(__file__).resolve().parent
+DAY_S = 86400
 _HJ_LOCK = threading.Lock()                                               # V0.4.83 幫手下載佇列（好幾條連線同時來問／回報）
 if str(HERE) not in sys.path: sys.path.insert(0, str(HERE))
 import comfy  # noqa: E402
@@ -2058,22 +2059,66 @@ class Engine:
         """這個下載工作還會繼續嗎（排隊中、下載中、或失敗了但還會自動再試）."""
         return j.get('state') in ('wait', 'run') or (j.get('state') == 'fail' and not j.get('final') and int(j.get('tries') or 0) < self.HJ_RETRY)
 
-    def helper_dl(self, url, files):
+    def helper_dl(self, url, files, wf='', allow=False, rate=0):
         """叫某台幫手下載這些模型檔。files=[{url,folder,name,size}]。排進那台幫手的下載佇列，等它來拿。V0.4.79
         回 {'id','n':新排了幾個,'dup':已經在排／下載中的有幾個}。照片／影片一律不經過這裡，這只是叫 4080 自己連外網把模型抓到它自己硬碟。"""
         url = str(url or ''); files = [f for f in (files or []) if isinstance(f, dict) and f.get('url') and f.get('folder') and f.get('name')]
-        if not files: raise comfy.ComfyError('沒有可下載的（這些模型 CR 不知道網址，請在 4080 的 ComfyUI 範本頁按「全部下載」）')
+        if not files: raise comfy.ComfyError('沒有可下載的（這些模型 3060 沒有，也不知道去哪抓）')
         with _HJ_LOCK:
-            Q = self._hj().setdefault(url, [])
+            Q = self._hj().setdefault(url, []); nm = {f['name'] for f in files}
+            for j in Q:                                                       # 已經排著（多半是擱置中）的：你現在放行了，一起放
+                if allow and self._hj_live(j) and (j.get('kind') or 'download') == 'download' and any(f.get('name') in nm for f in j['files']): j.update(allow=True, rate=rate)
             self._hj_drop(Q, {f['name'] for f in files}, 'delete')
             busy = {f.get('name') for j in Q if self._hj_live(j) and (j.get('kind') or 'download') == 'download' for f in j.get('files') or []}
             new = [f for f in files if f['name'] not in busy]
-            if not new: return {'id': '', 'n': 0, 'dup': len(files)}
+            if not new: self._hj_save(); return {'id': '', 'n': 0, 'dup': len(files)}
             jid = f'{int(time.time())}{len(Q)}'
             Q.append({'id': jid, 'kind': 'download', 'files': [{'url': f['url'], 'folder': f['folder'], 'name': f['name'], 'size': int(f.get('size') or 0)} for f in new],
-                      'state': 'wait', 'done': 0, 'total': len(new), 'now': '', 'pct': 0, 'err': '', 'tries': 0, 't': time.time()})
+                      'state': 'wait', 'done': 0, 'total': len(new), 'now': '', 'pct': 0, 'err': '', 'tries': 0, 't': time.time(), 'wf': str(wf or ''), 'allow': bool(allow), 'rate': rate})
             self._hj_save()
         return {'id': jid, 'n': len(new), 'dup': len(files) - len(new)}
+
+    # ---- V0.5.08 🏢 帶去公司：加起來超過 3 GB 的模型先擱置，等你放行（放行可以限速）。抓到一半才換到公司的網路也一樣，抓好的留著
+    def corp_gb(self):
+        try: return max(0.0, float(self.cfg.get('corp_free_gb', 3)))
+        except Exception: return 3.0
+
+    def _hj_size(self, j):
+        """這個下載工作還沒抓的加起來多大；有不知道多大的當作很大."""
+        F = (j.get('files') or [])[int(j.get('done') or 0):]
+        return float('inf') if any(not int(f.get('size') or 0) for f in F) else sum(int(f['size']) for f in F)
+
+    def _hj_away(self, j):
+        return (j.get('kind') or 'download') == 'download' and not j.get('allow') and self.helper_away() and self._hj_size(j) > self.corp_gb() * 1e9
+
+    @staticmethod
+    def dl_mb(v):
+        """手機填的限速（每秒幾 MB）；0 或空白＝不限."""
+        try: v = float(v or 0)
+        except (TypeError, ValueError): raise comfy.ComfyError('限速要填數字，例如 1')
+        if not 0 <= v <= 80: raise comfy.ComfyError('限速填 0 到 80（0＝不限）')
+        return v
+
+    def helper_dl_go(self, url, jid, rate=0):
+        """放行一個擱置的下載／改限速（抓到一半也可以改）."""
+        rate = self.dl_mb(rate)
+        with _HJ_LOCK:
+            j = next((j for j in self._hj().get(str(url or '')) or [] if j['id'] == str(jid) and self._hj_live(j)), None)
+            if j is None: raise comfy.ComfyError('這個下載已經結束了')
+            j.update(allow=True, rate=rate); self._hj_save()
+        self.log.w(f'⬇ 幫手下載 #{jid}：你放行了' + (f'，限速每秒 {rate:g} MB' if rate else '，不限速')); return '放行了' + (f'，每秒最多 {rate:g} MB' if rate else '，不限速')
+
+    def helper_feed(self):
+        """Comfy 主頁要的：不是「排隊的工作在等」的那些下載（你按「讓 4080 拿模型」的），和一天內抓完的."""
+        out = []; now = time.time(); cov = {(k[0], f['name']) for k, e in list(self.need.items()) for f in e.get('files') or []}; on = self.helper_seen()['on']
+        for u in self._helper_urls():
+            J = {x['id']: x for x in self.helper_jobs(u)}
+            for j in (self._hj().get(u) or [])[-10:]:
+                if (j.get('kind') or 'download') != 'download' or j['id'] not in J: continue
+                dn = j.get('state') == 'done' and j.get('wf') and now - float(j.get('t') or 0) < DAY_S
+                if not dn and (not (self._hj_live(j) or j.get('state') == 'fail') or all((u, f['name']) in cov for f in j['files'])): continue
+                out.append(dict(J[j['id']], url=u, on=on))
+        return out[-6:]
 
     def _hdl_held(self, url):
         """這台幫手自己的下載，在效能調度被按了「先停」嗎（dl_model_4080）."""
@@ -2099,6 +2144,7 @@ class Engine:
             d['retry'] = j.get('state') == 'fail' and self._hj_live(j)        # 失敗了，但小程式下次來問會自動再試
             d['quiet'] = int(now - float(j.get('t') or now)) if j.get('state') == 'run' else 0   # 「下載中」多久沒消息了
             d['held'] = hd and j.get('kind') != 'delete' and self._hj_live(j)
+            d.update(wf=j.get('wf') or '', rate=j.get('rate') or 0, size=sum(int(f.get('size') or 0) for f in j.get('files') or []), away=self._hj_live(j) and self._hj_away(j)); d['net'] = self.net_label() if d['away'] else ''; d['gb'] = self.corp_gb()
             out.append(d)
         return out
 
@@ -2107,7 +2153,7 @@ class Engine:
         s = self.__dict__.get('_hseen') or {}; hs = self.helper_src() or {}
         age = time.time() - float(s.get('t') or 0) if s.get('t') else None
         return {'on': age is not None and age < 45, 'age': None if age is None else int(age), 'ver': s.get('ver') or '', 'host': s.get('host') or '',
-                'old': bool(s.get('t')) and not s.get('ver'), 'cur': hs.get('ver') or '', 'au': s.get('au') or '', 'cu': s.get('cu') or '', 'corp': self.helper_away(), 'net': bool(self._hnet()), 'cl': {'left': len(self._hclean()['q']), 'n': self._hclean().get('n') or 0, 't': self._hclean().get('t') or 0, 'err': self._hclean().get('err') or ''},
+                'old': bool(s.get('t')) and not s.get('ver'), 'cur': hs.get('ver') or '', 'au': s.get('au') or '', 'cu': s.get('cu') or '', 'corp': self.helper_away(), 'net': bool(self._hnet()), 'nn': (s.get('nn') or '').partition(':')[2], 'cl': {'left': len(self._hclean()['q']), 'n': self._hclean().get('n') or 0, 't': self._hclean().get('t') or 0, 'err': self._hclean().get('err') or ''},
                 'ctl': {k: c.get(k) for k in ('op', 'st', 'msg')} if (c := self.__dict__.get('_hctl') or {}) and time.time() - c['t'] < 180 else None}
 
     def helper_src(self):
@@ -2189,20 +2235,37 @@ class Engine:
         s = self.__dict__.get('_hseen') or {}; ip = s.get('ip') or ''
         return s.get('nw') or ('ip:' + ip.rsplit('.', 1)[0] if ip.count('.') == 3 else '')
 
+    def _net_seen(self, ip, nw, nn):
+        """小程式說它現在在哪個網路。代碼偶爾問不到：位址沒變就沿用上一次的（不然會被當成離開公司）."""
+        s = self.__dict__.setdefault('_hseen', {}); ip = str(ip or '')[:40]; nw = re.sub(r'[^0-9a-f]', '', str(nw or ''))[:16]; nn = re.sub(r'[\x00-\x1f<>]', '', str(nn or ''))[:48]
+        if ip and ip == s.get('ip'): nw = nw or s.get('nw') or ''; nn = nn or s.get('nn') or ''
+        s.update(ip=ip, nw=nw, nn=nn)
+
+    def net_label(self):
+        return ((self.__dict__.get('_hseen') or {}).get('nn') or '').partition(':')[2] or '公司的網路'
+
+    def corp_wifi(self, name, on=True):
+        """公司的 Wi-Fi 名稱：可以先打好，4080 一連上就認得."""
+        name = str(name or '').strip()[:40]
+        if not name: raise comfy.ComfyError('沒有填名稱')
+        L = [x for x in (self.cfg.get('corp_wifi') or []) if x.casefold() != name.casefold()]; self.cfg.set('corp_wifi', (L + [name] if on else L)[-20:])
+        return f'記住了：4080 連到「{name}」就當作在公司' if on else f'拿掉了「{name}」'
+
     def helper_corp(self, on):
-        n = self._hnet()
+        n = self._hnet(); k, _x, nn = ((self.__dict__.get('_hseen') or {}).get('nn') or '').partition(':')
         if not n or not self.helper_seen()['on']: raise comfy.ComfyError('4080 的下載小程式沒連上，不知道它現在在哪個網路。先在 4080 開 run_dl_helper.bat')
         L = [x for x in (self.cfg.get('corp_nets') or []) if x != n]; self.cfg.set('corp_nets', (L + [n] if on else L)[-20:])
+        if nn and (k == 'wifi' or not on): self.corp_wifi(nn, on)              # 公司常有好幾台基地台：名稱也一起記。有線網路的名稱大家都叫「網路」，不記
         self.log.w('🏢 4080 現在的網路' + ('記成公司：大檔不自動下載' if on else '不是公司：全速'))
-        return '記住了：4080 在這個網路就省著用，大檔不自動下載。離開就自動恢復全速。' if on else '好，這個網路不算公司，全速'
+        return f'記住了：4080 在這個網路，超過 {self.corp_gb():g} GB 的模型先擱置，等你放行。離開就自動接著抓。' if on else '好，這個網路不算公司，全速'
 
-    def hwork_take(self, key, hv='', hs='', host='', nu='', au='', cu='', ip='', nw=''):
+    def hwork_take(self, key, hv='', hs='', host='', nu='', au='', cu='', ip='', nw='', nn=''):
         """幫手小程式來拿工作（它會一直來問）。對密語，給它一個要做的下載工作。V0.4.79
         V0.4.83：① 舊版小程式（不報版本的 V0.4.79）不給工作——它在連線中途斷掉時會把沒抓完的檔當成完成，要先換成新的。
         ② 內容跟這邊自帶的不一樣 → 先叫它自己更新（更新不成它會帶 nu=1 來，那就照樣給工作）。
         ③ 下載中卻很久沒回報的（小程式關過、斷線過）、失敗了還能再試的，也會再交給它（它會跳過抓好的、從斷的地方接著）。"""
         if not key or key != self.helper_key(): raise comfy.ComfyError('密語不對')
-        now = time.time(); self._hseen = {'t': now, 'ver': str(hv or '')[:20], 'host': str(host or '')[:60], 'au': str(au or '')[:1], 'cu': str(cu or '')[:1], 'ip': str(ip or '')[:40], 'nw': re.sub(r'[^0-9a-f]', '', str(nw or ''))[:16]}
+        now = time.time(); hs0 = self.__dict__.get('_hseen') or {}; self._hseen = {'ip': hs0.get('ip'), 'nw': hs0.get('nw'), 'nn': hs0.get('nn'), 't': now, 'ver': str(hv or '')[:20], 'host': str(host or '')[:60], 'au': str(au or '')[:1], 'cu': str(cu or '')[:1]}; self._net_seen(ip, nw, nn)
         if not hv: return {}
         src = self.helper_src()
         if hs and src and src['sha'][:16] != str(hs)[:16] and not nu: return {'selfupdate': src['sha'][:16], 'ver': src['ver']}
@@ -2217,15 +2280,19 @@ class Engine:
                     again = (st == 'run' and age > self.HJ_STALE) or (st == 'fail' and self._hj_live(j) and age > min(300, 30 * (n + 1)))
                     if j.get('kind') == 'delete' and [int(x) for x in re.findall(r'\d+', str(hv))[:3]] < [0, 4, 88]: continue   # 舊的小程式不會刪檔
                     if j.get('kind') != 'delete' and self._hdl_held(url): continue   # V0.4.93 🚦 效能調度按了「先停」：放行後才交給它
+                    if (st == 'wait' or again) and self._hj_away(j):
+                        if not j.get('awlog'): j['awlog'] = True; self.log.w(f'🏢 幫手下載 #{j["id"]}：4080 在公司的網路，先擱置，等放行')
+                        continue
                     if st == 'wait' or again:
                         if again: j['tries'] = n + 1; j['err'] = ''; self.log.w(f'⬇ 幫手下載 #{j["id"]}：{"失敗過" if st == "fail" else "中斷過"}，再交給小程式接著抓（第 {n + 1} 次）')
                         j['state'] = 'run'; j['t'] = now; j.pop('held', None); self._hj_save()
-                        return {'id': j['id'], 'from': url, 'kind': j.get('kind') or 'download', 'files': j['files']}
+                        return {'id': j['id'], 'from': url, 'kind': j.get('kind') or 'download', 'files': j['files'], 'rate': j.get('rate') or 0}
         return {}
 
     def helper_away(self):
         """4080 現在是不是在公司的網路。V0.5.03：只認你按過「這裡是公司」的（V0.5.02 是「不在家就算」，連手機熱點都被擋）。問不到就當不是."""
-        return self._hnet() in (self.cfg.get('corp_nets') or [])
+        nn = ((self.__dict__.get('_hseen') or {}).get('nn') or '').partition(':')[2].casefold()
+        return self._hnet() in (self.cfg.get('corp_nets') or []) or bool(nn and nn in {str(x).casefold() for x in self.cfg.get('corp_wifi') or []})
 
     CTL = {'open': '打開 ComfyUI', 'auto_on': '開機自己啟動', 'auto_off': '取消開機自己啟動', 'cnaux': '安裝抓骨架的節點'}
 
@@ -2254,6 +2321,7 @@ class Engine:
 
     def _hwork_report(self, key, jid, data):
         data = data if isinstance(data, dict) else {}; now = time.time(); self.__dict__.setdefault('_hseen', {})['t'] = now
+        if isinstance(data.get('net'), dict): self._net_seen(*(data['net'].get(k) for k in ('ip', 'nw', 'nn')))
         with _HJ_LOCK:
             for u_, Q in self._hj().items():
                 for j in Q:
@@ -2264,6 +2332,11 @@ class Engine:
                         if data.get('pct') is not None: j['pct'] = data['pct']
                         if data.get('done') is not None: j['done'] = data['done']
                         j.update(state='wait', held=True, t=now); self._hj_save(); return {'ok': True, 'stop': True}
+                    if data.get('state') != 'done' and not data.get('err') and self._hj_away(dict(j, done=data.get('done', j.get('done')))):   # 🏢 抓到一半帶去公司了：停手、放回排隊。放行或離開公司，從斷的地方接著
+                        self.log.w(f'🏢 幫手下載 #{j["id"]}：4080 換到公司的網路，抓到一半的先擱置')
+                        for f in ('pct', 'done'):
+                            if data.get(f) is not None: j[f] = data[f]
+                        j.update(state='wait', t=now, awlog=True); self._hj_save(); return {'ok': True, 'stop': True}
                     old = (j.get('state'), j.get('done'))
                     for f in ('done', 'total', 'now', 'pct'):
                         if data.get(f) is not None: j[f] = data[f]
@@ -2278,7 +2351,7 @@ class Engine:
                         self._hj_save()
                         if j['state'] in ('done', 'fail'): self.log.w(('🧩 幫手刪模型' if j.get('kind') == 'delete' else '⬇ 幫手下載') + f' #{j["id"]}：' + ('全部好了' if j['state'] == 'done' else f'失敗：{j["err"]}'))
                         if j['state'] == 'done': self.__dict__.get('_hcan', {}).clear()   # 模型到齊了：「幫手跑不跑得了」要重新問
-                    return {'ok': True}
+                    return {'ok': True, 'rate': j.get('rate') or 0}
         return {'ok': False, 'gone': True}
 
     def helper_missing_src(self, h, wf):
@@ -2286,6 +2359,10 @@ class Engine:
         model_src 回的是 (資料夾, 網址, 大小)，不是 dict —— V0.4.79 把它當 dict 用，一按就 AttributeError（V0.4.83 修）。
         檔名一律只留最後一段（跟這台自己下載的放法一樣：放在那個模型資料夾的最上層）。"""
         can = self.helper_can(h, wf, force=True); ok, unknown = [], []
+        if self.h_only():                                                     # V0.5.08 只跟 3060 拿。那台的 ComfyUI 沒開就全部交代，它已經有的會自己跳過
+            miss = [m for m in self.gen_models(wf)] if can.get('err') else can.get('miss') or []
+            fs, unk = self._need_files(h['url'], [{'file': m['file'], 'folder': m.get('folder') or '', 'size': m.get('size') or 0} for m in miss])
+            return [{k: f[k] for k in ('url', 'folder', 'name', 'size')} for f in fs], unk
         if can.get('err'): raise comfy.ComfyError('問不到幫手還缺什麼：' + str(can['err']))
         for m in can.get('miss') or []:
             src = self.model_src(m['file']); url = str(src[1] or '') if src and len(src) > 1 else ''
@@ -2392,6 +2469,8 @@ class Engine:
             D = self.mdl_dirs()
             if D: self.cfg.get('mdl_dirs_last') == D or self.cfg.set('mdl_dirs_last', D)
             else: D = self.cfg.get('mdl_dirs_last') or {}                       # ComfyUI 沒開：用上次問到的位置
+            X = str(self.cfg.get('mdl_extra') or '')                             # V0.5.08 你自己多填的 models 資料夾
+            if X: D = {k: list(D.get(k) or []) + ([os.path.join(X, k)] if os.path.isdir(os.path.join(X, k)) else []) for k in self.MDL_FOLDERS}
             for kind, ps in D.items():
                 for root in ps:
                     for d, _s, F in os.walk(root):
@@ -2400,6 +2479,60 @@ class Engine:
             c = self._mloc = (now, M)
         L = c[1].get(os.path.basename(str(name or '').replace('\\', '/')).lower()) or []
         return next((p for k, p in L if k == folder), L[0][1] if L else None)
+
+    def src_dirs(self):
+        """4080 會來拿模型的地方（這台的 models 資料夾）."""
+        out = []
+        if not self.cfg.get('mdl_dirs_last') and self.comfy_status(cached=True)['ok'] and not self.__dict__.get('_sdb'):   # 還沒問過：背景問一次，下次進來就有
+            self._sdb = True; threading.Thread(target=lambda: self.mdl_local(''), name='MdlDirs', daemon=True).start()
+        for ps in (self.cfg.get('mdl_dirs_last') or {}).values():
+            for p in ps: out.append(os.path.dirname(str(p).rstrip('\\/')))
+        return list(dict.fromkeys(out))[:6]
+
+    def src_dir_set(self, p):
+        p = str(p or '').strip().strip('"')
+        if p and not any(os.path.isdir(os.path.join(p, k)) for k in self.MDL_FOLDERS): raise comfy.ComfyError('這個資料夾裡沒有 diffusion_models、vae、loras 這些，不像 ComfyUI 的 models 資料夾')
+        self.cfg.set('mdl_extra', p); self.__dict__.pop('_mloc', None); return '記住了，4080 也會來這裡拿' if p else '拿掉了'
+
+    # ---- V0.5.08 🧹 一鍵清理模型：哪些很久沒用、刪了拿不拿得回來
+    def clean_plan(self, m, days=14):
+        m = str(m or ''); now = time.time(); days = max(1, int(days or 14)); R = self.mdl_all(); hs = next((h for h in R['hs'] if h['id'] == m), None)
+        if m and (hs is None or not hs['online']): raise comfy.ComfyError('那台的 ComfyUI 沒開，看不到它有哪些模型。打開再按一次')
+        if not m and not R['lok']: raise comfy.ComfyError('這台的 ComfyUI 沒開，看不到模型。打開再按一次')
+        use = {}; men = {}
+        for r in self.db.q("SELECT wf, MAX(t1) t FROM gen_jobs WHERE state='done' AND (CASE WHEN COALESCE(mach,'') IN ('','local') THEN '' ELSE mach END)=? GROUP BY wf", (m,)):
+            try: men[r['wf']] = self._wf_mentions(r['wf'])
+            except Exception: continue
+            for b in men[r['wf']]: use[b] = max(use.get(b, 0), float(r['t'] or 0))
+        with _HJ_LOCK:
+            for j in self._hj().get(m) or []:
+                if (j.get('kind') or 'download') == 'download' and (j.get('state') == 'done' or self._hj_live(j)):
+                    for f in j['files']: b = f['name'].lower(); use[b] = max(use.get(b, 0), float(j.get('t') or 0))   # 剛抓來、還沒用過的：不算很久沒用
+        out = []
+        for f in R['files']:
+            if m not in f['on'] or m in f['pend']: continue
+            b = f['name'].lower(); p = self.mdl_local(f['name'], f['kind']) if m else None; t = max(use.get(b, 0), 0 if m else float(f['t'] or 0)); busy = bool(self._mdl_busy(b, m))
+            back = '3060 有，要用再拿' if p else '知道去哪下載' if f['known'] and (not m or not self.h_only()) else ''
+            out.append({'name': f['name'], 'kind': f['kind'], 'path': f['path'] if not m else '', 'size': f['size'] or (os.path.getsize(p) if p else 0), 't': t, 'used': f['used'], 'back': back, 'busy': busy, 'tick': bool(m and back and not busy and now - t > days * 86400)})
+        out.sort(key=lambda x: (not x['tick'], x['t'], -x['size'])); return {'files': out, 'days': days, 'm': m, 'name': next((x['name'] for x in R['ms'] if x['id'] == m), '')}
+
+    def clean_do(self, m, files):
+        """刪你勾的那幾個。正在用的跳過。4080 的一次交代給小程式."""
+        m = str(m or ''); L = [f for f in files or [] if isinstance(f, dict) and f.get('name')][:300]; ok = []; bad = []
+        if not L: raise comfy.ComfyError('沒有勾')
+        if not m:
+            for f in L:
+                try: self.mdl_del_on('', f['name'], f.get('kind') or '', f.get('path') or ''); ok.append(f['name'])
+                except Exception as ex: bad.append(f'{f["name"]}：{ex}')
+            return f'刪掉 {len(ok)} 個' + ('。沒刪成：' + '；'.join(bad[:3]) if bad else '')
+        if m not in self._helper_urls(): raise comfy.ComfyError('找不到這一台')
+        for f in L:
+            b = os.path.basename(str(f['name']).replace('\\', '/'))
+            if not b.lower().endswith(comfy.MODEL_EXT) or f.get('kind') not in self.MDL_FOLDERS: bad.append(b)
+            elif self._mdl_busy(b.lower(), m): bad.append(b + '：正在用')
+            else: ok.append({'folder': f['kind'], 'name': b, 'size': 0})
+        if ok: self.helper_del_files(m, ok); self.log.w(f'🧹 叫幫手清掉 {len(ok)} 個模型')
+        return f'排好刪 {len(ok)} 個' + ('，馬上會刪' if self.helper_seen()['on'] else '，那台的下載小程式打開就會刪') + (f'。跳過 {len(bad)} 個（正在用）' if bad else '')
 
     def model_link(self, fn, url, folder=''):
         """V0.4.94 你自己貼的模型下載連結。只收 Hugging Face（其他網站多半要登入或檔名對不上）."""
@@ -2410,6 +2543,85 @@ class Engine:
         if not u.lower().endswith(comfy.MODEL_EXT): raise comfy.ComfyError('這個連結不是模型檔（結尾要是 .safetensors 這類）')
         if folder not in self.MDL_FOLDERS: raise comfy.ComfyError('不知道這個模型要放哪個資料夾，這一個沒辦法自動下載')
         X = dict(self.cfg.get('model_src_x') or {}); X[b] = [folder, u, 0]; self.cfg.set('model_src_x', X); self.log.w(f'⬇ 記下模型的下載連結：{b}')
+
+    # ---- V0.5.08 ℹ 這張圖怎麼做出來的：模型、尺寸、步數、提示詞、每個節點
+    @staticmethod
+    def _api_nodes(api, pos=None, steps=0):
+        """ComfyUI 收到的那一份 → 畫流程圖用的節點."""
+        N = []
+        for k, v in api.items():
+            if not isinstance(v, dict): continue
+            f = []; L = []
+            for t, x in (v.get('inputs') or {}).items():
+                if comfy.is_link(x):
+                    if str(x[0]) in api: L.append([t, str(x[0]), int(x[1] or 0)])
+                elif pos == (k, t): f.append([t, '（你打的字）', ''])
+                elif isinstance(x, str) and x.lower().endswith(comfy.MODEL_EXT): f.append([t, os.path.basename(x.replace('\\', '/')), 'm'])
+                elif isinstance(x, (str, int, float, bool)): f.append([t, str(x)[:200], ''])
+            N.append({'id': k, 'type': str(v.get('class_type')), 'title': str((v.get('_meta') or {}).get('title') or v.get('class_type')), 'f': f, 'in': L, 'miss': bool(v.get('_missing'))})
+        return N
+
+    @staticmethod
+    def _api_facts(api):
+        """從那一份裡挑出人看得懂的：模型、步數、CFG、取樣、種子、負面提示詞。接線進來的數字會往前找."""
+        def val(x, n=0):
+            while comfy.is_link(x) and n < 12:
+                I = (api.get(str(x[0])) or {}).get('inputs') or {}; n += 1
+                x = next((I[k] for k in ('value', 'int', 'float', 'number', 'noise_seed', 'seed', 'sampler_name', 'text', 'prompt', 'string') if k in I), None)
+            return x
+        def text(x, n=0):
+            """條件（conditioning）往前找到那段字；清成空白的（ZeroOut）就是沒有."""
+            while comfy.is_link(x) and n < 14:
+                v = api.get(str(x[0])) or {}; I = v.get('inputs') or {}; n += 1
+                if 'ZeroOut' in str(v.get('class_type')): return ''
+                t = next((I[k] for k in ('text', 'prompt', 'value', 'string') if k in I), None)
+                if isinstance(t, str): return t
+                x = t if t is not None else next((y for k, y in I.items() if comfy.is_link(y) and k in ('conditioning', 'negative', 'cond')), None)
+            return x if isinstance(x, str) else ''
+        M = []; S = []; neg = ''
+        for v in api.values():
+            if not isinstance(v, dict): continue
+            I = v.get('inputs') or {}; c = str(v.get('class_type') or '')
+            for k, x in I.items():
+                if isinstance(x, str) and x.lower().endswith(comfy.MODEL_EXT):
+                    b = os.path.basename(x.replace('\\', '/')); q = (k + c).lower(); kd = 'LoRA' if 'lora' in q else 'VAE' if 'vae' in q else '文字模型' if 'clip' in q and 'ckpt' not in q or 'text_enc' in q else '放大' if 'upscal' in q else '主模型' if re.search('unet|ckpt|checkpoint|diffusion|model', q) else '其他'
+                    st = val(I.get('strength_model', I.get('strength'))) if kd == 'LoRA' else None
+                    if st == 0 or any(m['file'] == b for m in M): continue
+                    M.append({'kind': kd, 'file': b, 'str': st if isinstance(st, (int, float)) else None})
+            if isinstance(I.get('sigmas'), str): S.append({'steps': len([y for y in I['sigmas'].split(',') if y.strip()]) - 1})   # 加速版直接寫每一步的數字，沒有「步數」那一格
+            if 'noise_seed' in I and not ('steps' in I or 'cfg' in I) and isinstance(sd := val(I['noise_seed']), (int, float)): S.append({'seed': str(int(sd))})
+            if 'steps' in I or 'cfg' in I or 'sampler_name' in I:
+                x = {k: val(I[a]) for k, a in (('steps', 'steps'), ('cfg', 'cfg'), ('sampler', 'sampler_name'), ('sched', 'scheduler'), ('denoise', 'denoise')) if a in I}; x = {k: y for k, y in x.items() if isinstance(y, (int, float, str)) and y != ''}
+                sd = val(I.get('seed', I.get('noise_seed')))
+                if isinstance(sd, (int, float)): x['seed'] = str(int(sd))
+                if x: S.append(x)
+            if not neg and 'negative' in I and ('positive' in I): neg = text(I['negative'])
+        O = {'主模型': 0, 'LoRA': 1, '文字模型': 2, 'VAE': 3}; M.sort(key=lambda m: O.get(m['kind'], 9)); one = {}
+        for x in S:                                                             # 有的流程拆成好幾個節點（步數在這顆、CFG 在那顆）：同一種值只有一個就併在一起
+            for k, y in x.items(): one.setdefault(k, []).append(y)
+        return {'models': M, 'neg': neg.strip()[:2000], 'set': {k: list(dict.fromkeys(y))[:4] for k, y in one.items()}}
+
+    def gen_info(self, jid, out='', nodes=False):
+        """按「ℹ 詳細資料」才問。圖檔裡有存當時真的跑的那一份就用那一份（最準）；沒有（影片、舊的、合成過的）照紀錄重組."""
+        r = self.db.one('SELECT * FROM gen_jobs WHERE id=?', (int(jid),))
+        if r is None: raise comfy.ComfyError('找不到這一筆')
+        d = self._row(r); outs = [o for o in d['outs'] if isinstance(o, str)]; out = out if out in outs else (outs[0] if outs else ''); api = None; real = False; w, h = d.get('out_w') or 0, d.get('out_h') or 0
+        p = self.gen_file(out) if out else None
+        if p and str(p).lower().endswith('.png'):
+            try:
+                b = Path(p).read_bytes(); w, h = int.from_bytes(b[16:20], 'big'), int.from_bytes(b[20:24], 'big'); T = comfy.png_texts(b); a = json.loads(T['prompt']) if T.get('prompt') else None
+                if isinstance(a, dict) and comfy.is_api_format(a): api = a; real = True
+            except Exception: pass
+        if api is None:
+            try:
+                api, A, _n = comfy._build(self.gen_wf_load(d['wf']), d.get('prompt') or '', d.get('neg') or '', '', self._obj_info(None), need_image=False); comfy.apply_params(api, d['params']); api = comfy.fold_switches(api)
+            except Exception: api = {}
+        F = self._api_facts(api); u = str(d.get('mach') or d.get('lane') or ''); NM = {x['id']: x['name'] for x in self.arch_machines()}
+        o = dict(F, id=d['id'], wf=d['wf'], prompt=d.get('prompt') or '', w=w, h=h, in_w=d.get('in_w') or 0, in_h=d.get('in_h') or 0, run_s=d.get('run_s') or 0, dur=d.get('dur') or 0, sec=max(0, d.get('out_s') or 0), t=d.get('t1') or d.get('t') or 0,
+                 mach=NM.get('' if u in ('', 'local') else u) or ('幫手' if u and u != 'local' else '這台'), real=real, n=len(api), brief=d.get('brief') or '')
+        if d.get('neg') and not o['neg']: o['neg'] = d['neg']
+        if nodes: o['nodes'] = self._api_nodes(api)
+        return o
 
     def wf_graph(self, name, params=None):
         """V0.4.97 🔍 流程圖：真的會送出去的那一份（子圖展開、關著的分支拿掉、手機調過的參數套上去）。回節點、連線、用到的模型."""
@@ -3009,7 +3221,7 @@ class Engine:
                 try:
                     if u:
                         fs, un = self.helper_missing_src(H[u], x) if u in H else ([], [])
-                        if fs: q += self.helper_dl(u, fs)['n']
+                        if fs: q += self.helper_dl(u, fs, wf=x)['n']
                         unk += un
                     else:
                         L = [m for m in self.gen_models(x) if not m['ok'] or not self._mdl_here(m['file'])]
@@ -3017,7 +3229,7 @@ class Engine:
                         if k: self.dl_add(k); q += len(k)
                 except Exception as ex: msg.append(f'{x}：{ex}')
             msg.append(('幫手' if u else '這台') + (f'：排好下載 {q} 個模型' if q else '：模型都在，不用下載'))
-            if unk: msg.append('不知道網址、要自己放回去的：' + '、'.join(dict.fromkeys(os.path.basename(z.replace('\\', '/')) for z in unk)))
+            if unk: msg.append(('3060 也沒有，要先在 3060 下載的：' if u and self.h_only() else '不知道網址、要自己放回去的：') + '、'.join(dict.fromkeys(os.path.basename(z.replace('\\', '/')) for z in unk)))
         self.log.w('📦 還原 ' + '、'.join(names) + '：' + '；'.join(msg)); return {'ok': True, 'message': '還原了' + ('：' + '；'.join(msg) if msg else '')}
 
     def arch_touch(self, m, wf):
@@ -4004,11 +4216,18 @@ class Engine:
 
     NEED_MSG = re.compile(r'^(還缺 |還缺模型：|等模型下載完|模型下載失敗|模型排好下載了|這台沒有這個流程的模型)')   # _need_msg 會寫在工作上的那幾句
 
+    def h_only(self): return self.cfg.get('h_src_only', True) is not False     # V0.5.08 4080 缺模型只跟這台拿，不連外面的網站（使用者定的，預設開）
+
     def _need_files(self, m, miss):
         """缺的模型分成「CR 知道去哪下載的」和「不知道的」。幫手那台只收 https（它的小程式只認 https）."""
         files = []; unk = []
         for x in miss:
             fn = str(x['file']); b = os.path.basename(fn.replace('\\', '/')); src = self.model_src(fn); url = str(src[1] or '') if src and len(src) > 1 else ''
+            if m and self.h_only():
+                fd = str(x.get('folder') or (src[0] if src else '') or ''); fd = fd if fd in self.MDL_FOLDERS else str((src[0] if src else '') or ''); p = self.mdl_local(b, fd) if fd in self.MDL_FOLDERS else None
+                if p: files.append({'file': fn, 'name': b, 'folder': fd, 'url': 'cr://model', 'size': os.path.getsize(p)})
+                else: unk.append(b)
+                continue
             if m and '/black-forest-labs/' in url and (src[0] or '') in self.MDL_FOLDERS and self.mdl_local(b, src[0]):   # V0.4.97 要同意授權的：幫手沒有金鑰（也不把金鑰傳出去），這台有就直接跟這台拿
                 files.append({'file': fn, 'name': b, 'folder': src[0], 'url': 'cr://model', 'size': os.path.getsize(self.mdl_local(b, src[0]))}); continue
             if m and '/black-forest-labs/' in url and self.cfg.get('hf_token'):   # V0.5.01 這台也沒有：幫手來問的時候，這台用金鑰換一個臨時下載網址給它（金鑰不出門）
@@ -4063,12 +4282,12 @@ class Engine:
         if on: L.append(k); e['state'] = 'hold'
         if L != L0: self.cfg.set('need_hold', L)
 
-    def _need_go(self, e, auto=True):
+    def _need_go(self, e, auto=True, allow=None, rate=0):
         """開始下載這一筆缺的模型（auto＝倒數完自己來；False＝你按了「下載」）。同一個檔已經在排／在抓的不會重複排."""
         m = e['m']; fs = e.get('files') or []; e['err'] = ''; e.pop('dn_t', None); e.pop('dn_re', None); e['auto'] = bool(auto and e.get('auto', True))
         try:
             if not fs: raise comfy.ComfyError('沒有可以下載的')
-            if m: self.helper_dl(m, [{'url': f['url'], 'folder': f['folder'], 'name': f['name'], 'size': f['size']} for f in fs])
+            if m: e['allow'] = (not auto) if allow is None else allow; self.helper_dl(m, [{'url': f['url'], 'folder': f['folder'], 'name': f['name'], 'size': f['size']} for f in fs], wf=e['wf'], allow=e['allow'], rate=rate)
             else:
                 for f in fs:
                     D = self.dl.get(f['file']) or {}
@@ -4093,11 +4312,12 @@ class Engine:
         if unk: e['state'] = 'cant'; e['prog'] = {}
         else:
             if e['state'] == 'cant': e.update(state='count', t=now)
-            away = bool(m) and self.helper_away()                               # 4080 在公司的網路：大檔不自動抓，等你按（離開公司自己接著倒數）
-            if away and e['state'] == 'count': e.update(state='hold', away=True)
+            big = sum(f['size'] for f in files) > self.corp_gb() * 1e9 or any(not f['size'] for f in files)
+            away = bool(m) and big and self.helper_away() and not e.get('allow') and not all((j := self._need_hjob(m, f['name'])) and j.get('allow') and self._hj_live(j) for f in files)   # 4080 在公司的網路：大檔不自動抓，等你放行（離開公司自己接著）
+            if away and e['state'] in ('count', 'dl'): e.update(state='hold', away=True)
             elif not away and e.get('away'): e['away'] = False; e['state'] == 'hold' and e.update(state='count', t=now)
             P = self._need_prog(e); n = len(files); st = e['state']
-            if st in ('count', 'hold', 'fail') and P['live'] == n: e['state'] = 'dl'; self._need_set_hold(e, False)   # 已經在下載了（你自己在別的地方按過）
+            if not away and st in ('count', 'hold', 'fail') and P['live'] == n: e['state'] = 'dl'; self._need_set_hold(e, False)   # 已經在下載了（你自己在別的地方按過）
             elif st == 'count' and now - e['t'] >= self.NEED_WAIT: self._need_go(e); P = self._need_prog(e)
             elif st == 'dl':
                 if P['live']: e.pop('dn_t', None)
@@ -4117,9 +4337,10 @@ class Engine:
         st = e['state']; n = len(e.get('files') or []) + len(e.get('unknown') or []); P = e.get('prog') or {}
         if st == 'cant':
             U = e.get('unknown') or []
+            if e['m'] and self.h_only(): return '還缺模型：' + '、'.join(U[:3]) + ('…' if len(U) > 3 else '') + '（3060 也沒有：先在 3060 下載，4080 會自己來拿）'
             return '還缺模型：' + '、'.join(U[:3]) + ('…' if len(U) > 3 else '') + ('（CR 不知道去哪下載：要在那台的 ComfyUI 自己下載）' if e['m'] else '（CR 不知道去哪下載：要自己放進 ComfyUI）')
         if st == 'count': return f'還缺 {n} 個模型，幾秒後自己下載'
-        if st == 'hold' and e.get('away'): return f'還缺 {n} 個模型。4080 在公司的網路，大檔先不自動下載（主頁「製作中」按「⬇ 下載」就會抓）'
+        if st == 'hold' and e.get('away'): return f'還缺 {n} 個模型。下載已擱置：4080 連到「{self.net_label()}」（主頁「製作中」可以放行）'
         if st == 'hold': return f'還缺 {n} 個模型，還沒下載（主頁「製作中」按「⬇ 下載」才會開始）'
         if st == 'fail': return '模型下載失敗：' + str(e.get('err') or '')[:120] + '（主頁「製作中」可以按「再下載」）'
         if e['m'] and not self.helper_seen()['on']: return '模型排好下載了，可是那台的下載小程式沒開（打開它就會開始抓）'
@@ -4183,7 +4404,7 @@ class Engine:
         """效能調度按了「繼續」：m 這台按過「先不要下載」的（want(流程) 為真的那幾個）解開、開始下載。回幾個流程."""
         ok = lambda wf: want is None or want(wf); S = {wf for k, wf in ((x[0], x[1]) for x in (self.cfg.get('need_hold') or []) if isinstance(x, (list, tuple)) and len(x) == 2) if k == m and ok(wf)}
         for (u, wf), e in list(self.need.items()):
-            if u == m and e.get('state') == 'hold' and ok(wf): S.add(wf); self._need_go(e, auto=False)
+            if u == m and e.get('state') == 'hold' and ok(wf): S.add(wf); self._need_go(e, auto=False, allow=False)   # 公司網路的擱置不在這裡解：要到主頁放行、選限速
         if S: self.cfg.set('need_hold', [x for x in (self.cfg.get('need_hold') or []) if not (isinstance(x, (list, tuple)) and len(x) == 2 and x[0] == m and x[1] in S)])
         return len(S)
 
@@ -4214,16 +4435,31 @@ class Engine:
             out.append({'m': m, 'mn': NM.get(m) or e.get('name') or ('幫手' if m else '這台'), 'wf': wf, 'state': e['state'],
                         'left': round(max(0.0, self.NEED_WAIT - (now - e['t'])), 1) if e['state'] == 'count' else 0,
                         'files': [{'name': f['name'], 'size': f['size']} for f in fs], 'unknown': list(e.get('unknown') or []), 'size': sum(f['size'] for f in fs),
-                        'pct': P.get('pct'), 'now': P.get('now') or '', 'err': e.get('err') or '', 'on': bool(not m or on), 'away': bool(e.get('away'))})
+                        'pct': P.get('pct'), 'now': P.get('now') or '', 'err': e.get('err') or '', 'on': bool(not m or on), 'away': bool(e.get('away')) and e['state'] == 'hold', 'net': self.net_label() if m else '', 'gb': self.corp_gb(), 'rate': next((j.get('rate') or 0 for f in fs if m and (j := self._need_hjob(m, f['name']))), 0),
+                        'only': bool(m) and self.h_only(), 'via': self._via(e) if m and e.get('unknown') and self.h_only() else None})
         return out
 
-    def need_act(self, m, wf, op):
+    def _via(self, e):
+        """3060 也沒有的那幾個：3060 知道去哪抓的有幾個、正在抓的抓到哪."""
+        F = [str(x['file']) for x in e.get('miss') or [] if os.path.basename(str(x['file']).replace('\\', '/')) in (e.get('unknown') or [])]; K = [f for f in F if self.model_src(f)]; D = [self.dl.get(f) or {} for f in K]
+        live = [d for d in D if d.get('state') in ('wait', 'run', 'retry')]; tot = sum(int(d.get('size') or 0) for d in live)
+        return {'n': len(K), 'all': len(F), 'live': len(live), 'pct': int(sum(int(d.get('got') or 0) for d in live) * 100 / tot) if tot else 0, 'files': K}
+
+    def need_act(self, m, wf, op, rate=0):
         """主頁那張卡的按鈕：go＝現在下載、hold＝先不要、stop＝把正在抓的停掉."""
         e = self.need.get((str(m or ''), str(wf or '')))
         if e is None: raise comfy.ComfyError('這個已經不用了（模型到齊了，或工作取消了）')
+        if op == 'via':                                                       # V0.5.08 先抓到 3060（官方來源、你按了才抓），抓完 4080 自己來拿
+            v = self._via(e)
+            if not v['n']: raise comfy.ComfyError('3060 也不知道去哪抓：到 3060 的 ComfyUI 用管理器下載')
+            self.dl_add([f for f in v['files'] if (self.dl.get(f) or {}).get('state') not in ('wait', 'run', 'retry')]); return '3060 開始抓了，抓好 4080 會自己來拿'
+        if op == 'rate':
+            J = {j['id'] for f in e.get('files') or [] if (j := self._need_hjob(e['m'], f['name'])) and self._hj_live(j)}; rate = self.dl_mb(rate)
+            for i in J: self.helper_dl_go(e['m'], i, rate)
+            return f'改成每秒最多 {rate:g} MB' if rate else '改成不限速'
         if op == 'go':
             if not e.get('files') or e.get('unknown'): raise comfy.ComfyError('這些模型 CR 不知道去哪下載，要自己放')
-            self._need_go(e, auto=False)
+            self._need_go(e, auto=False, rate=self.dl_mb(rate)); e['away'] = False
             if e['state'] == 'fail': raise comfy.ComfyError(e['err'])
             return '開始下載，抓完會自己開始做' if not e['m'] or self.helper_seen()['on'] else '排好了：那台的下載小程式打開就會開始抓'
         if op == 'hold': self._need_set_hold(e, True); self.log.w(f'⬇ 「{e["wf"]}」缺的模型：按了先不要'); return '好，先不下載。工作留在排隊，要的時候按「⬇ 下載」'
