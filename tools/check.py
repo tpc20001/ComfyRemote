@@ -894,8 +894,8 @@ def t_dsp(E, F, img, call, tok):
         assert until(lambda: dsplink.btn()['mode'] == 'view'), dsplink.info()
         D = dsplink._S['D']; R = last(); VK = hmac.new(KEY.encode(), b'sched-view', hashlib.sha256).hexdigest()[:40]
         assert (R['v'], R['from'], R['app'], R['obey'], R['ui']) == (2, '3060', 'ComfyRemote', False, 3) and R['ver'].startswith('V') and D.url == U, R
-        assert [(a['id'], a['kind'], a.get('exclusive', False), a['state']) for a in R['actions']] == [('gen_image', 'compute', True, 'idle'), ('gen_video', 'compute', True, 'idle'), ('upscale', 'compute', True, 'idle'), ('gen_stable', 'compute', True, 'idle'), ('dl_model', 'cpu', False, 'idle')], R['actions']
-        assert all('machine' not in a for a in R['actions']) and [a['label'] for a in R['actions']] == ['生圖', '生影片', '放大／修復', 'Stable 生圖', '下載模型']
+        assert [(a['id'], a['kind'], a.get('exclusive', False), a['state']) for a in R['actions']] == [('gen_image', 'compute', True, 'idle'), ('gen_video', 'compute', True, 'idle'), ('upscale', 'compute', True, 'idle'), ('gen_stable', 'compute', True, 'idle'), ('dl_model', 'cpu', False, 'idle'), ('comfy_desk', 'compute', True, 'idle')], R['actions']
+        assert all('machine' not in a for a in R['actions']) and [a['label'] for a in R['actions']] == ['生圖', '生影片', '放大／修復', 'Stable 生圖', '下載模型', '電腦版 ComfyUI']
         b = call('/api/dispatch/btn', tok=tok); assert b['mode'] == 'view' and b['tip'] == SC.BTN['tip']['view'] and b['dot'] == '#9ca3af' and b['url'] == f'{U}/view#v={VK}' and KEY not in b['url'], b
         assert call('/api/dispatch/btn?griddeck=1', tok=tok)['url'] == f'{U}/view?griddeck=1#v={VK}'
         n0 = len(ST['reports']); (j1,) = E.gen_add('GROK 改圖', 'dsp1', img); assert done(j1) and job(j1)['state'] == 'done'
@@ -1004,9 +1004,24 @@ def t_dsp(E, F, img, call, tok):
         E.cfg.set('helpers', [{'url': 'http://127.0.0.1:9', 'name': '幫手', 'gpu': 'NVIDIA GeForce RTX 4080 Laptop GPU'}, {'url': 'http://127.0.0.1:10', 'name': '二號', 'gpu': 'NVIDIA GeForce RTX 4080'}, {'url': 'http://127.0.0.1:11', 'name': '三號', 'gpu': ''}])
         E.gen_active[-5] = {'id': -5, 'wf': 'GROK 改圖', 'helper': 'http://127.0.0.1:9', 'dsp': 'run', 'dsp_a': 'gen_image', 'pct': 40, 't_start': time.time() - 10, 'seg': 2, 'nseg': 5, 'ntot': 0, 'prompt': '秘密的提示詞 secret_prompt.png', 'img': 'C:\\Users\\me\\photo_secret.jpg'}
         A = {a['id']: a for a in dsplink.actions()}; E.gen_active.pop(-5, None)
-        assert list(A) == ['gen_image', 'gen_video', 'upscale'] + [f'{b_}_{c}' for c in ('4080', '4080b', 'helper') for b_ in ('gen_image', 'gen_video', 'upscale')] + ['gen_stable', 'dl_model', 'dl_model_4080', 'dl_model_4080b', 'dl_model_helper'], list(A)
+        assert list(A) == ['gen_image', 'gen_video', 'upscale'] + [f'{b_}_{c}' for c in ('4080', '4080b', 'helper') for b_ in ('gen_image', 'gen_video', 'upscale')] + ['gen_stable', 'dl_model', 'dl_model_4080', 'dl_model_4080b', 'dl_model_helper', 'comfy_desk', 'comfy_desk_4080', 'comfy_desk_4080b', 'comfy_desk_helper'], list(A)
         g = A['gen_image_4080']; assert g['machine'] == '4080' and g['label'] == '生圖（4080）' and g['state'] == 'run' and g['exclusive'] and g['note'].startswith('第 2/5 段') and 0 <= g['eta_s'] <= 3600 and A['gen_image']['state'] == 'idle' and A['gen_image_4080b']['machine'] == '4080b', g
         E.cfg.set('helpers', [])
+        # ⑥之二 V0.5.07 使用者自己在電腦版 ComfyUI 按執行：不是我們送的 → 報成 comfy_desk；我們自己送的不可以認錯
+        import comfy as CF
+        cu = E.comfy_status(True)['url']; q0 = CF.Comfy.queue; dk0 = dsplink._S.pop('desk', None); g0 = dsplink._S['gen']; dsplink._S['gen'] = -1; time.sleep(3.2)   # 背景那條先停，這裡自己一步一步來
+        QQ = {'queue_running': [], 'queue_pending': []}; CF.Comfy.queue = lambda s: QQ; row = lambda: next(a for a in dsplink.actions() if a['id'] == 'comfy_desk'); t_ = time.time()
+        try:
+            QQ['queue_running'] = [[1, 'p1', {}, {'client_id': 'cr-abc'}, []]]; assert not dsplink.desk_look(E, cu, '3060') and row()['state'] == 'idle', '自己送的認成別人的'
+            E.gen_active[-7] = {'id': -7, 'wf': 'GROK 改圖', 'pid': 'p2'}; QQ['queue_running'] = [[1, 'p2', {}, {}, []]]; dsplink.desk_look(E, cu, '3060'); E.gen_active.pop(-7); dsplink.desk_look(E, cu, '3060'); assert row()['state'] == 'idle', '剛做完的那一下也不可以認錯'
+            QQ.update(queue_running=[[2, 'px', {'1': 'secret'}, {'client_id': 'desktop1'}, []]], queue_pending=[[3, 'py', {}, {'client_id': 'desktop1'}, []], [4, 'pz', {}, {'client_id': 'cr-1'}, []]])
+            assert dsplink.desk_look(E, cu, '3060'); a = row(); assert a['state'] == 'run' and a['exclusive'] and a['q'] == 1 and 'secret' not in json.dumps(a) and len(a['about']) <= 60 and len(a['label']) <= 16, a
+            def boom(s): raise OSError('x')
+            CF.Comfy.queue = boom; dsplink.desk_look(E, cu, '3060'); assert row()['state'] == 'run', '載模型時不回話，不可以馬上當作沒了'
+            CF.Comfy.queue = lambda s: QQ; QQ.update(queue_running=[], queue_pending=[]); assert dsplink.desk_look(E, cu, '3060'); a = row(); assert a['state'] == 'run' and '先留著' in a['note'], a
+            dsplink._S['desk']['3060']['end'] -= 61; assert row()['state'] == 'idle'
+            QQ['queue_running'] = [[5, 'pq', {}, {}, []]]; dsplink.desk_look(E, cu, '3060'); assert row()['state'] == 'run'; dsplink.desk_look(E, '', '3060'); dsplink._S['desk']['3060']['end'] -= 61; assert row()['state'] == 'idle', 'ComfyUI 關了就不可以一直說在跑'
+        finally: CF.Comfy.queue = q0; dsplink._S.pop('desk', None); dsplink._S['gen'] = g0; threading.Thread(target=dsplink._ticker, args=(g0,), daemon=True).start(); threading.Thread(target=dsplink._desk_loop, args=(g0,), daemon=True).start()
         # ⑦ 說明只有數字類的（照中央的規矩篩一次，要原封不動通過）；回報裡沒有提示詞、檔名、路徑、金鑰
         txt = lambda v, n: re.sub(r'[^\w\u3000-\u9fff %./+×\-()（）·、:：]', '', str(v))[:n].strip()
         def note_ok(v):
@@ -1063,7 +1078,7 @@ def t_over(E, F, img):
             assert not any(w in json.dumps(A, ensure_ascii=False) for w in ('GROK', 'H3 ', 'RTX', 'http', '.mp4', '.safetensors', 'secret', '127.0')), '只放數字和種類'
             return A
         A = clean(acts()); assert all(set(a) & {'speed', 'cur', 'work', 'left_s', 'still', 'bad', 'ask'} == set() for a in A.values()), A
-        assert list(A)[-1] == 'dl_model_4080' and A['dl_model_4080']['machine'] == '4080' and A['dl_model_4080']['for'] == '3060' and A['gen_video_4080']['about'].startswith('3060 派給 4080 算的。')
+        assert list(A)[-3:] == ['dl_model_4080', 'comfy_desk', 'comfy_desk_4080'] and A['dl_model_4080']['machine'] == '4080' and A['dl_model_4080']['for'] == '3060' and A['gen_video_4080']['about'].startswith('3060 派給 4080 算的。')
         # ③ 最近 24 小時：生圖幾張、生影片一小時做出幾秒（5 秒的影片算 6 分半 → 倍速是 0，寫秒/小時才看得懂）；哪一台做的算哪一台；失敗的另外算；一天以前的、刪掉的失敗不算
         VW = 'H3 照片動起來'; dsplink._S['kinds'] = {VW: 'gen_video'}; wf0 = E.gen_workflows; WF = [{'name': VW, 'kinds': ['image'], 'video_out': True}, {'name': '🕺 影片換角色（測試）', 'kinds': ['image', 'video'], 'video_out': True}, {'name': 'SeedVR2 影片放大（測試）', 'kinds': ['video'], 'video_out': True}]
         E.gen_workflows = lambda: [w for w in wf0() if w['name'] not in {x['name'] for x in WF}] + WF
@@ -1127,7 +1142,7 @@ def t_over(E, F, img):
         sd_, dsplink._S['sd'] = dsplink._S.get('sd'), 'run'; a = clean(acts())['gen_stable']; dsplink._S['sd'] = sd_
         assert a['cur'] == {'what': '3 秒影片', 'n': 1} and a['work'] == [{'what': '圖片', 'n': 2}] and a['speed'] == {'now': 90.0, 'avg': 90.0, 'n': 3, 'unit': '秒/小時'} and 128 <= a['left_s'] <= 130 and a['bad'] == 1, a
         # ⑩ 整理的時候出錯：照原本的報，一格都不能少
-        d0, W.day = W.day, lambda *a: 1 / 0; dsplink._S['act_err_t'] = 0; A = acts(); W.day = d0; assert len(A) == 9 and A['gen_image']['state'] == 'idle' and A['gen_image']['q'] == 1 and 'about' not in A['gen_image'] and any('照舊報' in str(x) for x in list(E.log.tail)[-8:]), A
+        d0, W.day = W.day, lambda *a: 1 / 0; dsplink._S['act_err_t'] = 0; A = acts(); W.day = d0; assert len(A) == 11 and A['gen_image']['state'] == 'idle' and A['gen_image']['q'] == 1 and 'about' not in A['gen_image'] and any('照舊報' in str(x) for x in list(E.log.tail)[-8:]), A
         print('    ✔ 🚦 老闆的總覽：在做什麼、多快、還有多少、還要多久、卡多久、失敗幾件、要你做什麼；4080 自己的下載也看得到、停得住')
     finally:
         for n_ in ('gen_workflows', 'comfy_can', 'need_release'): E.__dict__.pop(n_, None)

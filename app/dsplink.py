@@ -72,6 +72,7 @@ def bind(**kw):
     _S['gen'] = int(_S.get('gen') or 0) + 1
     threading.Thread(target=_build, args=(_S['gen'],), name='DispatchBind', daemon=True).start()
     threading.Thread(target=_ticker, args=(_S['gen'],), name='DispatchTick', daemon=True).start()
+    threading.Thread(target=_desk_loop, args=(_S['gen'],), name='DispatchDesk', daemon=True).start()
 
 
 def _build(g=None):
@@ -304,7 +305,7 @@ def tick():
     if E is None or d is None or getattr(E, 'stop_all', False): return
     if not (d.ready() and d.linked()): procs.set_cap(100); return
     _stop_now(E, d)
-    ids = list(d.mine); lab = _S.setdefault('lab', {}); SEEN = dict(E.cfg.get('dsp_forced') or {}); ch = False
+    ids = [a for a in d.mine if not a.startswith('comfy_desk')]; lab = _S.setdefault('lab', {}); SEEN = dict(E.cfg.get('dsp_forced') or {}); ch = False
     for aid in ids:
         f = d.forced(aid); old = SEEN.get(aid)
         if not f or f <= int(old or 0): continue
@@ -451,6 +452,62 @@ def _sd_row(E):
     _S.setdefault('lab', {})['gen_stable'] = o['label']; return o
 
 
+# ---------- V0.5.07 🖥 你自己在電腦版 ComfyUI 按「執行」的 ----------
+# 跟 ComfyRemote 用的是同一個 ComfyUI，看它的排隊就知道有沒有「不是我們送的」。報成自己的一格（順位跟 ComfyRemote 一樣，預設高），別套軟體才會讓開。
+# 只看有幾個、是不是在跑：不看內容、不碰它（不能停、不能改）。
+DESK_KEEP = 60.0                                                                # 做完以後先幫你留著顯示卡這麼久：你可能看一眼就再按一次
+
+
+def _mine_q(E, x):
+    """排隊裡的這一個是不是我們自己送的."""
+    try: pid = str(x[1]); cid = str((x[3] or {}).get('client_id') or '') if len(x) > 3 and isinstance(x[3], dict) else ''
+    except Exception: return True
+    return cid.startswith('cr-') or pid in {str(J.get('pid') or '') for J in list(E.gen_active.values())} or pid in _S.setdefault('pids', [])
+
+
+def desk_look(E, url, m, now=None):
+    import comfy
+    now = now or time.time(); D = _S.setdefault('desk', {}); o = D.setdefault(m, {'run': 0, 'wait': 0, 't0': 0.0, 'end': 0.0}); was = o['run'] or now - o['end'] < DESK_KEEP
+    for J in list(E.gen_active.values()):                                       # 我們送過的編號記一下：剛做完、排隊還沒清掉的那一下不要認錯
+        p = str(J.get('pid') or ''); L = _S.setdefault('pids', [])
+        if p and p not in L: L.append(p); del L[:-200]
+    try: q = comfy.Comfy(url).queue() if url else {}; o['bad'] = 0              # url 是空的＝那台的 ComfyUI 關了
+    except Exception:                                                           # 載模型的時候會幾秒不回話：先照上次的，連續 10 次才當作沒了
+        o['bad'] = o.get('bad', 0) + 1
+        if o['bad'] < 10: return False
+        q = {}
+    r = sum(1 for x in q.get('queue_running') or [] if not _mine_q(E, x)); w = sum(1 for x in q.get('queue_pending') or [] if not _mine_q(E, x))
+    if r and not o['run']: o['t0'] = now
+    if o['run'] and not r: o['end'] = now
+    ch = bool(r) != bool(o['run']); o.update(run=r, wait=w)
+    if ch and r and not was: E.log.w(f'🚦 你在 {m or "這台"} 的電腦版 ComfyUI 按了執行：跟調度說，請別套讓開')
+    return ch
+
+
+def _desk_loop(g):
+    while _S.get('gen') == g:
+        time.sleep(3.0); E = _E(); d = _S.get('D')
+        if E is None or d is None or getattr(E, 'stop_all', False): continue
+        try:
+            if not d.linked(): continue
+            st = E.comfy_status_bg() if (E.comfy_st.get('url') or time.time() - E.comfy_st['t'] > 20) else {}; L = ([(st.get('url'), d.machine or '')] if st.get('url') else []) + [(u, c) for u, c in _helpers(E, d) if E.lane_online(u)]; ch = False
+            L += [('', m) for m, o in list((_S.get('desk') or {}).items()) if (o['run'] or o['wait']) and m not in {c for _u, c in L}]
+            for u, m in L: ch = desk_look(E, u, m) or ch
+            if ch: d.poke()                                                     # 一開始、一做完馬上說，不等 5 秒
+        except Exception as ex: _warn(E, f'看電腦版 ComfyUI 的排隊出錯：{type(ex).__name__}: {ex}')
+
+
+def _desk_row(m, suf='', busy=False):
+    o = {'id': 'comfy_desk' + suf, 'label': '電腦版 ComfyUI' + (f'（{m}）' if suf else ''), 'kind': 'compute', 'exclusive': True, 'state': 'idle', 'q': 0,
+         'about': (f'你自己在 {m} 的 ComfyUI' if suf else '你自己在電腦上的 ComfyUI') + ' 按執行的。做完會多留一分鐘。這裡停不了它'}
+    if suf: o['machine'] = m
+    D = (_S.get('desk') or {}).get(m) or {}; now_ = time.time(); o['q'] = int(D.get('wait') or 0)
+    if D.get('run'): o['state'] = 'run'; o['cur'] = {'what': '生圖或影片', 'n': 1}
+    elif D.get('end') and now_ - D['end'] < DESK_KEEP and not busy: o['state'] = 'run'; o['note'] = '做完了 先留著'   # busy＝我們自己有工作在等同一張卡：不用留，直接接著算
+    if o['q']: o['work'] = [{'what': '生圖或影片', 'n': o['q']}]
+    _S.setdefault('lab', {})[o['id']] = o['label']; return o
+
+
 def _dl_row(E):
     o = {'id': 'dl_model', 'label': '下載模型', 'kind': 'cpu', 'state': 'idle', 'q': 0}
     try:
@@ -566,6 +623,8 @@ def actions():
             a = 'dl_model_' + code
             try: out.append(dspwork.dl_helper(E, code, _u, me, held(a))); _S.setdefault('lab', {})[a] = out[-1]['label']
             except Exception as ex: _warn(E, f'整理 {a} 出錯：{type(ex).__name__}: {ex}')
+        busy = lambda m: m in cur or any(v for (x, _b), v in WN.items() if x == m)
+        out.append(_desk_row(me, '', busy(me))); out += [_desk_row(code, '_' + code, busy(code)) for _u, code in HL]   # V0.5.07 你自己在電腦上按執行的
     except Exception as ex: _warn(E, f'整理動作清單出錯（這次少報）：{type(ex).__name__}: {ex}')
     return out
 

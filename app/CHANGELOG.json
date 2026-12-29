@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.5.07",
+  "date": "2026-12-29",
+  "items": [
+   "🖥 你自己在電腦版 ComfyUI 按「執行」：效能調度會知道，照你設的順位請別套讓開；做完多留一分鐘。4080 那台也一樣|Runs you start yourself in desktop ComfyUI are now reported to the dispatcher, so other apps give way"
+  ]
+ },
+ {
   "version": "0.5.06",
   "date": "2026-12-29",
   "items": [

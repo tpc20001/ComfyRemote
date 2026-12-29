@@ -4420,7 +4420,7 @@ class Engine:
         return R
 
     def _run_one_(self, C, url, prompt, J, t, jid, t0):
-        ws = None; cid = uuid.uuid4().hex; cached = set(); ok_end = True
+        ws = None; cid = 'cr-' + uuid.uuid4().hex; cached = set(); ok_end = True
         try:
             try: ws = comfy.WS(url, cid)
             except Exception as ex: self.log.w(f'生圖：websocket 連不上（改成定時查）：{ex}'); ws = None
