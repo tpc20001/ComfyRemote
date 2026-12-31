@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QMenu, QSystemTrayIcon, QFormLayout, QGroupBox,
                                QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QStyledItemDelegate, QStyle, QSlider, QInputDialog)
 
-APP_VERSION = '0.5.16'
+APP_VERSION = '0.5.17'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import core  # noqa: E402
@@ -688,6 +688,7 @@ class GenPage(QWidget):
                 if j.get('t_start'):
                     el = time.time() - j['t_start']; st += f'　⏱ {fmt_t(el)}'
                     if est: st += f' ／ 預估 {fmt_t(est)}' + (f'（還剩約 {fmt_t(est - el)}）' if el < est else '（比預估久）')
+                    if j.get('nseg'): st += f'　第 {j.get("seg") or 1}／{j["nseg"]} 段'
             if j['state'] == 'wait': st += (f'　{j["msg"]}' if j.get('msg') else '') + (f'　預估運算 {fmt_t(est)}' + (f'・大約 {fmt_t(j["eta"])} 後開始' if j.get('eta') else '') if est else '　（這個設定第一次跑，還沒有時間資料）')
             if j['state'] == 'done':
                 st += f'　{len(j["outs"])} 張　⏱ 運算 {fmt_t(j["run_s"])}（全部 {fmt_t(j["dur"])}）' if j.get('run_s') else f'　{j["dur"]:.0f} 秒　{len(j["outs"])} 張'
@@ -695,7 +696,7 @@ class GenPage(QWidget):
                 if j.get('out_w'): st += f'　{j["out_w"]}×{j["out_h"]}'
             if j['state'] == 'fail': st += '　' + (j.get('msg') or '')[:160]
             tm = time.strftime('%m/%d %H:%M', time.localtime(j['t']))
-            txt = f'#{j["id"]}　{st}\n{j["prompt"] or "（沒有提示詞）"}\n{j["src"]}　{tm}　{j["wf"]}　{j.get("brief", "")}'
+            txt = f'#{j["id"]}{("（" + j["gpu"] + "）") if j.get("gpu") else ""}　{st}\n{j["prompt"] or "（沒有提示詞）"}\n{j["src"]}　{tm}　{j["wf"]}　{j.get("brief", "")}'
             it = self.lst.item(row) if same else QListWidgetItem(txt)
             if same and it.text() != txt: it.setText(txt)
             it.setData(Qt.UserRole, j['id'])
@@ -1296,7 +1297,7 @@ class HistPage(QWidget):
         self.tb.setRowCount(len(self.rows))
         for i, j in enumerate(self.rows):
             nm, col = GEN_ST.get(j['state'], (j['state'], None))
-            vals = (f'#{j["id"]}' + (f'  📚{j["batch"]}' if j.get('batch') else ''), time.strftime('%m/%d %H:%M', time.localtime(j['t'])), nm, j['wf'], j['prompt'], j.get('brief', ''),
+            vals = (f'#{j["id"]}' + (f'（{j["gpu"]}）' if j.get('gpu') else '') + (f'  📚{j["batch"]}' if j.get('batch') else ''), time.strftime('%m/%d %H:%M', time.localtime(j['t'])), nm, j['wf'], j['prompt'], j.get('brief', ''),
                     fmt_t(j['run_s']) if j.get('run_s') else '', fmt_t(j['dur']) if j.get('dur') else '', {1: '有載入', 0: '熱'}.get(j.get('cold'), ''),
                     j['src'] + (lambda m: f' 🎞{int(m.group(1))}' if m else '')(re.search(r'_f(\d{4,})\.\w+$', j.get('img') or '')))
             for c_, val in enumerate(vals): self.tb.setItem(i, c_, _ti(val, val, None, col if c_ == 2 else None))
@@ -1320,7 +1321,7 @@ class HistPage(QWidget):
         P = j.get('params') or {}
         ps = '<br>'.join(f'<span style="color:#8994a4">{esc_html(k)}</span>　{esc_html(v)}' for k, v in list(P.items())[:60])
         tt = lambda x: time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(x)) if x else '—'
-        self.info.setText(f"<b>#{j['id']}　{esc_html(GEN_ST.get(j['state'], (j['state'],))[0])}</b>　{esc_html(j['wf'])}　{esc_html(j['src'])}<br>"
+        self.info.setText(f"<b>#{j['id']}{('（' + esc_html(j['gpu']) + '）') if j.get('gpu') else ''}　{esc_html(GEN_ST.get(j['state'], (j['state'],))[0])}</b>　{esc_html(j['wf'])}　{esc_html(j['src'])}<br>"
                           f"<b>提示詞：</b>{esc_html(j['prompt'] or '（沒有）')}" + (f"<br><b>負面：</b>{esc_html(j['neg'])}" if j.get('neg') else '') +
                           f"<br>排進來 {tt(j['t'])}　開始運算 {tt(j.get('t_start'))}　結束 {tt(j.get('t1'))}"
                           f"<br>⏱ 運算 {fmt_t(j.get('run_s') or 0)}　全部 {fmt_t(j.get('dur') or 0)}　{ {1: '有載入模型（冷啟動）', 0: '模型已在記憶體（熱）'}.get(j.get('cold'), '') }"

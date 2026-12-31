@@ -1724,6 +1724,7 @@ def t_v506(E, F, call, tok, wp):
         subprocess.run([ff, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=12', '-t', '1.0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', str(outv)], check=True)
         mp4_0 = F.STATE.get('mp4'); F.STATE['mp4'] = outv.read_bytes(); st0 = F.STATE['step_sec']; F.STATE['step_sec'] = 0.02
         vid = E.gen_save_input(srcv.read_bytes(), 'vcloth.mp4'); cloth = E.gen_save_input(F.png(rgb=(180, 30, 40)), 'cloth')
+        E.est_cache.clear(); pre = E.vcloth_est({'wf': E.VCLOTH, 'imgs': [vid, cloth], 'img': vid, 'state': 'wait'}); assert pre['sec'] > 30 and pre['nseg'] >= 2 and pre['how'].startswith('影片換衣服'), pre   # 還沒跑過：用各步預設，不是空白
         n0 = len(F.STATE['prompts']); (jid,) = E.gen_add(E.VCLOTH, '', imgs=[vid, cloth], lane='local')
         row = None
         for _ in range(500):
@@ -1743,6 +1744,18 @@ def t_v506(E, F, call, tok, wp):
         assert 'red cotton dress' in lucy_txt, lucy_txt[:400]
         F.STATE['mp4'] = mp4_0; F.STATE['step_sec'] = st0; shutil.rmtree(vd, ignore_errors=True)
         print('    ✔ 👗 影片換衣服整條路：描述、第一格、切段、Lucy、接起來、放回聲音')
+        done = E.db.one('SELECT id, mach, run_s, imgs, img, wf, state FROM gen_jobs WHERE id=?', (jid,))
+        E.est_cache.clear(); est0 = E.vcloth_est({'wf': E.VCLOTH, 'imgs': [vid, cloth], 'img': vid, 'state': 'wait'})
+        assert est0 and est0['sec'] > 0 and est0['nseg'] >= 2, est0
+        live = E.vcloth_est({'wf': E.VCLOTH, 'imgs': [vid, cloth], 'img': vid, 'state': 'run', 't_start': time.time() - 10}, {'t_start': time.time() - 10, 'nseg': 3, 'seg': 2, 'seg_s': [40], 'seg_t0': time.time() - 5})
+        assert live['left'] > 40 and live['how'], live   # 第一段實際 40 秒：剩下的段照這個估
+        jobs = {j['id']: j for j in E.gen_jobs(80)}; hist = {j['id']: j for j in E.gen_history()['rows']}
+        assert done['run_s'] and done['mach'] == 'local' and jobs.get(jid, hist.get(jid, {})).get('gpu') in ('這台', '3060', '4080', '1060'), (done['mach'], jobs.get(jid), hist.get(jid))
+        assert E.job_gpu({'mach': 'local'}) in ('這台', '3060', '4080', '1060') and 'http' not in E.job_gpu({'mach': 'local'})
+        H0 = E.cfg.get('helpers'); E.cfg.set('helpers', [{'url': 'http://127.0.0.1:9', 'name': 'LAPTOP-SECRET', 'gpu': 'NVIDIA GeForce RTX 4080'}])
+        assert E.job_gpu({'mach': 'http://127.0.0.1:9'}) == '4080' and E.job_gpu({'mach': ''}) == '' and E.job_gpu({'state': 'wait', 'lane': ''}) == ''
+        E.cfg.set('helpers', H0 or [])
+        print('    ✔ 👗 影片換衣服有預估時間；工作編號旁寫實際顯卡，不寫網址')
     else: print('    （沒有 ffmpeg，跳過影片換衣服整條路）')
     assert E.ecode('還缺模型：a') == 'E03' and E.ecode('連不到 ComfyUI') == 'E04'
     assert 'E14' in {x['c'] for x in E.ecodes()} and 'E01' in {x['c'] for x in E.ecodes()}
