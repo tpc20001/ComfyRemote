@@ -1385,9 +1385,12 @@ def t_need(E, F, call, tok, wp):
     # 手機開 4080：只認三個字、檔名寫死、正在下載也叫得動、放太久的不做
     hd9 = pathlib.Path(tempfile.mkdtemp()); H9.ME = str(hd9 / 'helper.py'); ap9 = tempfile.mkdtemp(); st9 = pathlib.Path(ap9) / 'Microsoft/Windows/Start Menu/Programs/Startup'; st9.mkdir(parents=True); ad0 = os.environ.get('APPDATA'); os.environ['APPDATA'] = ap9; opened = []; sf0 = getattr(os, 'startfile', None); os.startfile = lambda p: opened.append(p); H9.comfy_up = lambda: False
     ctl = lambda op: call('/api/helpers', {'a': 'ctl', 'op': op}, tok=tok); E.hwork_take(E.helper_key(), '0.4.98', '', 'x', 1); assert '換新版' in ctl('open')['message']; take = lambda: E.hwork_take(E.helper_key(), H9.VER, '', 'x', 1, 1, 0); take(); assert ctl('format c:')['ok'] is False
-    assert ctl('open')['ok']; j9 = take(); assert j9 == {'kind': 'ctl', 'op': 'open'} and take().get('kind') != 'ctl'; H9.do_ctl(a9, 'open'); c9 = E.helper_seen()['ctl']; assert c9['st'] == 'fail' and 'run_helper.bat' in c9['msg'] and not opened, c9
-    (hd9 / 'run_helper.bat').write_text('x'); (hd9 / 'run_dl_helper.bat').write_text('x'); assert ctl('open')['ok']; r9 = E.hwork_report(E.helper_key(), 'zz', {'pct': 1}); assert r9.get('ctl') == 'open'; H9.do_ctl(a9, 'open'); assert opened == [str(hd9 / 'run_helper.bat')] and E.helper_seen()['ctl']['st'] == 'done'
-    H9.do_ctl(a9, 'auto_on'); b9 = (st9 / H9.AUTO).read_text(encoding='utf-8'); assert 'run_dl_helper.bat' in b9 and str(hd9) in b9 and H9.auto_path(); H9.do_ctl(a9, 'auto_off'); assert not (st9 / H9.AUTO).exists() and H9.ctl('del *')[0] is False
+    assert ctl('open')['ok'] and '已送出' in ctl('open')['message']; E._hctl = {'op': 'open', 't': time.time(), 'st': 'wait', 'msg': '已送出'}; j9 = E.hwork_take(E.helper_key(), H9.VER, 'ffffffffffffffff', 'x', 1); assert j9 == {'kind': 'ctl', 'op': 'open'}, '版本不對也要先把打開指令交出去，不能先叫它更新把指令卡住'; take(); H9.do_ctl(a9, 'open'); c9 = E.helper_seen()['ctl']; bat9 = hd9 / 'run_helper.bat'; assert c9['st'] == 'done' and opened == [str(bat9)] and bat9.is_file() and '--listen' in bat9.read_text(encoding='utf-8'), (c9, opened)
+    opened.clear(); bat9.write_text('echo no listen'); (hd9 / 'run_dl_helper.bat').write_text('x'); assert ctl('open')['ok']; r9 = E.hwork_report(E.helper_key(), 'zz', {'pct': 1}); assert r9.get('ctl') == 'open'; H9.do_ctl(a9, 'open'); assert E.helper_seen()['ctl']['st'] == 'fail' and '--listen' in E.helper_seen()['ctl']['msg'] and not opened, E.helper_seen()['ctl']
+    bat9.write_text('@echo off\r\n--listen\r\n'); assert ctl('open')['ok']; take(); H9.do_ctl(a9, 'open'); assert opened == [str(bat9)] and E.helper_seen()['ctl']['st'] == 'done'
+    H9.comfy_listen = lambda: 'local'; ok9, msg9 = H9.ctl('open'); assert ok9 is False and '--listen' in msg9, msg9; H9.comfy_listen = lambda: ''
+    E._hseen.update(cu='1', ls='0', t=time.time()); assert '--listen' in E.helper_off_why({'err': 'timed out'}) and 'run_helper.bat' in E.helper_off_why({'err': 'timed out'})
+    H9.do_ctl(a9, 'auto_on'); b9 = (st9 / H9.AUTO).read_text(encoding='utf-8'); assert 'run_dl_helper.bat' in b9 and str(hd9) in b9 and H9.auto_path() and '--listen' in bat9.read_text(encoding='utf-8'); H9.do_ctl(a9, 'auto_off'); assert not (st9 / H9.AUTO).exists() and H9.ctl('del *')[0] is False
     ctl('open'); E._hctl['t'] -= 200; assert take().get('kind') != 'ctl'; E._hseen['t'] -= 100; assert '小程式沒開' in ctl('open')['message']; E._hctl = {}; os.environ.pop('APPDATA') if ad0 is None else os.environ.update(APPDATA=ad0)
     if sf0 is None: del os.startfile
     else: os.startfile = sf0
@@ -1694,6 +1697,53 @@ def t_v506(E, F, call, tok, wp):
     assert E._vcloth_caption(Ccap, E.cfg.get('comfy_url'), cloth_cap, Jc, {'pct': 0}, 0, time.time()) == ''
     F.STATE['caption_fail'] = False
     print('    ✔ 👗 影片換衣服：衣服圖描述寫進 Lucy 提示詞、自己打的字照規則保留、預覽照檔案判斷影片')
+    # V0.5.16 整條路：看衣服圖 → 取第一格 → Qwen 合併 → 切段 → Lucy → 接起來 → 放回聲音。以前 _vcloth_one 把 prepare 拆成三個值，真機會〔E15〕
+    src_core = (APP / 'core.py').read_text(encoding='utf-8')
+    for ln in src_core.splitlines():
+        if 'comfy.prepare(' in ln and '=' in ln.split('comfy.prepare(')[0]:
+            left = ln.split('=', 1)[0]
+            assert left.count(',') == 1, 'comfy.prepare 只回兩個值：' + ln.strip()
+    api2, info2 = comfy.prepare(E.gen_wf_load('兩張圖合併（Qwen 2.1 省顯存）'), ['a.png', 'b.png'], '換衣服', get_info=I.get)
+    assert isinstance(api2, dict) and isinstance(info2, dict) and 'seed' in info2
+    assert 'return H or {}, cached' in __import__('inspect').getsource(E._run_one_)   # _run_one 回 4 個值，_vcloth_caption／_vcloth_one 都照這樣拆
+    ff = E._ffmpeg()
+    if ff:
+        Iv = json.loads(json.dumps(I)); Iv['LucyConditionConcatNode'] = {'input': {'required': {'model': ['MODEL'], 'concat_latent': ['LATENT']}}, 'input_order': {'required': ['model', 'concat_latent']}}
+        F.STATE['info'].clear(); F.STATE['info'].update(Iv); E.comfy_info.clear(); E.comfy_info.update(Iv); E.info_fresh.clear(); E.info_fresh.update(Iv)
+        for cls, key in (('UNETLoader', 'unet_name'), ('CLIPLoader', 'clip_name'), ('VAELoader', 'vae_name'), ('CheckpointLoaderSimple', 'ckpt_name'), ('LoraLoaderModelOnly', 'lora_name')):
+            inf = F.STATE['info'].get(cls)
+            if not inf: continue
+            req = inf.setdefault('input', {}).setdefault('required', {}); cur = req.get(key)
+            names = list(cur[0]) if isinstance(cur, list) and cur and isinstance(cur[0], list) else []
+            for fn in ('qwen_image_2.1_turbo_int8_convrot.safetensors', 'qwen3vl_8b_w4a8.safetensors', 'qwen3vl_4b_int8_convrot.safetensors', 'qwen_image_2.1_vae_bf16.safetensors', 'wan2.2_vae.safetensors', 'lucy-edit-1.1-dev-cui-fp16.safetensors', 'umt5_xxl_fp8_e4m3fn_scaled.safetensors'):
+                if fn not in names: names.append(fn)
+            req[key] = [names, cur[1] if isinstance(cur, list) and len(cur) > 1 and isinstance(cur[1], dict) else {}]
+            E.comfy_info[cls] = inf
+        vd = pathlib.Path(tempfile.mkdtemp()); srcv = vd / 'in.mp4'; outv = vd / 'lucy.mp4'
+        subprocess.run([ff, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=12', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100', '-t', '6.2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', str(srcv)], check=True)
+        subprocess.run([ff, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=12', '-t', '1.0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', str(outv)], check=True)
+        mp4_0 = F.STATE.get('mp4'); F.STATE['mp4'] = outv.read_bytes(); st0 = F.STATE['step_sec']; F.STATE['step_sec'] = 0.02
+        vid = E.gen_save_input(srcv.read_bytes(), 'vcloth.mp4'); cloth = E.gen_save_input(F.png(rgb=(180, 30, 40)), 'cloth')
+        n0 = len(F.STATE['prompts']); (jid,) = E.gen_add(E.VCLOTH, '', imgs=[vid, cloth], lane='local')
+        row = None
+        for _ in range(500):
+            row = E.db.one('SELECT state, msg, outs FROM gen_jobs WHERE id=?', (jid,))
+            if row and row[0] in ('done', 'fail'): break
+            time.sleep(0.1)
+        assert row and row[0] == 'done', tuple(row) if row else None
+        assert 'not enough values' not in str(row[1]) and '第一格換衣服失敗' not in str(row[1]), row[1]
+        outs = json.loads(row[2] or '[]'); assert outs and E.gen_file(outs[0]) and E.gen_file(outs[0]).is_file(), outs
+        kinds = [{v.get('class_type') for v in p.values()} for p in F.STATE['prompts'][n0:]]
+        assert any('TextGenerateV2' in k for k in kinds), kinds
+        assert any('SaveImage' in k and 'LoadImage' in k for k in kinds), '第一格要用 Qwen 合併換衣服'
+        assert sum(1 for k in kinds if 'SaveVideo' in k and 'LoadVideo' in k) >= 2, '6 秒影片要切成兩段 Lucy'
+        fp = E._ffmpeg('ffprobe'); au = subprocess.run([fp, '-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', str(E.gen_file(outs[0]))], capture_output=True, text=True)
+        assert 'audio' in (au.stdout or ''), '成品要放回原本的聲音：' + (au.stdout or '') + (au.stderr or '')
+        lucy_txt = ' '.join(str(v.get('inputs', {}).get('text') or v.get('inputs', {}).get('prompt') or '') for p in F.STATE['prompts'][n0:] for v in p.values())
+        assert 'red cotton dress' in lucy_txt, lucy_txt[:400]
+        F.STATE['mp4'] = mp4_0; F.STATE['step_sec'] = st0; shutil.rmtree(vd, ignore_errors=True)
+        print('    ✔ 👗 影片換衣服整條路：描述、第一格、切段、Lucy、接起來、放回聲音')
+    else: print('    （沒有 ffmpeg，跳過影片換衣服整條路）')
     assert E.ecode('還缺模型：a') == 'E03' and E.ecode('連不到 ComfyUI') == 'E04'
     assert 'E14' in {x['c'] for x in E.ecodes()} and 'E01' in {x['c'] for x in E.ecodes()}
     F.STATE['info'].clear(); F.STATE['info'].update(info0); E.comfy_info.clear(); E.comfy_info.update(ci0); E.info_fresh.clear(); E.par_cache.clear(); E.wf_cache.clear()

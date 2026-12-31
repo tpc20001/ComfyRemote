@@ -400,7 +400,8 @@ class WebServer:
                 if a == 'srconly': E.cfg.set('h_src_only', bool(d.get('on'))); return jresp({'ok': True, 'message': '4080 只跟 3060 拿模型' if d.get('on') else '4080 也可以自己上網抓（官方來源）'})
                 if a == 'corpgb': E.cfg.set('corp_free_gb', max(0.0, min(100.0, float(d.get('gb') or 0)))); return jresp({'ok': True, 'message': f'在公司，{E.corp_gb():g} GB 以下的會自動下載'})
                 if a == 'corp': return jresp({'ok': True, 'message': E.helper_corp(bool(d.get('on')))})   # V0.5.03 🏢 這裡是公司
-                if a == 'ctl': return jresp({'ok': True, 'message': E.CTL[E.helper_ctl(str(d.get('op') or ''))['op']] + '：叫 4080 了'})   # V0.5.01
+                if a == 'ctl':
+                    c = E.helper_ctl(str(d.get('op') or '')); return jresp({'ok': True, 'message': c.get('msg') or (E.CTL[c['op']] + '：已送出'), 'ctl': {k: c.get(k) for k in ('op', 'st', 'msg')}})   # V0.5.16 回每一步，畫面才寫得出送到哪
                 if a == 'dlstop': return jresp({'ok': True, 'n': E.helper_dl_stop(d.get('url'), str(d.get('id') or ''))})   # V0.4.83 停掉幫手的下載（抓到一半的留著）
             except Exception as ex: return self._gen_err(ex)
             return jresp({'ok': True})
@@ -425,6 +426,7 @@ class WebServer:
         for h in hs:
             if h['url'] in hj: h['busy'] = True; h['job'] = hj[h['url']]
             h['mem'] = E.mem_last.get(h['url']); h['jobs'] = E.helper_jobs(h['url'])                                 # V0.4.79 這台幫手的下載佇列
+            if not h.get('online'): h['why'] = E.helper_off_why(h)
         return jresp({'ok': True, 'me': me, 'helpers': hs, 'dispatch': E.cfg.get('gpu_dispatch') or 'off', 'key': E.helper_key(), 'dlh': E.helper_seen(), 'src': {'only': E.h_only(), 'dirs': E.src_dirs(), 'extra': E.cfg.get('mdl_extra') or '', 'gb': E.corp_gb(), 'wifi': E.cfg.get('corp_wifi') or []}, 'wfs': [w['name'] for w in E.gen_workflows() if not w.get('err') and not w.get('hide')]})
 
     def api_hwork(self, req):   # V0.4.79 幫手小程式（4080 上跑的 helper.py）來拿下載工作、回報進度。用通關密語認證，不走 PIN
@@ -444,7 +446,7 @@ class WebServer:
                 if a >= size: return Resp(416, b'', 'application/octet-stream', {'Content-Range': f'bytes */{size}'})
                 b = min(int(rg.group(2)), size - 1) if rg and rg.group(2) else size - 1; r = Resp(206 if rg else 200, b'', 'application/octet-stream', {'Content-Range': f'bytes {a}-{b}/{size}'} if rg else {}); r.file = (p, a, b - a + 1); return r
             if req.q('get') == 'helper': return jresp(E.hwork_src(req.q('key')))     # V0.4.83 小程式自己更新：跟這邊要新版的自己
-            return jresp(E.hwork_take(req.q('key'), req.q('hv'), req.q('hs'), req.q('host'), req.q('nu'), req.q('au'), req.q('cu'), req.q('ip'), req.q('nw'), req.q('nn')))
+            return jresp(E.hwork_take(req.q('key'), req.q('hv'), req.q('hs'), req.q('host'), req.q('nu'), req.q('au'), req.q('cu'), req.q('ip'), req.q('nw'), req.q('nn'), req.q('ls')))
         except Exception as ex: return jresp({'ok': False, 'message': str(ex)}, 403)
 
     def api_gen_info(self, req):   # V0.5.08 ℹ 這張圖的詳細資料（模型、尺寸、步數、提示詞、每個節點）
@@ -678,7 +680,9 @@ class WebServer:
             except (TypeError, ValueError): jn = 0
             for k_ in range(0, len(ids), E.BATCH): E.gen_set_batch(ids[k_:k_ + E.BATCH] + ([jn] if jn > 0 and not k_ else []))   # V0.5.10 很多的時候 500 張一組（1～500、501～1000…）                    # V0.1.92 「🔁 兩個都跑」：兩個流程的工作收成同一批（歷史紀錄放在一起）
             if len(imgs) > 1: E.log.w(f'📱 手機：批量 {len(imgs)} 組照片 → {len(ids)} 個工作')
-            self._gen_refresh(); return jresp({'ok': True, 'ids': ids, 'message': f'排好了 {len(ids)} 張' + (f'（{len(imgs)} 張照片）' if len(imgs) > 1 else '') + (f'，分成 {-(-len(ids) // E.BATCH)} 組' if len(ids) > E.BATCH else '') + ('，做好會自動放大到 4K' if up else '')})
+            self._gen_refresh(); say = E.gen_run_say(ids)
+            extra = (f'（{len(imgs)} 張照片）' if len(imgs) > 1 else '') + (f'，分成 {-(-len(ids) // E.BATCH)} 組' if len(ids) > E.BATCH else '') + ('，做好會自動放大到 4K' if up else '')
+            return jresp({'ok': True, 'ids': ids, 'message': say + extra})
         except Exception as ex: return self._gen_err(ex)
 
     def api_cmp(self, req):
