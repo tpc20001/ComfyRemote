@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QMenu, QSystemTrayIcon, QFormLayout, QGroupBox,
                                QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QStyledItemDelegate, QStyle, QSlider, QInputDialog)
 
-APP_VERSION = '0.5.15'
+APP_VERSION = '0.5.16'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import core  # noqa: E402
@@ -656,8 +656,8 @@ class GenPage(QWidget):
             for c in imgs: ids += ENG.gen_add(w['name'], pr, c[0], ng, n, '電腦', params=P, imgs=[x for x in c if x] or None)
             ENG.gen_set_batch(ids)
             if len(imgs) > 1: ENG.log.w(f'生圖：批量 {len(imgs)} 張照片 → {len(ids)} 個工作')
-            return ids
-        bg(add, lambda ids: (self.win.msg(f'排好了 {len(ids)} 張'), self.refresh(True)),
+            return ids, ENG.gen_run_say(ids)
+        bg(add, lambda got: (self.win.msg(got[1]), self.refresh(True)),
            lambda ex: QMessageBox.warning(self, '生圖', str(ex)))
 
     # ---- 結果清單

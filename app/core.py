@@ -2211,7 +2211,7 @@ class Engine:
         s = self.__dict__.get('_hseen') or {}; hs = self.helper_src() or {}
         age = time.time() - float(s.get('t') or 0) if s.get('t') else None
         return {'on': age is not None and age < 45, 'age': None if age is None else int(age), 'ver': s.get('ver') or '', 'host': s.get('host') or '',
-                'old': bool(s.get('t')) and not s.get('ver'), 'cur': hs.get('ver') or '', 'au': s.get('au') or '', 'cu': s.get('cu') or '', 'corp': self.helper_away(), 'net': bool(self._hnet()), 'nn': (s.get('nn') or '').partition(':')[2], 'cl': {'left': len(self._hclean()['q']), 'n': self._hclean().get('n') or 0, 't': self._hclean().get('t') or 0, 'err': self._hclean().get('err') or ''},
+                'old': bool(s.get('t')) and not s.get('ver'), 'cur': hs.get('ver') or '', 'au': s.get('au') or '', 'cu': s.get('cu') or '', 'ls': s.get('ls') or '', 'corp': self.helper_away(), 'net': bool(self._hnet()), 'nn': (s.get('nn') or '').partition(':')[2], 'cl': {'left': len(self._hclean()['q']), 'n': self._hclean().get('n') or 0, 't': self._hclean().get('t') or 0, 'err': self._hclean().get('err') or ''},
                 'ctl': {k: c.get(k) for k in ('op', 'st', 'msg')} if (c := self.__dict__.get('_hctl') or {}) and time.time() - c['t'] < 180 else None}
 
     def helper_src(self):
@@ -2317,18 +2317,18 @@ class Engine:
         self.log.w('🏢 4080 現在的網路' + ('記成公司：大檔不自動下載' if on else '不是公司：全速'))
         return f'記住了：4080 在這個網路，超過 {self.corp_gb():g} GB 的模型先擱置，等你放行。離開就自動接著抓。' if on else '好，這個網路不算公司，全速'
 
-    def hwork_take(self, key, hv='', hs='', host='', nu='', au='', cu='', ip='', nw='', nn=''):
+    def hwork_take(self, key, hv='', hs='', host='', nu='', au='', cu='', ip='', nw='', nn='', ls=''):
         """幫手小程式來拿工作（它會一直來問）。對密語，給它一個要做的下載工作。V0.4.79
         V0.4.83：① 舊版小程式（不報版本的 V0.4.79）不給工作——它在連線中途斷掉時會把沒抓完的檔當成完成，要先換成新的。
         ② 內容跟這邊自帶的不一樣 → 先叫它自己更新（更新不成它會帶 nu=1 來，那就照樣給工作）。
         ③ 下載中卻很久沒回報的（小程式關過、斷線過）、失敗了還能再試的，也會再交給它（它會跳過抓好的、從斷的地方接著）。"""
         if not key or key != self.helper_key(): raise comfy.ComfyError('密語不對')
-        now = time.time(); hs0 = self.__dict__.get('_hseen') or {}; self._hseen = {'ip': hs0.get('ip'), 'nw': hs0.get('nw'), 'nn': hs0.get('nn'), 't': now, 'ver': str(hv or '')[:20], 'host': str(host or '')[:60], 'au': str(au or '')[:1], 'cu': str(cu or '')[:1]}; self._net_seen(ip, nw, nn)
+        now = time.time(); hs0 = self.__dict__.get('_hseen') or {}; self._hseen = {'ip': hs0.get('ip'), 'nw': hs0.get('nw'), 'nn': hs0.get('nn'), 't': now, 'ver': str(hv or '')[:20], 'host': str(host or '')[:60], 'au': str(au or '')[:1], 'cu': str(cu or '')[:1], 'ls': str(ls or '')[:1]}; self._net_seen(ip, nw, nn)
         if not hv: return {}
         src = self.helper_src()
-        if hs and src and src['sha'][:16] != str(hs)[:16] and not nu: return {'selfupdate': src['sha'][:16], 'ver': src['ver']}
-        op = self._hctl_take()
+        op = self._hctl_take()                                              # V0.5.16 先交代打開／開機：以前版本不對就先叫它更新，打開指令 120 秒內沒人拿就過期
         if op: return {'kind': 'ctl', 'op': op}
+        if hs and src and src['sha'][:16] != str(hs)[:16] and not nu: return {'selfupdate': src['sha'][:16], 'ver': src['ver']}
         L = self._hclean_take(hv)
         if L: return {'kind': 'clean', 'id': 'clean', 'files': L}
         with _HJ_LOCK:
@@ -2358,21 +2358,24 @@ class Engine:
         """V0.5.01 手機按了「▶ 打開 4080 的 ComfyUI」「開機自己啟動」：放著，等那台的小程式來拿（它只認這三個字，檔名寫死在它自己裡面，不能叫它開別的東西）."""
         if op not in self.CTL: raise comfy.ComfyError('不認得的動作')
         s = self.helper_seen()
-        if not s['on']: raise comfy.ComfyError('4080 的下載小程式沒開，手機叫不到它。要到 4080 點兩下 run_dl_helper.bat；開了以後按「開機自己啟動」，下次就不用')
+        if not s['on']: raise comfy.ComfyError('4080 的下載小程式沒開，手機叫不到它。到 4080 點兩下 run_dl_helper.bat；開了以後按「設成開機自己啟動」，下次開機登入就會自己開')
         if [int(x) for x in re.findall(r'\d+', s['ver'])[:3]] < [0, 5, 1]: raise comfy.ComfyError('4080 的小程式正在換新版，等半分鐘再按一次')
         if op == 'cnaux' and [int(x) for x in re.findall(r'\d+', s['ver'])[:3]] < [0, 5, 4]: raise comfy.ComfyError('4080 的小程式正在換新版，等半分鐘再按一次')
-        self._hctl = {'op': op, 't': time.time(), 'st': 'wait', 'msg': '等 4080 來拿…'}; self.log.w(f'🖥 手機叫 4080：{self.CTL[op]}'); return self._hctl
+        self._hctl = {'op': op, 't': time.time(), 'st': 'wait', 'msg': '已送出，等 4080 來拿…'}; self.log.w(f'🖥 手機叫 4080：{self.CTL[op]}'); return self._hctl
 
     def _hctl_take(self):
         c = self.__dict__.get('_hctl') or {}
-        if c.get('st') != 'wait' or time.time() - c['t'] > 120: return ''       # 放太久的不做：免得很久以後突然自己打開
+        if c.get('st') != 'wait': return ''
+        if time.time() - c['t'] > 180:                                       # 放太久的不做：免得很久以後突然自己打開
+            c.update(st='fail', msg='等了 3 分鐘，4080 沒來拿。下載小程式可能沒在跑：到 4080 點兩下 run_dl_helper.bat，再按「設成開機自己啟動」', t=time.time()); return ''
         c.update(st='sent', msg='4080 收到了…'); return c['op']
 
     def hwork_report(self, key, jid, data):
         """幫手回報某個下載工作的進度／完成／失敗。使用者按了停止 → 回 stop 叫它停手."""
         if not key or key != self.helper_key(): raise comfy.ComfyError('密語不對')
         if str(jid) == 'ctl':
-            c = self.__dict__.setdefault('_hctl', {}); c.update(st='done' if (data or {}).get('ok') else 'fail', msg=str((data or {}).get('msg') or '')[:200], t=time.time()); self.log.w('🖥 4080：' + c['msg']); return {'ok': True}
+            c = self.__dict__.setdefault('_hctl', {}); d = data or {}
+            c.update(st='run' if d.get('run') else ('done' if d.get('ok') else 'fail'), msg=str(d.get('msg') or '')[:200], t=time.time()); self.log.w('🖥 4080：' + c['msg']); return {'ok': True}
         if str(jid) == 'clean': return self._hclean_done(data if isinstance(data, dict) else {})
         r = self._hwork_report(key, jid, data); op = self._hctl_take()          # 它正在下載：趁它回報的時候順便交代
         return dict(r, ctl=op) if op else r
@@ -2968,9 +2971,50 @@ class Engine:
             self.gen_q.remove(jid)
         self.db.x("UPDATE gen_jobs SET state='fail', msg=?, t1=? WHERE id=?", ('幫手的 ComfyUI 跑這個工作時當掉 2 次（多半是顯存或記憶體不夠：把寬高、每段幾格調小再試），先跳過，後面的繼續', time.time(), jid))
 
+    def helper_off_why(self, h=None):
+        """幫手連不到時，寫出可能原因，不要只寫「現在沒開」."""
+        h = h or {}; err = str(h.get('err') or '').strip(); s = self.helper_seen(); tail = f'（{err[:80]}）' if err else ''
+        if s.get('cu') == '1' and s.get('ls') == '0':
+            return '4080 的 ComfyUI 可能沒加 --listen，請用 run_helper.bat 開' + tail
+        if s.get('on') and s.get('cu') == '1':
+            return '4080 的 ComfyUI 開了，但這台還連不到' + tail + '。若不是剛打開，請確認是用 run_helper.bat 開的（要有 --listen）'
+        if s.get('on'):
+            return '4080 的 ComfyUI 現在沒開' + tail + '。可以按「打開 4080」'
+        if s.get('age') is not None:
+            return '連不到 4080' + tail + '。下載小程式也沒連上：到 4080 點兩下 run_dl_helper.bat，再開了按「設成開機自己啟動」'
+        return '連不到 4080' + tail + '。先在 4080 開 run_dl_helper.bat，ComfyUI 要用 run_helper.bat 開（要有 --listen）'
+
+    def gpu_tag(self, lane=''):
+        """畫面上用的短名：3060、4080。看不出顯示卡就用電腦代號或幫手名字."""
+        def short(g):
+            m = re.search(r'(?:RTX|GTX)?\s*(\d{3,4})', str(g or ''), re.I)
+            return m.group(1) if m else ''
+        if not lane or lane == 'local':
+            return short((self.comfy_status(cached=True) or {}).get('gpu')) or str((self.pc_mark() or {}).get('key') or '這台')
+        h = next((x for x in (self.cfg.get('helpers') or []) if isinstance(x, dict) and str(x.get('url') or '') == str(lane)), {}) or {}
+        st = (self.__dict__.get('_hstat') or {}).get(lane) or {}
+        return short(st.get('gpu') or h.get('gpu')) or str(h.get('name') or '幫手')
+
+    def gen_run_say(self, ids):
+        """按開始之後告訴使用者：哪一台、哪張顯卡在跑；還在等就說在等誰."""
+        if not ids: return '沒有排到工作'
+        jid = int(ids[0])
+        for _ in range(6):
+            J = self.gen_active.get(jid)
+            if J: return self.gpu_tag(J.get('helper') or 'local') + ' 在跑'
+            row = self.db.one('SELECT state, msg, lane FROM gen_jobs WHERE id=?', (jid,))
+            if row and row['state'] in ('done', 'fail'): return str(row['msg'] or row['state'])
+            if row and row['state'] == 'wait' and row['msg']: return str(row['msg'])
+            time.sleep(0.05)
+        row = self.db.one('SELECT lane, msg FROM gen_jobs WHERE id=?', (jid,))
+        lane = str((row['lane'] if row else '') or '')
+        if lane and lane != 'local': return '等 ' + self.gpu_tag(lane) + '：' + str((row['msg'] if row else '') or '還沒開始')
+        if lane == 'local': return self.gpu_tag('local') + ' 排隊中'
+        return '已排好，正在看哪台有空'
+
     def _helper_why(self, h, busy):
         """這台幫手現在為什麼不能接工作（可以接回空字串）."""
-        if not h.get('online'): return '那台沒開或連不到（它上線就會開始）'
+        if not h.get('online'): return self.helper_off_why(h)
         if h['url'] in busy or h.get('busy') or h.get('pend'): return '那台正在算別的，算完就輪到'
         if time.time() - self.__dict__.setdefault('_hbad', {}).get(h['url'], 0) < 60: return '那台剛剛斷線，一分鐘內會再試'
         return ''
@@ -5092,7 +5136,7 @@ class Engine:
             if not src.is_file(): raise comfy.ComfyError('衣服圖不見了，請重新選一次' if not self.is_video_name(x) else '影片不見了，請重新選一次')
             up.append(C.upload('cr_' + x, src.read_bytes()))
         raw = self.gen_wf_load(wf); get_ = self._obj_info(C)
-        api, _A, _n = comfy.prepare(raw, up, prompt, '', J.get('seed') or -1, get_)
+        api, _info = comfy.prepare(raw, up, prompt, '', J.get('seed') or -1, get_)   # V0.5.16 prepare 只回 (流程, 說明)，以前拆成三個值，第一格換衣服會炸
         H, _c, _o, _ts = self._run_one(C, url, api, J, t, jid, t0)
         od = self.data / 'outputs' / time.strftime('%Y%m%d'); od.mkdir(parents=True, exist_ok=True); outs = []
         for i, (fn, sub, tp) in enumerate(comfy.output_files(H)):

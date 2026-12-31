@@ -7,7 +7,7 @@
 # ・之後會跟著 3060 的 ComfyRemote 自己更新，不用再手動換這個檔。
 # 只用 Python 內建的東西，不用另外裝套件。用法（整行在手機「🖥 兩台GPU」頁最下面，一鍵複製）：
 #   .\python_embeded\python.exe -s helper.py --cr <3060 的 ComfyRemote 網址> --key <通關密語>
-VER = '0.5.08'
+VER = '0.5.16'
 import argparse, hashlib, io, json, os, re, shutil, socket, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, zipfile
 
 UA = 'ComfyRemote-helper/' + VER
@@ -339,6 +339,51 @@ def comfy_up():
     except OSError: return False
 
 
+def comfy_listen():
+    """''＝沒開；'local'＝只聽這台自己（沒加 --listen，3060 連不進來）；'all'＝外面連得進來。問不到區網位址就先當 all，免得誤判。"""
+    if not comfy_up(): return ''
+    ip = lan_ip()
+    if not ip or ip.startswith('127.'): return 'all'
+    try:
+        with socket.create_connection((ip, 8188), timeout=0.4): return 'all'
+    except OSError: return 'local'
+
+
+RUN_BAT = (                                                          # 跟手機「兩台GPU」頁給的內容一樣：一定要 --listen，3060 才連得進來
+    '@echo off\r\n'
+    'cd /d "%~dp0"\r\n'
+    'if exist "_work" rmdir /s /q "_work"\r\n'
+    'mkdir "_work\\in" "_work\\out"\r\n'
+    '.\\python_embeded\\python.exe -s ComfyUI\\main.py --windows-standalone-build --listen --disable-auto-launch --input-directory "%~dp0_work\\in" --output-directory "%~dp0_work\\out" --temp-directory "%~dp0_work"\r\n'
+    'pause\r\n'
+)
+
+
+def ensure_run_bat():
+    """沒有 run_helper.bat 就照標準內容寫一份（含 --listen）。已有但沒寫 --listen 就不要偷改，回原因。回 (路徑, 錯誤)."""
+    p = os.path.join(os.path.dirname(ME), 'run_helper.bat')
+    if not os.path.isfile(p):
+        try:
+            with open(p, 'w', encoding='utf-8', newline='') as f: f.write(RUN_BAT)
+        except Exception as ex: return p, '寫不出 run_helper.bat：' + short(ex)
+        return p, ''
+    try: txt = open(p, encoding='utf-8', errors='ignore').read()
+    except Exception as ex: return p, '讀不到 run_helper.bat：' + short(ex)
+    if '--listen' not in txt: return p, 'run_helper.bat 沒有 --listen，3060 連不進來。請到手機「兩台GPU」頁複製那一段，重做這個檔'
+    return p, ''
+
+
+def open_bat(p):
+    """打開 run_helper.bat。Windows 先開新的黑色視窗；不行再試系統的開啟方式。測試裡會換成假的 startfile。"""
+    if os.name == 'nt':
+        try:
+            subprocess.Popen(['cmd.exe', '/c', p], cwd=os.path.dirname(p), creationflags=getattr(subprocess, 'CREATE_NEW_CONSOLE', 0x10)); return
+        except Exception: pass
+    sf = getattr(os, 'startfile', None)
+    if not sf: raise OSError('這台打不開 run_helper.bat（沒有桌面可以開視窗）')
+    sf(p)
+
+
 def lan_ip():
     """這台在區域網路的位址（只是問 Windows 會從哪張網卡出去，不會真的傳東西）。3060 用它看 4080 是不是帶去公司了."""
     try:
@@ -427,17 +472,23 @@ def ctl(op):
     """V0.5.01 手機叫這台做的事。只有三種，要開的檔名寫死在這裡（同一個資料夾的 run_helper.bat、run_dl_helper.bat），3060 沒辦法叫它開別的。回 (成功嗎, 一句話)."""
     here = os.path.dirname(ME)
     if op == 'open':
-        p = os.path.join(here, 'run_helper.bat')
-        if comfy_up(): return True, 'ComfyUI 本來就開著'
-        if not os.path.isfile(p): return False, '找不到 run_helper.bat：要跟 helper.py 放在同一個資料夾'
+        how = comfy_listen()
+        if how == 'all': return True, 'ComfyUI 本來就開著，外面連得進來'
+        if how == 'local': return False, '4080 的 ComfyUI 開了，但可能沒加 --listen，3060 連不進來。請關掉那個視窗，再用 run_helper.bat 開'
+        p, err = ensure_run_bat()
+        if err: return False, err
         if END: return False, '4080 正在關機'
-        os.startfile(p); return True, 'ComfyUI 正在打開，大約一兩分鐘就會在線'
+        try: open_bat(p)
+        except Exception as ex: return False, '打不開 run_helper.bat：' + short(ex) + '。若 4080 沒有登入桌面，請用 AnyDesk 登入後再按一次'
+        return True, 'ComfyUI 正在打開，大約一兩分鐘就會在線'
     a = auto_path()
     if not a: return False, '找不到 Windows 的「啟動」資料夾'
     if op == 'auto_on':
         if not os.path.isfile(os.path.join(here, 'run_dl_helper.bat')): return False, '找不到 run_dl_helper.bat：要跟 helper.py 放在同一個資料夾'
+        _p, err = ensure_run_bat()
+        if err: return False, err
         with open(a, 'w', encoding='mbcs' if os.name == 'nt' else 'utf-8', newline='\r\n') as f: f.write(f'@echo off\ncd /d "{here.replace("%", "%%")}"\nstart "" /min run_dl_helper.bat\n')
-        return True, '好了：以後 4080 開機登入，小程式會自己打開'
+        return True, '好了：以後 4080 開機登入，小程式會自己打開。要用的時候再按「打開 4080」，會用帶 --listen 的 run_helper.bat'
     if op == 'auto_off':
         if os.path.isfile(a): os.remove(a)
         return True, '取消了：開機不會自己打開'
@@ -445,6 +496,9 @@ def ctl(op):
 
 
 def do_ctl(a, op):
+    if str(op) == 'open':
+        try: api(a.cr, '/api/hwork', data={'key': a.key, 'id': 'ctl', 'data': {'ok': True, 'run': True, 'msg': '4080 收到了，正在打開 ComfyUI…'}}, timeout=20)
+        except Exception: pass
     try: ok, msg = cn_start(a, find_models(getattr(a, 'models', ''))) if op == 'cnaux' else ctl(str(op))
     except Exception as ex: ok, msg = False, '沒成功：' + short(ex)
     say(a, ok, msg)
@@ -500,7 +554,8 @@ def main():
     while True:
         try:
             job = api(a.cr, '/api/hwork', q={'key': a.key, 'hv': VER, 'hs': sha, 'host': host, 'nu': 1 if a.updated and a.updated != sha else '',
-                                                 'au': int(bool(auto_path()) and os.path.isfile(auto_path())), 'cu': int(comfy_up()), **net_info()})   # nu＝更新試過了沒成，先照舊做事
+                                                 'au': int(bool(auto_path()) and os.path.isfile(auto_path())), 'cu': int(comfy_up()),
+                                                 'ls': {'': '', 'local': '0', 'all': '1'}.get(comfy_listen(), ''), **net_info()})   # nu＝更新試過了沒成，先照舊做事；ls＝有沒有 --listen
             if not up: up = True; log('連上 3060 了。這個視窗開著就好，手機那邊按「叫 4080 下載」就會開始。')
             new = job.get('selfupdate') or ''
             if job.get('kind') == 'ctl': do_ctl(a, job.get('op'))
