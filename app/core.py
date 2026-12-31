@@ -784,7 +784,8 @@ class Engine:
                             ('gen_preset10_done', 'wf_merge_qwen21.json', '兩張圖合併（Qwen 2.1 省顯存）'),   # V0.4.94 省顯存的兩套，跟 GROK 合併同樣的功能，拿來比速度和顯存（都是縮到長邊約 960、只用內建節點）
                             ('gen_preset11_done', 'wf_merge_flux3.json', '兩張圖合併（FLUX 3 最小）'),
                             ('gen_preset12_done', 'wf_merge_qwen21_pose.json', '兩張圖合併＋擺姿勢（Qwen 2.1）'),   # V0.5.02 圖一人物、圖二衣服、圖三骨架
-                            ('gen_preset9_done', 'wf_rtx_up.json', 'NVIDIA RTX 放大到 4K')):   # V0.4.86 ✨ 做完放大到 4K：NVIDIA RTX Video Super Resolution（要先在 ComfyUI 的 Manager 裝「RTX」那一包節點）   # V0.4.52 Lucy Edit 1.1：不用遮罩，只換衣服（要先裝 Lucy-Edit-ComfyUI 擴充）   # V0.2.69 一次換衣服又換場景   # V0.2.36 圖一人物＋圖二衣服／場景／動作，跟 GROK INT8 同一個模型   # 5b：加速 LoRA 換 2511 專用、取樣 euler／simple（舊的覆蓋，備份到 _old）   # 主模型換官方 INT8 ConvRot：RTX 30 沒有 fp8 運算，int8 直接算比較快   # 快速版：拿掉每張都清記憶體的節點（模型、LoRA、步數都一樣）   # 第一次才放，之後不覆蓋
+                            ('gen_preset9_done', 'wf_rtx_up.json', 'NVIDIA RTX 放大到 4K'),
+                            ('gen_preset13_done', 'wf_vcloth.json', '👗 影片換衣服（照衣服圖）')):   # V0.5.13 Grok 研發：影片＋衣服圖   # V0.4.86 ✨ 做完放大到 4K：NVIDIA RTX Video Super Resolution（要先在 ComfyUI 的 Manager 裝「RTX」那一包節點）   # V0.4.52 Lucy Edit 1.1：不用遮罩，只換衣服（要先裝 Lucy-Edit-ComfyUI 擴充）   # V0.2.69 一次換衣服又換場景   # V0.2.36 圖一人物＋圖二衣服／場景／動作，跟 GROK INT8 同一個模型   # 5b：加速 LoRA 換 2511 專用、取樣 euler／simple（舊的覆蓋，備份到 _old）   # 主模型換官方 INT8 ConvRot：RTX 30 沒有 fp8 運算，int8 直接算比較快   # 快速版：拿掉每張都清記憶體的節點（模型、LoRA、步數都一樣）   # 第一次才放，之後不覆蓋
             pre = HERE / fn
             if not self.cfg.get(key) and pre.exists():
                 dst = wd / f'{nm}.json'
@@ -792,6 +793,9 @@ class Engine:
                     bk = wd / '_old'; bk.mkdir(exist_ok=True); shutil.copy2(str(dst), str(bk / f'{dst.stem}_{time.strftime("%Y%m%d_%H%M%S")}.json')); dst.unlink()
                 if not dst.exists(): shutil.copy2(str(pre), str(dst)); self.log.w(f'生圖：放好預設流程 {nm}')
                 self.cfg.set(key, True)
+                if key == 'gen_preset13_done':
+                    try: self.wf_grok(nm, True)
+                    except Exception: self.log.err('Grok 研發：放影片換衣服')
 
     # ---- 從 ComfyUI 內建的官方範本做流程（例如 MiniMax H3）：ComfyUI 本身就有範本檔（/templates/名字.json），抓下來、子圖展開、改成適合這台的預設
     TEMPLATES = [('video_minimax_h3_i2v', 'H3 照片動起來'), ('video_minimax_h3_multiframe_reference', 'H3 照片動起來（臉穩定）'), ('video_minimax_h3_multiframe_reference', 'H3 照片動起來（臉穩定＋聲音）'), ('video_minimax_h3_t2v', 'H3 文字生影片'), ('video_minimax_h3_i2v', 'H3 圖生影片'), ('video_minimax_h3_r2v', 'H3 參考生影片'),
@@ -1065,6 +1069,8 @@ class Engine:
         x = (self.cfg.get('model_src_x') or {}).get(b)
         return tuple(x) if x else None
 
+    VCLOTH = '👗 影片換衣服（照衣服圖）'          # V0.5.13 Grok 研發：影片＋衣服圖
+    VCLOTH_PROMPT = ('Change only the clothes to match the reference outfit. Keep the face, mouth, lips, speaking motion, hair, hands, body motion and background exactly the same.')
     SIMPLE_NAME = 'H3 照片動起來'
     # V0.2.40 照 MiniMax 官方提示詞指南（I2VA）：第一行固定的對齊句，空一行，再寫 integrated_multimodal_description／overall_soundscape／non_diegetic_music
     SWAP_TPL = ('Replace the person in <Video 1> with the person in <Picture 1>. Match their face, hairstyle and skin tone exactly, with natural realistic skin. {action} '
@@ -1532,7 +1538,13 @@ class Engine:
         if C is None and get is None:
             st = self.comfy_status(); C = comfy.Comfy(st['url']) if st['ok'] else None
         get = get or self._obj_info(C); out = []; seen = set()
-        for cls, inp, fn, folder in comfy.required_models(self.gen_wf_load(wf), get, params):
+        names = [wf]
+        if wf == self.VCLOTH: names = ['兩張圖合併（Qwen 2.1 省顯存）', '👗 Lucy 只換衣服（測試）']   # 真正跑的是這兩套，不是外面那張空殼
+        models = []
+        for nm in names:
+            try: models.extend(comfy.required_models(self.gen_wf_load(nm), get, params if nm == wf else None))
+            except Exception: pass
+        for cls, inp, fn, folder in models:
             if fn in seen: continue                                            # V0.4.29 同一個檔（例如兩段影片各讀一次主模型）只列一次
             seen.add(fn)
             typ, _o = comfy._spec(get(cls), inp); opts = typ if isinstance(typ, list) else (_o.get('options') if typ == 'COMBO' else None)
@@ -2463,7 +2475,12 @@ class Engine:
              ('E06', r'還沒選|要先選|張照片', '照片格子還有空的，補上再按開始'), ('E07', r'意外關閉|當掉', '重開那台的 ComfyUI，畫質改小再試一次'),
              ('E08', r'硬碟|No space', '硬碟滿了：到 設定 → 模型 刪掉或封存用不到的'), ('E09', r'範本', '先更新 ComfyUI，再重抓範本'),
              ('E10', r'size mismatch|shape|dimension|must match', '模型配錯了（主模型、文字模型、VAE、LoRA 要同一套）：把這句和流程名字截圖給 Claude'),
-             ('E11', r'No module|import', '擴充沒裝好：在管理器把它移除再裝一次，重開 ComfyUI'))
+             ('E11', r'No module|import', '擴充沒裝好：在管理器把它移除再裝一次，重開 ComfyUI'),
+             ('E14', r'取不到第一格|沒有 ffmpeg', '確認電腦有 FFmpeg，影片能播，再跑一次'),
+             ('E15', r'第一格換衣服', '先確認「兩張圖合併（Qwen 2.1 省顯存）」能跑，衣服圖清楚再試'),
+             ('E16', r'這一段換衣服|Lucy', '確認已裝 Lucy-Edit-ComfyUI，畫質改小或影片改短再試'),
+             ('E17', r'接影片|放回聲音', '看硬碟空間，再跑一次；還是不行就把這一行截圖'),
+             ('E18', r'要一支影片和一張衣服圖|衣服圖不見|影片不見', '影片放第一格、衣服圖放第二格，再按開始'))
 
     @classmethod
     def ecode(cls, msg): return next((c for c, r, _h in cls.ECODE if re.search(r, str(msg), re.I)), 'E99')
@@ -4937,6 +4954,95 @@ class Engine:
             try: tmp.unlink()
             except Exception: pass
 
+    def video_first_frame(self, src):
+        """影片第一格存成 inputs 裡的照片."""
+        ff = self._ffmpeg(); p = Path(src)
+        if not ff or not p.is_file(): raise comfy.ComfyError('取不到第一格（沒有 ffmpeg 或影片不見）')
+        tmp = Path(tempfile.mkdtemp()) / 'first.png'
+        try:
+            procs.run([ff, '-v', 'error', '-y', '-i', str(p), '-frames:v', '1', str(tmp)], capture_output=True, timeout=120, **({'creationflags': 0x08000000} if IS_WIN else {}))
+            if not tmp.is_file(): raise comfy.ComfyError('取不到第一格')
+            return self.gen_save_input(tmp.read_bytes(), '影片第一格')
+        finally: shutil.rmtree(tmp.parent, ignore_errors=True)
+
+    def video_split_secs(self, src, sec=5):
+        """把影片切成大約 sec 秒一段，回 inputs 檔名."""
+        ff = self._ffmpeg(); p = Path(src); vi = self.video_info(p)
+        if not ff or not p.is_file(): raise comfy.ComfyError('切影片失敗（沒有 ffmpeg 或影片不見）')
+        dur = float(vi.get('dur') or 0) or 1; out = []; t = 0.0; i = 0
+        tmpd = Path(tempfile.mkdtemp())
+        try:
+            while t < dur - 0.05:
+                i += 1; dst = tmpd / f's{i:02d}.mp4'
+                procs.run([ff, '-v', 'error', '-y', '-ss', f'{t:.3f}', '-t', f'{sec:.3f}', '-i', str(p), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', str(dst)], capture_output=True, timeout=300, **({'creationflags': 0x08000000} if IS_WIN else {}))
+                if dst.is_file() and dst.stat().st_size > 100: out.append(self.gen_save_input(dst.read_bytes(), f'分段{i}', f'seg{i}.mp4'))
+                t += sec
+            if not out: raise comfy.ComfyError('切影片失敗')
+            return out
+        finally: shutil.rmtree(tmpd, ignore_errors=True)
+
+    def video_mux_copy(self, rel, orig):
+        """把原影片聲音原樣拷回去（能 copy 就 copy）."""
+        ff = self._ffmpeg(); p = self.gen_file(rel); src = self.data / 'inputs' / str(orig or '')
+        if not ff or p is None or not src.is_file(): raise comfy.ComfyError('放回聲音失敗')
+        out = p.with_name(p.stem + '_原聲.mp4'); kw = {'creationflags': 0x08000000} if IS_WIN else {}
+        r = procs.run([ff, '-v', 'error', '-y', '-i', str(p), '-i', str(src), '-map', '0:v:0', '-map', '1:a:0?', '-c:v', 'copy', '-c:a', 'copy', '-shortest', str(out)], capture_output=True, timeout=600, **kw)
+        if r.returncode or not out.is_file():
+            r = procs.run([ff, '-v', 'error', '-y', '-i', str(p), '-i', str(src), '-map', '0:v:0', '-map', '1:a:0?', '-c:v', 'copy', '-c:a', 'aac', '-shortest', str(out)], capture_output=True, timeout=600, **kw)
+        if r.returncode or not out.is_file(): raise comfy.ComfyError('放回聲音失敗')
+        return str(out.relative_to(self.data)).replace('\\', '/')
+
+    def _vcloth_one(self, C, url, wf, imgs, prompt, J, t, jid, t0):
+        """跑一套現成流程，回 outputs 相對路徑."""
+        up = []
+        for x in imgs:
+            src = self.data / 'inputs' / x
+            if not src.is_file(): raise comfy.ComfyError('衣服圖不見了，請重新選一次' if not self.is_video_name(x) else '影片不見了，請重新選一次')
+            up.append(C.upload('cr_' + x, src.read_bytes()))
+        raw = self.gen_wf_load(wf); get_ = self._obj_info(C)
+        api, _A, _n = comfy.prepare(raw, up, prompt, '', J.get('seed') or -1, get_)
+        H, _c, _o, _ts = self._run_one(C, url, api, J, t, jid, t0)
+        od = self.data / 'outputs' / time.strftime('%Y%m%d'); od.mkdir(parents=True, exist_ok=True); outs = []
+        for i, (fn, sub, tp) in enumerate(comfy.output_files(H)):
+            data = C.view(fn, sub, tp); safe = re.sub(r'[^\w.\-]', '_', fn); p = od / f'{jid}_vc_{i}_{safe}'; p.write_bytes(data)
+            outs.append(f'outputs/{od.name}/{p.name}')
+        if not outs: raise comfy.ComfyError('跑完了但沒有輸出')
+        return outs
+
+    def _vcloth_run(self, C, url, J, t, jid, t0):
+        """V0.5.13 影片換衣服：第一格用 Qwen 合併換衣服，每段約 5 秒用 Lucy 只換衣服，接起來、原聲拷回。整支在同一台跑（分段接續比較穩，不拆兩台平行）。"""
+        try: L = [x for x in json.loads(J.get('imgs') or '[]') if x] or ([J['img']] if J.get('img') else [])
+        except Exception: L = [J['img']] if J.get('img') else []
+        vid = next((x for x in L if self.is_video_name(x)), ''); cloth = next((x for x in L if x and not self.is_video_name(x)), '')
+        if not vid or not cloth: raise comfy.ComfyError('這個流程要一支影片和一張衣服圖')
+        src = self.data / 'inputs' / vid
+        J['msg'] = '取影片第一格…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+        frame = self.video_first_frame(src)
+        J['msg'] = '第一格換衣服…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+        try:
+            still = self._vcloth_one(C, url, '兩張圖合併（Qwen 2.1 省顯存）', [frame, cloth], '讓圖1的人穿上圖2的衣服。衣服的款式、顏色、圖案、材質都要跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變', J, t, jid, t0)
+        except Exception as ex: raise comfy.ComfyError('第一格換衣服失敗：' + str(ex)[:300])
+        if not still: raise comfy.ComfyError('第一格換衣服失敗：沒有圖')
+        J['msg'] = '切開影片…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+        segs_in = self.video_split_secs(src, 5); J['nseg'] = len(segs_in); done = []
+        pr = (J.get('prompt') or '').strip() or self.VCLOTH_PROMPT
+        for i, seg in enumerate(segs_in):
+            J['seg'] = i + 1; J['msg'] = f'第 {i + 1}／{len(segs_in)} 段換衣服…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+            try: self._dsp_gate(J, C, again=True)
+            except TypeError: self._dsp_gate(J, C)
+            try: got = self._vcloth_one(C, url, '👗 Lucy 只換衣服（測試）', [seg], pr, J, t, jid, t0)
+            except Exception as ex: raise comfy.ComfyError(f'這一段換衣服失敗（第 {i + 1} 段）：' + str(ex)[:240])
+            vid_out = next((x for x in got if self.is_video_name(x)), '')
+            if not vid_out: raise comfy.ComfyError(f'這一段換衣服失敗（第 {i + 1} 段）：沒有影片')
+            done.append(vid_out)
+        J['msg'] = '把每一段接起來…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+        fin = done[0] if len(done) == 1 else self.video_concat(done)
+        J['msg'] = '放回原本的聲音…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+        try: fin = self.video_mux_copy(fin, vid)
+        except Exception as ex: raise comfy.ComfyError('放回聲音失敗：' + str(ex)[:200])
+        self.log.w(f'生圖：#{jid} 影片換衣服完成：{len(done)} 段 → {fin}（第一格參考 {still[0]}）')
+        return [fin]
+
     def video_concat(self, rels):
         """好幾段影片接成一支（同一個流程做的，格式一樣，直接接；接不起來就重新編碼）→ outputs 裡的相對路徑."""
         ff = self._ffmpeg(); P = [self.gen_file(r) for r in rels]
@@ -5536,6 +5642,15 @@ class Engine:
                         J['requeue'] = True; raise InterruptedError
                 raise comfy.ComfyError(('幫手那台' if hu else '') + '還缺模型：' + '、'.join(m['file'] for m in miss) + ('（CR 不知道去哪下載：要在那台的 ComfyUI 自己下載）' if hu else '（CR 不知道去哪下載：要自己放進 ComfyUI 的模型資料夾）'))
             self._dsp_gate(J, C)                                             # V0.4.87 🚦 效能調度：有接上中央、而且總開關開著 → 先問可不可以算（別的軟體要整張顯示卡時在這裡等）；沒接上就直接過
+            if (J.get('wf') or '') == self.VCLOTH:                           # V0.5.13 影片換衣服：自己的分段流程，不跑外面那張空殼
+                outs = self._vcloth_run(C, st['url'], J, t, jid, t0)
+                t_end = time.time(); run_s = max(0.0, t_end - t0); J['_run_s'] = run_s
+                self.db.x("UPDATE gen_jobs SET state='done', msg=?, outs=?, dur=?, t1=?, run_s=?, t_start=? WHERE id=?",
+                          ('1 支影片', json.dumps(outs), run_s, time.time(), run_s, J.get('t_start') or t0, jid))
+                try: self.db.x('UPDATE gen_jobs SET out_s=? WHERE id=?', (dspwork.vid_sec(self, outs, True) or -1.0, jid))
+                except Exception: self.log.err('量影片幾秒')
+                self.gen_done[0] += 1; self.done(t, 'done', f'1 支影片，運算 {run_s:.1f} 秒'); self.log.w(f'生圖：#{jid} 完成 1 支影片，運算 {run_s:.1f} 秒')
+                return
             if '影片換人' in (J['wf'] or '') and self.cfg.get('h3_fine'):   # V0.4.74 精細：關掉 Turbo → 用 Full 20 步（慢、細節多）。預設關（Turbo 4 步）
                 off = 0
                 for n in (wf.get('nodes') or []):

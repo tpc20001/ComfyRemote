@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.5.13",
+  "date": "2026-12-31",
+  "items": [
+   "Grok 研發新增「影片換衣服」：影片＋衣服圖，第一格用 Qwen 合併換衣服，每段約 5 秒用 Lucy，接起來並拷回原聲|Add Grok R&D video outfit-change: Qwen first-frame merge, Lucy segments, concat and original audio"
+  ]
+ },
+ {
   "version": "0.5.12",
   "date": "2026-12-31",
   "items": [

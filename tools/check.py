@@ -515,7 +515,7 @@ def t_gen():
     wf = comfy.load_workflow((APP / 'wf_GROK.json').read_bytes()); api, info = comfy.prepare(wf, 'x.jpg', '測試')
     assert api['117']['class_type'] == 'LoadImage' and api['5']['inputs']['prompt'] == '測試' and '119' not in api and '131' in api, info
     d = tempfile.mkdtemp(); E = core.Engine(d, version='0.0.1'); E.cfg.set('bg_ramp_sec', 0); E.cfg.set('h_src_only', False); E.cfg.set('comfy_url', f'http://127.0.0.1:{port}')
-    assert E.comfy_status(True)['ok'] and sorted(w['name'] for w in E.gen_workflows()) == ['GROK 改圖', 'GROK 改圖（INT8 快）', 'GROK 改圖（快速）', 'NVIDIA RTX 放大到 4K', '三張圖合併（人物＋衣服＋場景）', '兩張圖合併', '兩張圖合併（FLUX 3 最小）', '兩張圖合併（INT8 快）', '兩張圖合併（Qwen 2.1 省顯存）', '兩張圖合併＋擺姿勢（Qwen 2.1）', '👗 Lucy 只換衣服（測試）']   # V0.1.15 影片換主角拿掉了
+    assert E.comfy_status(True)['ok'] and sorted(w['name'] for w in E.gen_workflows()) == ['GROK 改圖', 'GROK 改圖（INT8 快）', 'GROK 改圖（快速）', 'NVIDIA RTX 放大到 4K', '三張圖合併（人物＋衣服＋場景）', '兩張圖合併', '兩張圖合併（FLUX 3 最小）', '兩張圖合併（INT8 快）', '兩張圖合併（Qwen 2.1 省顯存）', '兩張圖合併＋擺姿勢（Qwen 2.1）', '👗 Lucy 只換衣服（測試）', '👗 影片換衣服（照衣服圖）']   # V0.1.15 影片換主角拿掉了
     shutil.copy2(str(APP / 'wf_animate2.json'), str(E.data / 'workflows' / '影片換主角.json'))                                # 分段功能還在：測試自己放回去
     W2 = next(w for w in E.gen_workflows() if w['name'] == '兩張圖合併'); assert W2['n_img'] == 2 and len(W2['slots']) == 2, W2
     W3 = next(w for w in E.gen_workflows() if w['name'] == '兩張圖合併（INT8 快）'); assert W3['n_img'] == 2 and W3['slots'] == ['圖一：人物', '圖二：衣服／場景／動作'] and W3['pos'], W3   # V0.2.36
@@ -1660,6 +1660,14 @@ def t_v506(E, F, call, tok, wp):
     assert E.mdl_custom_add('custom_x.safetensors', 'loras', HF2, False) == 'custom_x.safetensors' and E.model_src('custom_x.safetensors')[1] == HF2
     n0 = E.dl_add(['custom_x.safetensors']); assert n0 == 1 and E.dl['custom_x.safetensors']['url'] == HF2
     E.dl_cancel('custom_x.safetensors'); E.mdl_custom_del('custom_x.safetensors'); assert E.mdl_custom() == []
+    # V0.5.13 影片換衣服：在 Grok 研發、要影片＋衣服圖、錯誤代碼不改舊號
+    E.cfg.set('gen_preset13_done', False); E.gen_presets(); W = {w['name']: w for w in E.gen_workflows()}
+    assert E.VCLOTH in W and W[E.VCLOTH].get('grok') and W[E.VCLOTH].get('n_img') == 2 and 'video' in (W[E.VCLOTH].get('kinds') or []), W.get(E.VCLOTH)
+    try: E.gen_add(E.VCLOTH, '', imgs=[]); raise AssertionError('沒選就不該排')
+    except comfy.ComfyError as ex: assert '照片' in str(ex) or '影片' in str(ex) or '衣服' in str(ex)
+    assert E.ecode('取不到第一格') == 'E14' and E.ecode('第一格換衣服失敗') == 'E15' and E.ecode('這一段換衣服失敗') == 'E16' and E.ecode('放回聲音失敗') == 'E17' and E.ecode('要一支影片和一張衣服圖') == 'E18'
+    assert E.ecode('還缺模型：a') == 'E03' and E.ecode('連不到 ComfyUI') == 'E04'
+    assert 'E14' in {x['c'] for x in E.ecodes()} and 'E01' in {x['c'] for x in E.ecodes()}
     F.STATE['info'].clear(); F.STATE['info'].update(info0); E.comfy_info.clear(); E.comfy_info.update(ci0); E.info_fresh.clear(); E.par_cache.clear(); E.wf_cache.clear()
     for _ in range(300):
         if not E.db.one("SELECT 1 FROM gen_jobs WHERE state IN ('wait','run')"): break

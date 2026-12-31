@@ -1,0 +1,35 @@
+{
+ "1": {
+  "class_type": "LoadVideo",
+  "inputs": {
+   "file": "example.mp4"
+  },
+  "_meta": {
+   "title": "原影片"
+  }
+ },
+ "2": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "cloth.png"
+  },
+  "_meta": {
+   "title": "衣服圖"
+  }
+ },
+ "3": {
+  "class_type": "SaveVideo",
+  "inputs": {
+   "video": [
+    "1",
+    0
+   ],
+   "filename_prefix": "video/vcloth",
+   "format": "auto",
+   "codec": "auto"
+  },
+  "_meta": {
+   "title": "換好衣服的影片"
+  }
+ }
+}
