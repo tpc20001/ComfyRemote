@@ -11,6 +11,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+# 兩版同時推到 main 時排隊發佈，不要並行：後發的舊版會把 GitHub「Latest」蓋掉，程式的雲端更新就會讀到舊的 update.json。
+concurrency:
+  group: comfyremote-release-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: windows-latest
@@ -79,5 +83,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "v${{ steps.v.outputs.ver }}" out/CR_V*.zip out/CR_Shell_L*.zip out/ComfyRemote_Full_V*.zip out/update.json \
-            --repo "${{ steps.r.outputs.repo }}" --title "ComfyRemote V${{ steps.v.outputs.ver }}" --notes-file out/notes.md --latest
+          ver="${{ steps.v.outputs.ver }}"
+          repo="${{ steps.r.outputs.repo }}"
+          latest_args=(--latest)
+          cur="$(gh api "repos/${repo}/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          if [ -n "$cur" ] && ! python - "$ver" "${cur#v}" <<'PY'
+          import sys
+          def parts(v):
+              return tuple(int(x) for x in v.strip().lstrip('v').split('.'))
+          sys.exit(0 if parts(sys.argv[1]) > parts(sys.argv[2]) else 1)
+          PY
+          then
+            latest_args=(--latest=false)
+            echo "::notice::v${ver} 不是比目前 Latest（${cur}）更新的版本，這次照常發佈，但不改 Latest"
+          fi
+          gh release create "v${ver}" out/CR_V*.zip out/CR_Shell_L*.zip out/ComfyRemote_Full_V*.zip out/update.json \
+            --repo "$repo" --title "ComfyRemote V${ver}" --notes-file out/notes.md --target "${{ github.sha }}" "${latest_args[@]}"
