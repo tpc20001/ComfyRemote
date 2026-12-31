@@ -1660,6 +1660,14 @@ def t_v506(E, F, call, tok, wp):
     assert E.mdl_custom_add('custom_x.safetensors', 'loras', HF2, False) == 'custom_x.safetensors' and E.model_src('custom_x.safetensors')[1] == HF2
     n0 = E.dl_add(['custom_x.safetensors']); assert n0 == 1 and E.dl['custom_x.safetensors']['url'] == HF2
     E.dl_cancel('custom_x.safetensors'); E.mdl_custom_del('custom_x.safetensors'); assert E.mdl_custom() == []
+    # V0.5.13 影片換衣服：在 Grok 研發、要影片＋衣服圖、錯誤代碼不改舊號
+    E.cfg.set('gen_preset13_done', False); E.gen_presets(); W = {w['name']: w for w in E.gen_workflows()}
+    assert E.VCLOTH in W and W[E.VCLOTH].get('grok') and W[E.VCLOTH].get('n_img') == 2 and 'video' in (W[E.VCLOTH].get('kinds') or []), W.get(E.VCLOTH)
+    try: E.gen_add(E.VCLOTH, '', imgs=[]); raise AssertionError('沒選就不該排')
+    except comfy.ComfyError as ex: assert '照片' in str(ex) or '影片' in str(ex) or '衣服' in str(ex)
+    assert E.ecode('取不到第一格') == 'E14' and E.ecode('第一格換衣服失敗') == 'E15' and E.ecode('這一段換衣服失敗') == 'E16' and E.ecode('放回聲音失敗') == 'E17' and E.ecode('要一支影片和一張衣服圖') == 'E18'
+    assert E.ecode('還缺模型：a') == 'E03' and E.ecode('連不到 ComfyUI') == 'E04'
+    assert 'E14' in {x['c'] for x in E.ecodes()} and 'E01' in {x['c'] for x in E.ecodes()}
     F.STATE['info'].clear(); F.STATE['info'].update(info0); E.comfy_info.clear(); E.comfy_info.update(ci0); E.info_fresh.clear(); E.par_cache.clear(); E.wf_cache.clear()
     for _ in range(300):
         if not E.db.one("SELECT 1 FROM gen_jobs WHERE state IN ('wait','run')"): break

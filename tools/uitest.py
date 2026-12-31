@@ -195,6 +195,7 @@ def run(out=''):
             pg.fill('#gp', 'Grok分頁不要清掉'); pg.click('[data-fv="g"]'); pg.wait_for_timeout(400); assert ev("()=>grokOn()") and 'Grok 研發' in pg.inner_text('#gfavp'); shot(pg, '7g_grok.png', False)
             pg.wait_for_timeout(2500); assert ev("()=>$('#gp').value") == 'Grok分頁不要清掉', '輪詢不可清掉正在打的字'
             pg.click('[data-fv="0"]'); pg.wait_for_timeout(300); assert ev("()=>$('#gw').value") == cw
+            pg.click('[data-fv="g"]'); pg.wait_for_timeout(400); assert '影片換衣服' in pg.inner_text('#gfavp'); pg.click('[data-fv="0"]')
             F.STATE['info'].clear(); F.STATE['info'].update(I1); E.comfy_info.clear(); E.comfy_info.update(c1); E.info_fresh.clear(); E.par_cache.clear()
             pg.click('[data-mpt]'); n0 = top(); pg.click('#ggo'); pg.wait_for_timeout(1200); r = last(n0); assert r and r['wf'] == '兩張圖合併（Qwen 2.1 省顯存）' and len(json.loads(r['imgs'])) == 2 and '圖3' not in r['prompt'], r and tuple(r); E.__dict__.pop('gen_models', None)
             for nm, fn in (('兩張圖合併（Qwen 2.1 省顯存）', 'q21'), ('兩張圖合併（INT8 快）', 'grok')):
