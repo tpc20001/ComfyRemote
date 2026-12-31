@@ -274,6 +274,11 @@ class GenPage(QWidget):
             t = self.tpl.itemText(i); cur = self.prompt.toPlainText().strip().rstrip('，。,.')
             self.prompt.setPlainText(cur + '，' + t if cur else t); self.tpl.setCurrentIndex(0)
         self.tpl.currentIndexChanged.connect(_tpl); qb.addWidget(self.tpl, 1)
+        self.side = str((ENG.cfg.get('gen_last') or {}).get('side') or 'claude'); self.side_btns = {}
+        sb = QHBoxLayout(); rc.addLayout(sb)
+        for k, lab in (('claude', '🤝 Claude 研發'), ('grok', '🧪 Grok 研發'), ('fav', '⭐ 我的最愛')):
+            b = QPushButton(lab); b.setCheckable(True); b.clicked.connect(lambda _=False, k=k: self._side(k)); sb.addWidget(b); self.side_btns[k] = b
+        self.grok_imp = QPushButton('📥 匯入到 Grok 研發'); self.grok_imp.clicked.connect(self.import_grok); rc.addWidget(self.grok_imp)
         rw = QHBoxLayout(); rc.addLayout(rw); self.wf = QComboBox(); self.wf.setMinimumWidth(220); self.n = QSpinBox(); self.n.setRange(1, 20); self.n.setSuffix(' 張')
         rw.addWidget(QLabel('流程')); rw.addWidget(self.wf, 1); rw.addWidget(self.n)
         self.wfi = note(''); rc.addWidget(self.wfi)
@@ -320,12 +325,28 @@ class GenPage(QWidget):
             if int(w.get('n_img') or 0) > 1: return 2
             if any(k in w['name'] for k in ('去背', '放大')): return 3
             return 0
+        side = getattr(self, 'side', 'claude')
+        for k, b in getattr(self, 'side_btns', {}).items(): b.setChecked(k == side)
+        if getattr(self, 'grok_imp', None): self.grok_imp.setVisible(side == 'grok')
         prev = None
         for w in sorted(L, key=lambda w: (grp(w), w['name'].lower())):
+            if side == 'fav' and not w.get('fav'): continue
+            if side == 'grok' and not w.get('grok'): continue
+            if side == 'claude' and (w.get('fav') or w.get('grok')): continue
             g = grp(w)
             if prev is not None and g != prev: self.wf.insertSeparator(self.wf.count())
             prev = g; self.wf.addItem(w['name'])
-        i = self.wf.findText(cur); self.wf.setCurrentIndex(max(0, i)); self.wf.blockSignals(False); self.wf_info()
+        i = self.wf.findText(cur); self.wf.setCurrentIndex(max(0, i) if self.wf.count() else -1); self.wf.blockSignals(False); self.wf_info()
+
+    def _side(self, side):
+        self.side = side; L = dict(ENG.cfg.get('gen_last') or {}); L['side'] = side; ENG.cfg.set('gen_last', L); self._wfs(self.wfs)
+
+    def import_grok(self):
+        p, _ = QFileDialog.getOpenFileName(self, '匯入到 Grok 研發', ldir('wf', Path.home()), '流程 (*.json *.png)')
+        if not p: return
+        def work():
+            nm = ENG.gen_wf_save(Path(p).stem, Path(p).read_bytes()); ENG.wf_grok(nm, True); return nm
+        bg(work, lambda nm: (self._side('grok'), self.load_wfs(), self.win.msg(f'已放到 Grok 研發：{nm}')), lambda ex: QMessageBox.warning(self, 'Grok 研發', str(ex)))
 
     def cur_wf(self): return next((w for w in self.wfs if w['name'] == self.wf.currentText()), None)
 
@@ -1500,6 +1521,14 @@ class SetPage(QWidget):
         self.ic_l = QLabel(); self.ic_l.setFixedSize(48, 48); ri.addWidget(self.ic_l); b_ic = QPushButton('選圖片…'); b_ir = QPushButton('還原預設'); ri.addWidget(b_ic); ri.addWidget(b_ir)
         ri.addWidget(note('視窗、右下角托盤、手機 App 的圖示（PNG／JPG／ICO 都可以，正方形最好）。手機已經安裝的 App 要移除再安裝一次才會換。桌面捷徑／EXE 的圖示要重新跑 BUILD_AND_INSTALL.bat。'), 1)
         b_ic.clicked.connect(self._icon_pick); b_ir.clicked.connect(self._icon_reset); self._icon_show()
+        gm = QGroupBox('➕ 自己加的模型'); vm = QVBoxLayout(gm); v.addWidget(gm)
+        vm.addWidget(note('空的開始，沒有內建預設。加一筆之後可以自動下載（程式已經知道網址的），或自己貼 Hugging Face 連結。下載跟平常一樣：會限速、可停、可接著抓；公司網路大檔先擱置；4080 只跟 3060 拿。'))
+        rm = QHBoxLayout(); self.mc_f = QLineEdit(); self.mc_f.setPlaceholderText('檔名，例如 xxx.safetensors'); self.mc_d = QComboBox(); [self.mc_d.addItem(x) for x in ENG.MDL_FOLDERS]
+        self.mc_auto = QCheckBox('自動下載'); self.mc_auto.setChecked(True); self.mc_u = QLineEdit(); self.mc_u.setPlaceholderText('Hugging Face 連結（不勾自動下載才要填）')
+        b_mc = QPushButton('加上這個模型'); rm.addWidget(self.mc_f, 1); rm.addWidget(self.mc_d); rm.addWidget(self.mc_auto); vm.addLayout(rm); vm.addWidget(self.mc_u); vm.addWidget(b_mc)
+        self.mc_l = QLabel(''); self.mc_l.setWordWrap(True); vm.addWidget(self.mc_l)
+        b_dl = QPushButton('⬇ 下載清單裡的模型'); b_rmc = QPushButton('拿掉清單裡第一個'); vm.addWidget(b_dl); vm.addWidget(b_rmc)
+        b_mc.clicked.connect(self._mc_add); b_dl.clicked.connect(self._mc_dl); b_rmc.clicked.connect(self._mc_del); self._mc_show()
         g3 = QGroupBox('資料夾'); r3 = QHBoxLayout(g3); v.addWidget(g3)
         for t_, d_ in (('📂 程式資料夾', ROOT), ('📂 Data（設定、資料庫）', ROOT / 'Data'), ('📂 LOG', ROOT / 'LOG'), ('📂 UPDATE（更新包）', ROOT / 'UPDATE')):
             b_ = QPushButton(t_); b_.clicked.connect(lambda _c=False, d_=d_: (Path(d_).mkdir(exist_ok=True), QDesktopServices.openUrl(QUrl.fromLocalFile(str(d_))))); r3.addWidget(b_)
@@ -1508,6 +1537,25 @@ class SetPage(QWidget):
         self.tray.toggled.connect(lambda on: ENG.cfg.set('close_to_tray', bool(on))); self.cover.toggled.connect(lambda on: ENG.cfg.set('cover_on_start', bool(on)))
         self.restore.toggled.connect(lambda on: ENG.cfg.set('cover_on_restore', bool(on))); self.idle.valueChanged.connect(lambda x: ENG.cfg.set('cover_idle_min', int(x)))
         self.autor.toggled.connect(lambda on: ENG.cfg.set('auto_restart', bool(on))); self.frz.valueChanged.connect(lambda x: ENG.cfg.set('freeze_log_s', float(x)))
+
+    def _mc_show(self):
+        L = ENG.mdl_custom(); self.mc_l.setText('還沒有自己加的模型。' if not L else '\n'.join(f"{x.get('file')}　{x.get('folder')}　{'自動下載' if x.get('auto') else '自己貼的連結'}" for x in L))
+
+    def _mc_add(self):
+        try: ENG.mdl_custom_add(self.mc_f.text(), self.mc_d.currentText(), self.mc_u.text(), self.mc_auto.isChecked()); self._mc_show(); self.win.msg('✔ 加好了')
+        except Exception as ex: QMessageBox.warning(self, '自己加的模型', str(ex))
+
+    def _mc_dl(self):
+        L = ENG.mdl_custom()
+        if not L: return QMessageBox.information(self, '自己加的模型', '清單是空的')
+        try: self.win.msg(ENG.mdl_custom_dl(L[0]['file']))
+        except Exception as ex: QMessageBox.warning(self, '自己加的模型', str(ex))
+
+    def _mc_del(self):
+        L = ENG.mdl_custom()
+        if not L: return
+        if QMessageBox.question(self, '自己加的模型', f'拿掉「{L[0]["file"]}」？') != QMessageBox.Yes: return
+        ENG.mdl_custom_del(L[0]['file']); self._mc_show()
 
     def load(self):
         for w_, val in ((self.tray, bool(ENG.cfg.get('close_to_tray'))), (self.cover, ENG.cfg.get('cover_on_start') is not False), (self.restore, bool(ENG.cfg.get('cover_on_restore'))),

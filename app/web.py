@@ -732,8 +732,11 @@ class WebServer:
                 if d.get('a') == 'back': return jresp(E.arch_back([str(x) for x in d.get('names') or []], [str(x) for x in d.get('ms') or []]))
                 if d.get('a') == 'del' and 'm' in d: return jresp({'ok': True, 'message': E.mdl_del_on(d.get('m'), d.get('name'), d.get('kind'), d.get('path'))})   # V0.4.89 🗑 每一台各一顆刪除
                 if d.get('a') == 'del': sz = E.mdl_del(d.get('path')); return jresp({'ok': True, 'freed': sz, 'message': f'刪掉了，省下 {sz / 1e9:.1f} GB'})
+                if d.get('a') == 'cadd': return jresp({'ok': True, 'file': E.mdl_custom_add(d.get('file'), d.get('folder'), d.get('url'), d.get('auto') is not False), 'message': '加好了'})
+                if d.get('a') == 'cdel': return jresp({'ok': True, 'message': E.mdl_custom_del(d.get('file'))})
+                if d.get('a') == 'cdl': return jresp({'ok': True, 'message': E.mdl_custom_dl(d.get('file'), d.get('m'))})
                 return jresp({'ok': False, 'message': '不認得的動作'}, 400)
-            AR = E._arch(); return jresp(dict(E.mdl_all(), ok=True, wfs=[{'name': w['name'], 'arch': (AR.get(w['name']) or {}).get('m') or [], 'hide': bool(w.get('hide')), 'video_out': bool(w.get('video_out')), 'kinds': w.get('kinds') or []} for w in E.gen_workflows()]))
+            AR = E._arch(); return jresp(dict(E.mdl_all(), ok=True, custom=E.mdl_custom(), folders=list(E.MDL_FOLDERS), wfs=[{'name': w['name'], 'arch': (AR.get(w['name']) or {}).get('m') or [], 'hide': bool(w.get('hide')), 'video_out': bool(w.get('video_out')), 'kinds': w.get('kinds') or []} for w in E.gen_workflows()]))
         except Exception as ex: return self._gen_err(ex)
 
     def api_prompts(self, req):
@@ -897,6 +900,29 @@ class WebServer:
                 if not p or not p.exists() or p.stem not in E.wf_favs(): return jresp({'ok': False, 'message': '「我的最愛」裡沒有這個'})
                 bk = E.data / 'workflows' / '_old'; bk.mkdir(exist_ok=True); p.replace(bk / f'{p.stem}_{time.strftime("%Y%m%d_%H%M%S")}.json'); E.wf_fav(wf, False); self._gen_refresh(); return jresp({'ok': True, 'message': '拿掉了（在 _old 找得回來）'})
             return jresp({'ok': False, 'message': '不知道要做什麼'}, 400)
+        except Exception as ex: return self._gen_err(ex)
+
+    def api_wf_grok(self, req):
+        """V0.5.12 Grok 研發：跟我的最愛同一套動作，清單記在 wf_grok。"""
+        E = self.E(); d = req.json() or {}; a = d.get('a'); wf = str(d.get('wf') or '')
+        try:
+            if a == 'add':
+                L = (E.__dict__.get('_packs') or {}).get(str(d.get('id') or ''))
+                if not L: return jresp({'ok': False, 'message': '這包放太久了，再選一次檔案'})
+                N = []
+                for i in d.get('pick') or []:
+                    if not (isinstance(i, int) and 0 <= i < len(L) and L[i]['data']): continue
+                    b = E.gen_wf_path(L[i]['name']).stem; n = b; k = 2
+                    while E.gen_wf_path(n).exists(): n = f'{b} ({k})'; k += 1
+                    n = E.gen_wf_save(n, L[i]['data']); E.wf_grok(n, True); N.append(n)
+                self._gen_refresh(); return jresp({'ok': True, 'names': N})
+            if a == 'ren': n = E.wf_rename(wf, d.get('name')); self._gen_refresh(); return jresp({'ok': True, 'name': n, 'message': '改好了'})
+            if a in ('on', 'off'): E.wf_grok(wf, a == 'on'); return jresp({'ok': True, 'name': wf, 'message': '移好了'})
+            if a == 'del':
+                p = E.gen_wf_path(wf)
+                if not p or not p.exists() or p.stem not in E.wf_groks(): return jresp({'ok': False, 'message': '「Grok 研發」裡沒有這個'})
+                bk = E.data / 'workflows' / '_old'; bk.mkdir(exist_ok=True); p.replace(bk / f'{p.stem}_{time.strftime("%Y%m%d_%H%M%S")}.json'); E.wf_grok(wf, False); self._gen_refresh(); return jresp({'ok': True, 'message': '拿掉了（在 _old 找得回來）'})
+            return jresp({'ok': True, 'items': E.wf_groks()})
         except Exception as ex: return self._gen_err(ex)
 
     def api_gen_tpl(self, req):
