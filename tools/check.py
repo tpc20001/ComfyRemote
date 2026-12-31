@@ -31,6 +31,72 @@ def t_compile():
                 assert any(isinstance(t, _ast.Try) and any(n is y for y in _ast.walk(t)) for t in _ast.walk(_ast.parse(f.read_text(encoding='utf-8')))) or False, f'{f.name} 用到 {x}，但 build/_deps.py 沒列（EXE 裡可能沒有）'
 
 
+def _ts_placeholder(host):
+    """公開庫允許的 ts.net 寫法：角括號、<你的…>、xxx／xxxx、your-…、電腦名稱／機器名。"""
+    h = host.strip().strip('.')
+    if '<' in h and '>' in h: return True
+    low = h.lower()
+    labels = [x for x in re.split(r'[.]', low) if x and x != 'ts' and x != 'net']
+    marks = ('你的', '電腦名稱', '機器名', 'your-', 'your_', 'example', 'placeholder', 'tailxxxx')
+    for lab in labels:
+        core = lab.strip('<>')
+        if core in ('xxx', 'xxxx', 'example', 'placeholder'): return True
+        if 'xxxx' in core: return True
+        if any(m in lab or m in core for m in marks): return True
+        if core.startswith('your-') or core.startswith('your_'): return True
+    return False
+
+
+def _ts_hosts(text):
+    """抓出文字裡的 *.ts.net 主機名（角括號裡可以有空白，例如 <1060 機器名>）。"""
+    lab = r'(?:<[^>\n]{1,60}>|[A-Za-z0-9_\u4e00-\u9fff-]+)'
+    return re.findall(r'(?i)(?:' + lab + r'\.)+' + r'ts\.net', text)
+
+
+def _secret_hits(text):
+    """明顯的私鑰／權杖。規則本身拆開寫，避免掃到 check.py 自己。"""
+    pats = (
+        re.compile('-----BEGIN [A-Z0-9 ]*' + 'PRIVATE ' + 'KEY-----'),
+        re.compile('gh' + r'[pousr]_[A-Za-z0-9]{20,}'),
+        re.compile('github' + r'_pat_[A-Za-z0-9_]{20,}'),
+        re.compile('AKI' + r'A[0-9A-Z]{16}'),
+        re.compile('xox' + r'[baprs]-[A-Za-z0-9-]{10,}'),
+        re.compile('sk-' + r'[A-Za-z0-9]{32,}'),
+    )
+    return [p.pattern for p in pats if p.search(text)]
+
+
+def t_public():
+    """V0.5.11 公開庫：追蹤中的檔不能有真實 ts.net 網址，也不能有明顯的私鑰／權杖。佔位字和測試資料要過。"""
+    # 先確認規則本身：佔位字過、假的真實寫法不過（樣本在執行時組出來，不寫進這個檔）
+    for ok in ('xxx.tailxxxx.ts.net', '你的電腦名稱.xxx.ts.net', '電腦名稱.xxx.ts.net',
+               '<3060電腦名稱>.<你的tailnet>.ts.net', '<1060 機器名>.<你的tailnet>.ts.net',
+               '<1060>.<你的tailnet>.ts.net', 'your-pc.your-tailnet.ts.net'):
+        assert _ts_hosts(ok) and all(_ts_placeholder(h) for h in _ts_hosts(ok)), ok
+    fake = 'box.' + 'tail' + 'abc123' + '.ts.net'
+    assert _ts_hosts(fake) == [fake] and not _ts_placeholder(fake), fake
+    tok = 'gh' + 'p_' + ('A' * 36)
+    assert _secret_hits(tok), '假的 GitHub 權杖要抓得到'
+    pem = '-----BEGIN ' + 'PRIVATE ' + 'KEY-----'
+    assert _secret_hits(pem), '假的私鑰開頭要抓得到'
+    r = subprocess.run(['git', 'ls-files', '-z'], cwd=str(KIT), capture_output=True)
+    assert r.returncode == 0, (r.stderr or b'').decode('utf-8', 'replace')
+    bad = []
+    skip_ext = {'.ico', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.zip', '.exe', '.pyc'}
+    for raw in r.stdout.split(b'\0'):
+        if not raw: continue
+        p = KIT / raw.decode('utf-8', 'replace')
+        if not p.is_file() or p.suffix.lower() in skip_ext: continue
+        data = p.read_bytes()
+        if b'\0' in data[:2048]: continue
+        text = data.decode('utf-8', 'replace')
+        rel = str(p.relative_to(KIT)).replace('\\', '/')
+        for host in _ts_hosts(text):
+            if not _ts_placeholder(host): bad.append(f'{rel} 有真實的 ts.net 網址')
+        if _secret_hits(text): bad.append(f'{rel} 有明顯的私鑰或權杖')
+    assert not bad, '；'.join(bad)
+
+
 def t_buddy():
     """V0.3.89 互相守護：別人沒在跑（檔案太舊、pid 不在、不是使用者關的）才幫它開；10 分鐘內不重複."""
     import buddy, tempfile, json as _j
@@ -2491,5 +2557,5 @@ print('UI_OK')
 
 if __name__ == '__main__':
     print('檢查中…')
-    for n, f in (('編譯所有 .py', t_compile), ('引擎：背景工作、暫停、熱更新交接', t_engine), ('手機網頁：登入、API、頁面', t_web), ('Windows 要關機：不開新程式、下次接著做', t_winend), ('手機網頁 JavaScript 文法', t_js), ('手機網頁：真的開瀏覽器跑 Comfy 頁', t_browser), ('手機網頁壓縮（gzip）', t_gzip), ('平板看圖（網址帶登入碼）', t_imgk), ('📸 IG 下載', t_ig), ('☁ 雲端更新', t_cloud), ('🤝 互相守護', t_buddy), ('🤝 握手（規則第 3 版）', t_hs), ('🎨 生圖：假 ComfyUI 跑完整流程', t_gen), ('畫面：主視窗＋熱更新', t_ui)): step(n, f)
+    for n, f in (('編譯所有 .py', t_compile), ('公開庫：沒有真實 ts.net 網址或明顯密鑰', t_public), ('引擎：背景工作、暫停、熱更新交接', t_engine), ('手機網頁：登入、API、頁面', t_web), ('Windows 要關機：不開新程式、下次接著做', t_winend), ('手機網頁 JavaScript 文法', t_js), ('手機網頁：真的開瀏覽器跑 Comfy 頁', t_browser), ('手機網頁壓縮（gzip）', t_gzip), ('平板看圖（網址帶登入碼）', t_imgk), ('📸 IG 下載', t_ig), ('☁ 雲端更新', t_cloud), ('🤝 互相守護', t_buddy), ('🤝 握手（規則第 3 版）', t_hs), ('🎨 生圖：假 ComfyUI 跑完整流程', t_gen), ('畫面：主視窗＋熱更新', t_ui)): step(n, f)
     print('全部通過 ✔' if all(OK) else '有沒過的 ✖（上面紅字）'); sys.exit(0 if all(OK) else 1)

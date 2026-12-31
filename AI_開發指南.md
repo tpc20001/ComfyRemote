@@ -4,7 +4,7 @@
 
 這是一個 **Windows 桌面程式的空架子**（PySide6 + Python）。基礎功能都已經做好、調好了。你（AI）的工作是在上面**加新程式的功能**，不要重寫已經有的東西。
 
-使用者會把這整包（或之後的更新包 `XX_V0.1.05.zip`）丟給你，說要做什麼。你改好 `app\` 裡的檔案，打包成下一版的更新包給他。他把更新包丟進程式的 `UPDATE` 資料夾，程式會熱更新，不用關。
+你改好程式後：跑 `tools\check.py` → `tools\bump.py` → `tools\pack.py` → 推到 `main`。GitHub Actions 會測試、打包、發到 Releases。使用者在程式裡按「☁ 更新」才下載、熱更新，不用關。
 
 ---
 
@@ -29,9 +29,10 @@
    - 改資料庫只能「加欄位」（`MIGRATE`），不刪不改舊的。
    - 會刪檔、搬檔的功能，一定要先問、記操作紀錄（`ENG.oplog`）、能復原就做復原。
 8. **每一版都要：**
+   - 跑 `tools\check.py`，全部 ✔。
    - 版本加一（`tools\bump.py`），CHANGELOG 寫改了什麼。
-   - 跑 `tools\check.py`，全部 ✔ 才打包（`tools\pack.py`）。
-   - 給他 `out\<前綴>_V<版本>.zip`。
+   - `tools\pack.py` 打包，再推到 `main`。GitHub Actions 會測試、打包、發到 Releases。
+   - 使用者在程式裡按「☁ 更新」才下載、熱更新。
 9. **看到使用者的截圖或問題時**：先確認你看懂了。要查問題時，請他用「📜 LOG → 📦 匯出最近 7 天」把 LOG 傳給你。
 
 ---
@@ -151,10 +152,12 @@ AppKit\                         ← 這整包（開發用）
   - 別的程式的更新包（`app` 不同）會被拒絕。
 - **每一版的流程**：
   1. 改程式。
-  2. `python tools\bump.py "改了什麼" "改了什麼"`
-  3. `python tools\check.py`（全部 ✔）
+  2. `python tools\check.py`（全部 ✔）
+  3. `python tools\bump.py "改了什麼"`
   4. `python tools\pack.py`
-  5. 把 `out\` 裡的 zip 給使用者。
+  5. 推到 `main`。
+  6. GitHub Actions 會測試、打包、發到 Releases。
+  7. 使用者在程式裡按「☁ 更新」才下載、熱更新。
 - **需要重新安裝 EXE 的情況**（更新包不夠）：
   - 改了 `build\launcher.py`、`build\_deps.py`（新模組）、圖示要變成 EXE 的圖示。
   - 這時 manifest 的 `requires_launcher` 加一、launcher 的 `LAUNCHER_VERSION` 也加一，並請使用者跑 `BUILD_AND_INSTALL.bat`。
@@ -255,3 +258,17 @@ python tools\check.py
   - 預設流程 `app\wf_GROK.json` 第一次開程式時複製成 `Data\workflows\GROK 改圖.json`（之後不再覆蓋）。
 - 手機：`web.py` 的 `api_gen／api_gen_upload／api_gen_run／api_gen_act／api_gen_wf／api_img`；`webpage.py` 的 `rGen`。電腦：`app.py` 的 `GenPage`（第 0 頁）。
 - 測試：`tools\fake_comfy.py` 是假的 ComfyUI（不打包），`check.py` 的 `t_gen` 用它跑完整流程。
+
+---
+
+## 12. Claude／Grok 共用程式（共用規則 11）
+
+Claude 和 Grok 改同一份公開庫時，照這節做。短版也寫在 `README.md` 的「發新版」。
+
+1. **動手之前**：先拉最新的 `main`。打開共用試算表的「共同協作」工作表，看有沒有人正在改同一塊；有就先避開或等對方做完。然後在那張表登記一列（誰、改哪裡、開始）。
+2. **推之前**：再拉一次最新的 `main`，合併進來，重跑 `tools\check.py`（要全部通過）。版本只往上加，接在最新版後面，**絕對不能把版本改小**。
+3. **絕對不要 force-push。** 不要改寫 git 歷史。
+4. **commit 標題**開頭用 `[Claude]` 或 `[Grok]`，看得出是誰改的。
+5. **沒測過的程式不能上 `main`。** `check.py` 沒全部通過就不要推。
+6. **做完之後**：把共同協作那一列標成完成，在更新紀錄加一列，並更新**私人**交接摘要（交接摘要不放進公開庫）。
+7. **公開庫不能有**：私人網址、密碼／PIN／金鑰、使用者的照片／路徑／習慣，以及那份交接摘要。真實的 Tailscale `*.ts.net` 網址也不行；文件裡只用佔位字（例如 `<3060電腦名稱>.<你的tailnet>.ts.net`）。`tools\check.py` 會擋真實的 `ts.net` 網址和明顯的私鑰／權杖。

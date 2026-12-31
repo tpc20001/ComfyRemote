@@ -1,5 +1,7 @@
 # 給 TikLive：3060 開著、ComfyRemote 被關掉時，幫忙把它打開
 
+> 先前這份交辦已經完成。這次修訂只拿掉公開庫裡的 3060 私人網址，沒有新的交辦內容。
+
 ComfyRemote V0.3.96 / V0.3.97 起已經做好手機這邊。
 
 ## 狀況
@@ -68,9 +70,9 @@ POST {BASE}/api/pc/helper/reboot
 
 ## 共通要求（`01_wake` 也有寫）
 
-- **https**：1060 要用 Tailscale Serve 提供 https 網址，例如 `https://<1060>.tail7f02d7.ts.net:8765`。
+- **https**：1060 要用 Tailscale Serve 提供 https 網址，例如 `https://<1060>.<你的tailnet>.ts.net:8765`。
 - **跨網域（CORS）**：`/login`、`/api/pc/helper/live`、`/wake`、`/reboot`、`/launch` 這幾個都要加：
-  - 允許的來源是 `https://the-tower-3060.tail7f02d7.ts.net:7761`。
+  - 只允許本機私人設定裡記下的 3060 網址，絕對不要用 `*`。
   - 要允許帶 cookie（Allow-Credentials）。
   - 允許的標頭要有 `Content-Type, X-TLM-PW`。
   - `OPTIONS` 預檢一律回 204。
