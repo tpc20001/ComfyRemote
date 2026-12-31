@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QMenu, QSystemTrayIcon, QFormLayout, QGroupBox,
                                QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QStyledItemDelegate, QStyle, QSlider, QInputDialog)
 
-APP_VERSION = '0.5.14'
+APP_VERSION = '0.5.15'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import core  # noqa: E402
@@ -245,7 +245,7 @@ class GenPage(QWidget):
         for b_ in (self.b_rm, self.b_clr): b_.setVisible(False); rs.addWidget(b_)
         self.b_rm.clicked.connect(self.rm_sel); self.b_clr.clicked.connect(lambda: QMessageBox.question(self, '照片', '清空已選的照片？') == QMessageBox.Yes and self.set_imgs([]))
         QShortcut(QKeySequence(Qt.Key_Delete), self.sel, activated=self.rm_sel)
-        b_pick = QPushButton('📷 加照片（可多選）'); lc.addWidget(b_pick); b_pick.clicked.connect(self.pick)
+        b_pick = QPushButton('📷 加照片（可多選）'); lc.addWidget(b_pick); b_pick.clicked.connect(self.pick); self.b_pick = b_pick
         b_vf = QPushButton('🎞 從影片挑格'); b_vf.setToolTip('選一支影片，拉時間軸／±1 ±10 找格子，選好的幾格變成照片（每格各跑一次）'); lc.addWidget(b_vf); b_vf.clicked.connect(self.pick_frames)
         self.slot_box = QWidget(); self.slot_l = QHBoxLayout(self.slot_box); self.slot_l.setContentsMargins(0, 0, 0, 0); h1.addWidget(self.slot_box)   # 圖二、圖三…（流程要好幾張照片時）
         self.slot_imgs = {}; self.slot_w = {}; self.slot_n = 0; lc.addStretch(1)
@@ -448,6 +448,8 @@ class GenPage(QWidget):
         """流程要好幾張照片（例如「兩張圖合併」：圖一＝場景、圖二＝人物）→ 第一張用左邊原本的格子，其他的格子加在旁邊."""
         n = int(w.get('n_img') or 0); T = w.get('slots') or []
         hv = 'video' in (w.get('kinds') or [])
+        try: self.b_pick.setText('🎬 選影片' if (w.get('kinds') or [])[:1] == ['video'] else '📷 加照片（可多選）')
+        except Exception: pass
         self.prompt.setPlaceholderText('描述主角長相＋背景（不要寫動作，動作照影片）。例如：Character appearance description: 一隻白色小型貴賓狗，捲毛、黑眼睛。Background description: 明亮的現代廚房' if hv
                                        else '例如：讓圖2的人坐在圖1的場景裡，拿著咖啡杯喝咖啡' if n > 1 else '想怎麼改？例如：把衣服換成紅色連身裙')
         if n == self.slot_n and getattr(self, '_slot_t', None) == T: return
@@ -482,7 +484,7 @@ class GenPage(QWidget):
     def _slot_show(self, i):
         pv = self.slot_w.get(i); N = self.slot_imgs.get(i) or []
         if pv is None or not N: return
-        if ENG.is_video_name(N[0]):
+        if ENG.is_video_name(N[0]):                                          # V0.5.15 每一格照檔案：影片就顯示影片，不照流程種類
             pv.setText(f'🎬 影片\n{N[0]}\n{fmt_b((ENG.data / "inputs" / N[0]).stat().st_size)}' + (f'\n共 {len(N)} 支' if len(N) > 1 else '')); pv.setWordWrap(True); return
         def show(im):
             if im.isNull(): pv.setText('（讀不到）'); return
@@ -559,17 +561,19 @@ class GenPage(QWidget):
 
     # ---- 照片
     def pick(self):
-        """可以一次選很多張（批量：每張都用同一段提示詞各跑一次）."""
-        P, _ = QFileDialog.getOpenFileNames(self, '選照片（可以一次選很多張）', ldir('photo', Path.home() / 'Pictures'), '圖片 (*.jpg *.jpeg *.png *.webp *.bmp)'); sdir('photo', P)
+        """可以一次選很多張（批量：每張都用同一段提示詞各跑一次）。第一格是影片的流程（例如影片換衣服）改選影片。"""
+        w = self.cur_wf() or {}; vid = (w.get('kinds') or [])[:1] == ['video']
+        if vid: P, _ = QFileDialog.getOpenFileNames(self, '選影片', ldir('video', Path.home() / 'Videos'), '影片 (*.mp4 *.mov *.webm *.mkv *.m4v)'); sdir('video', P)
+        else: P, _ = QFileDialog.getOpenFileNames(self, '選照片（可以一次選很多張）', ldir('photo', Path.home() / 'Pictures'), '圖片 (*.jpg *.jpeg *.png *.webp *.bmp)'); sdir('photo', P)
         if not P: return
-        self.win.msg(f'讀照片中…（{len(P)} 張）', 60000); mp = float(ENG.cfg.get('gen_mp') or 0)
+        self.win.msg(f'讀{"影片" if vid else "照片"}中…（{len(P)} {"支" if vid else "張"}）', 60000); mp = float(ENG.cfg.get('gen_mp') or 0)
         def work():
             N = []
             for p in P:
-                try: N.append(ENG.gen_save_input(_photo_bytes(p, mp), Path(p).name))
+                try: N.append(ENG.gen_save_input(Path(p).read_bytes() if vid or ENG.is_video_name(p) else _photo_bytes(p, mp), Path(p).name))
                 except Exception as ex: ENG.log.w(f'生圖：照片讀不到 {p}：{ex}')
             return N
-        bg(work, lambda N: (self.set_imgs(self.cur_imgs() + N), self.win.msg(f'加了 {len(N)} 張，現在共 {len(self.cur_imgs())} 張' + (f'（{len(P) - len(N)} 張讀不到）' if len(N) < len(P) else ''))) if N else QMessageBox.warning(self, '照片', '這些照片都讀不到'))
+        bg(work, lambda N: (self.set_imgs(([N[0]] if vid else self.cur_imgs() + N)), self.win.msg(f'加了 {len(N)} {"支" if vid else "張"}，現在共 {len(self.cur_imgs())} {"支" if vid else "張"}' + (f'（{len(P) - len(N)} 個讀不到）' if len(N) < len(P) else ''))) if N else QMessageBox.warning(self, '照片', '這些檔案都讀不到'))
 
     def pick_frames(self):
         p, _ = QFileDialog.getOpenFileName(self, '選影片（從裡面挑格）', ldir('video', Path.home() / 'Videos'), '影片 (*.mp4 *.mov *.webm *.mkv *.m4v *.avi)'); sdir('video', p)
@@ -596,6 +600,7 @@ class GenPage(QWidget):
         for i, n in enumerate(L):
             m = re.search(r'_f(\d{4,})\.\w+$', n); it = QListWidgetItem(f'🎞{int(m.group(1))}' if m else str(i + 1)); self.sel.addItem(it)
             p = ENG.data / 'inputs' / n
+            if ENG.is_video_name(n): it.setText('🎬'); continue
             bg(lambda p=p: _img_small(p, 120), lambda im, it=it: it.setIcon(QIcon(QPixmap.fromImage(im))))
 
     def set_imgs(self, names):
@@ -606,6 +611,21 @@ class GenPage(QWidget):
     def set_img(self, name):
         self.img = name; self.imgs = [name] if name else []; self.pv.setText('讀取中…')
         if not name: self.pv.setText('（還沒選照片）'); return
+        if ENG.is_video_name(name):                                          # V0.5.15 第一格是影片：照檔案顯示，不要當成照片去讀（以前會空白）
+            p = ENG.data / 'inputs' / name
+            try: self.pv.setText(f'🎬 影片\n{name}\n{fmt_b(p.stat().st_size)}'); self.pv.setWordWrap(True)
+            except Exception: self.pv.setText('🎬 影片\n' + name)
+            def vshow(im, name=name):
+                if self.img != name or im is None or im.isNull(): return
+                self.pv.setPixmap(QPixmap.fromImage(im))
+            def vload(p=p):
+                try:
+                    from PySide6.QtGui import QImage
+                    jpg = ENG.video_frame(p, 0, float((ENG.video_info(p) or {}).get('fps') or 24), 236)
+                    return QImage.fromData(jpg)
+                except Exception as ex:
+                    ENG.log.w(f'影片預覽讀不到：{ex}'); return None
+            bg(vload, vshow); return
         def show(im):
             if im.isNull(): self.pv.setText('（讀不到）'); return
             pm = QPixmap.fromImage(im)

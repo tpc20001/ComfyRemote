@@ -58,6 +58,8 @@ def run_prompt(pid, prompt, cid):
                 time.sleep(STATE['step_sec']); ws_send(cid, {'type': 'progress', 'data': {'value': i, 'max': 4, 'prompt_id': pid, 'node': '10'}})
             outs = {k: {'images': [{'filename': f'ComfyUI_{pid[:6]}_.png', 'subfolder': '', 'type': 'output'}]} for k, v in prompt.items() if v.get('class_type') in ('SaveImage', 'PreviewImage')}
             outs.update({k: {'images': [{'filename': f'anim_{pid[:6]}.mp4', 'subfolder': 'ComfyRemote', 'type': 'output'}], 'animated': [True]} for k, v in prompt.items() if v.get('class_type') == 'SaveVideo'})
+            if STATE.get('caption_fail'): outs.update({k: {'text': ['']} for k, v in prompt.items() if v.get('class_type') in ('PreviewAny', 'TextGenerateV2')})
+            else: outs.update({k: {'text': [STATE.get('caption') or 'a red cotton dress with short sleeves and a small floral print']} for k, v in prompt.items() if v.get('class_type') in ('PreviewAny', 'TextGenerateV2')})
             STATE['hist'][pid] = {'outputs': outs, 'status': {'status_str': 'success', 'completed': True, 'messages': []}}
             ws_send(cid, {'type': 'executing', 'data': {'node': None, 'prompt_id': pid}}); ws_send(cid, {'type': 'execution_success', 'data': {'prompt_id': pid}})
         finally: STATE['running'] = None

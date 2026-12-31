@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.5.15",
+  "date": "2026-12-31",
+  "items": [
+   "影片換衣服會先看衣服圖，把顏色、款式寫進提示詞再交給 Lucy|Video outfit-change describes the clothing image before Lucy edits",
+   "影片換衣服的影片預覽不再空白，每一格照檔案判斷是影片還是照片|Video outfit-change preview shows the video again; each slot follows the file type",
+   "影片換衣服：第一格的影片原樣上傳，取第一格失敗時會寫出原因|Video outfit-change uploads the clip as a video and reports why the first frame failed"
+  ]
+ },
+ {
   "version": "0.5.14",
   "date": "2026-12-31",
   "items": [
