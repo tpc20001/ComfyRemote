@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.5.12",
+  "date": "2026-12-31",
+  "items": [
+   "「一起研發」改名「Claude 研發」，旁邊新增「Grok 研發」（清單分開記）|Rename the shared tab to Claude R&D and add a separate Grok R&D tab",
+   "實驗工作區匯入朋友的工作流，不再跳出成人向模型提示|Importing a friend's workflow no longer shows the adult-model warning",
+   "模型頁可以自己加一筆模型：自動下載或貼連結，下載規則照舊|Add a custom model slot with automatic or pasted-URL download using the existing rules"
+  ]
+ },
+ {
   "version": "0.5.11",
   "date": "2026-12-31",
   "items": [
