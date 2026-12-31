@@ -75,6 +75,9 @@ DEFAULTS = {
     'gen_auto_retry': True,                      # 記憶體不夠失敗：清乾淨自動再試一次
     'hf_token': '',                              # Hugging Face 金鑰：要同意授權的模型（FLUX 3 Klein 等）才需要
     'model_src_x': {},                           # 官方範本裡寫的模型下載網址（自動記）
+    'wf_fav': {},                                # ⭐ 我的最愛（舊鍵，熱更新後還要讀得到）
+    'wf_grok': {},                               # V0.5.12 Grok 研發：跟 Claude 研發、我的最愛分開
+    'mdl_custom': [],                            # V0.5.12 自己加的模型（空的開始，沒有內建預設）
     'people_refs': 3,                            # 人物庫：H3 參考生影片每個人帶幾張照片                     # 換流程時先叫 ComfyUI 清掉上一個流程的模型（記憶體不夠的電腦很重要）                          # 生圖／下載模型進行中：不讓電腦睡眠（螢幕可以關）
     'helpers': [],                               # V0.4.65 🖥 幫手：別台電腦上的 ComfyUI（例如 4080）
     'gpu_dispatch': 'off',                       # off＝只用本機；test＝比較測試時兩台分著跑
@@ -1371,7 +1374,7 @@ class Engine:
             self._rip_try = time.time(); threading.Thread(target=self.comfy_push_workflows, name='PushWF', daemon=True).start()
         if time.time() - getattr(self, '_tpl_try', 0) >= 60 and (int(self.cfg.get('tpl_ver') or 0) < self.TPL_VER or not all(self.cfg.get('tpl_done_' + n) for _t, n in self.TEMPLATES)):
             threading.Thread(target=self.gen_templates_auto, name='Templates', daemon=True).start()   # 背景抓，不卡畫面
-        L = []; AR = self._arch(); FV = self.wf_favs()
+        L = []; AR = self._arch(); FV = self.wf_favs(); GK = self.wf_groks()
         for p in sorted((self.data / 'workflows').glob('*.json'), key=lambda x: x.stem.lower()):
             try:
                 key = (p.stat().st_mtime, p.stat().st_size, len(self.comfy_info)); c = self.wf_cache.get(p.name)
@@ -1386,7 +1389,7 @@ class Engine:
                             info['kinds'] = list(info.get('kinds') or ['image'] * (info['n_img'] - len(xs))) + ['image'] * len(xs); info['need_img'] = True
                     except Exception as ex: info = {'err': str(ex)}
                     c = (key, info); self.wf_cache[p.name] = c
-                L.append(dict(c[1], name=p.stem, **({'fav': True, 'cat': FV[p.stem].get('cat') or '', 'ft': FV[p.stem].get('t') or 0} if p.stem in FV else {}), **({'arch': True, 'hide': bool(AR[p.stem].get('hide'))} if p.stem in AR else {})))
+                L.append(dict(c[1], name=p.stem, **({'fav': True, 'cat': FV[p.stem].get('cat') or '', 'ft': FV[p.stem].get('t') or 0} if p.stem in FV else {}), **({'grok': True, 'gt': GK[p.stem].get('t') or 0} if p.stem in GK and p.stem not in FV else {}), **({'arch': True, 'hide': bool(AR[p.stem].get('hide'))} if p.stem in AR else {})))
             except Exception: self.log.err(f'生圖：讀流程 {p.name}')
         return L
 
@@ -1438,14 +1441,32 @@ class Engine:
         if on: F[p.stem] = {'cat': str(cat if cat is not None else (F.get(p.stem) or {}).get('cat') or '')[:20], 't': (F.get(p.stem) or {}).get('t') or time.time()}
         else: F.pop(p.stem if p else name, None)
         self.cfg.set('wf_fav', F)
+        if on:
+            G = self.wf_groks(); G.pop(p.stem, None); self.cfg.set('wf_grok', G)
+
+    # ---- V0.5.12 Grok 研發：自己一份清單，記在設定 wf_grok；不碰 wf_fav
+    def wf_groks(self): return dict(self.cfg.get('wf_grok') or {})
+
+    def wf_grok(self, name, on=True):
+        p = self.gen_wf_path(name)
+        if on and not (p and p.exists()): raise comfy.ComfyError('找不到這個工作流')
+        G = self.wf_groks()
+        if on:
+            G[p.stem] = {'t': (G.get(p.stem) or {}).get('t') or time.time()}
+            F = self.wf_favs(); F.pop(p.stem, None); self.cfg.set('wf_fav', F)
+        else: G.pop(p.stem if p else name, None)
+        self.cfg.set('wf_grok', G)
 
     def wf_rename(self, name, new):
-        p, q = self.gen_wf_path(name), self.gen_wf_path(str(new or '').strip()[:80]); F = self.wf_favs()
+        p, q = self.gen_wf_path(name), self.gen_wf_path(str(new or '').strip()[:80]); F = self.wf_favs(); G = self.wf_groks()
         if not p or not p.exists(): raise comfy.ComfyError('找不到這個工作流')
-        if p.stem not in F: raise comfy.ComfyError('只有「我的最愛」裡的可以改名')
+        if p.stem not in F and p.stem not in G: raise comfy.ComfyError('只有「我的最愛」或「Grok 研發」裡的可以改名')
         if not q or not q.stem: raise comfy.ComfyError('這個名字不能用')
         if q.exists() and q.name.lower() != p.name.lower(): raise comfy.ComfyError(f'已經有「{q.stem}」了，換一個名字')
-        p.rename(q); self.db.x('UPDATE gen_jobs SET wf=? WHERE wf=?', (q.stem, p.stem)); F[q.stem] = F.pop(p.stem); self.cfg.set('wf_fav', F); self.wf_cache.pop(p.name, None); self.par_cache.pop(p.stem, None); return q.stem
+        p.rename(q); self.db.x('UPDATE gen_jobs SET wf=? WHERE wf=?', (q.stem, p.stem))
+        if p.stem in F: F[q.stem] = F.pop(p.stem); self.cfg.set('wf_fav', F)
+        if p.stem in G: G[q.stem] = G.pop(p.stem); self.cfg.set('wf_grok', G)
+        self.wf_cache.pop(p.name, None); self.par_cache.pop(p.stem, None); return q.stem
 
     def wf_add(self, items, cat=''):
         """匯入好幾個到「我的最愛」：[(名字, 內容)]。同名的自己加 (2)，不會蓋掉原本的。回放進去的名字."""
@@ -2584,6 +2605,45 @@ class Engine:
         if folder not in self.MDL_FOLDERS: raise comfy.ComfyError('不知道這個模型要放哪個資料夾，這一個沒辦法自動下載')
         X = dict(self.cfg.get('model_src_x') or {}); X[b] = [folder, u, 0]; self.cfg.set('model_src_x', X); self.log.w(f'⬇ 記下模型的下載連結：{b}')
 
+    def mdl_custom(self):
+        """自己加的模型清單。沒加過就是空的。"""
+        return [dict(x) for x in (self.cfg.get('mdl_custom') or []) if isinstance(x, dict) and x.get('file')]
+
+    def mdl_custom_add(self, file, folder, url='', auto=True):
+        """加一筆自己的模型。auto＝用現有的下載網址；不然就貼自己的 Hugging Face 連結。"""
+        b = os.path.basename(str(file or '').replace('\\', '/')).strip()
+        folder = str(folder or '').strip()
+        if not b.lower().endswith(comfy.MODEL_EXT): raise comfy.ComfyError('檔名要是模型檔（例如 .safetensors）')
+        if folder not in self.MDL_FOLDERS: raise comfy.ComfyError('請選這個模型要放的資料夾')
+        if auto:
+            src = self.model_src(b)
+            if not src: raise comfy.ComfyError('不知道這個模型去哪下載，請改貼下載連結')
+            folder = src[0] or folder
+        else:
+            self.model_link(b, url, folder)
+        L = [x for x in self.mdl_custom() if x.get('file') != b]
+        L.append({'file': b, 'folder': folder, 'auto': bool(auto), 'url': '' if auto else str(url or '').strip(), 't': time.time()})
+        self.cfg.set('mdl_custom', L); self.log.w(f'⬇ 自己加的模型：{b}'); return b
+
+    def mdl_custom_del(self, file):
+        b = os.path.basename(str(file or '').replace('\\', '/'))
+        L = [x for x in self.mdl_custom() if x.get('file') != b]
+        self.cfg.set('mdl_custom', L); return '拿掉了'
+
+    def mdl_custom_dl(self, file, m=''):
+        """下載自己加的模型：走原本的 dl_add／幫手下載（限速、可停、可續傳、公司網路先擱置、4080 只跟 3060 拿）."""
+        b = os.path.basename(str(file or '').replace('\\', '/'))
+        it = next((x for x in self.mdl_custom() if x.get('file') == b), None)
+        if not it: raise comfy.ComfyError('清單裡沒有這個模型')
+        src = self.model_src(b)
+        if not src: raise comfy.ComfyError('還沒有下載網址，請先貼連結或改成自動下載')
+        m = str(m or '')
+        if m:
+            fs, unk = self._need_files(m, [{'file': b, 'folder': it.get('folder') or src[0], 'size': src[2] or 0}])
+            if unk or not fs: raise comfy.ComfyError('4080 只能跟 3060 拿：請先在 3060 下載好這個模型')
+            self.helper_dl(m, fs); return f'已請 4080 下載 {b}'
+        n = self.dl_add([b]); return f'開始下載 {n} 個模型' if n else '已經在下載或已經有了'
+
     # ---- V0.5.08 ℹ 這張圖怎麼做出來的：模型、尺寸、步數、提示詞、每個節點
     @staticmethod
     def _api_nodes(api, pos=None, steps=0):
@@ -2829,10 +2889,6 @@ class Engine:
             if any(n.get('class_type') == 'LoadImageMask' for n in api.values()) or any(comfy.is_link(v) and str(v[0]) in LI and v[1] == 1 for n in api.values() for v in (n.get('inputs') or {}).values()): warn.append('這個流程要先在照片上塗遮罩（要改的地方），手機這邊還不能塗給它：結果可能沒改到，或整張都改')
             if 'cr_save' in api: warn.append('檔案裡沒有認得的存檔節點，已經自己補一個')
             if any(isinstance(v, str) and re.match(r'[A-Za-z]:[\\/]', v) for n in api.values() for v in (n.get('inputs') or {}).values()): warn.append('裡面寫死了別人電腦上的資料夾位置，那個節點在這台多半會失敗')
-        except Exception: pass
-        try:
-            ad = sorted({os.path.basename(f.replace('\\', '/')) for _c, _i, f, _d in comfy.required_models(raw, self._obj_info(None)) if re.search(r'nsfw|snofs|porn', f, re.I)})
-            if ad: warn.append('裡面掛了成人向的模型：' + '、'.join(ad[:3]))
         except Exception: pass
         return {'name': name, 'warn': warn, 'boxes': box, 'err': W.get('err') or '', 'n_img': W.get('n_img') or 0, 'kinds': W.get('kinds') or [], 'slots': W.get('slots') or [], 'pos': W.get('pos') or '', 'outs': W.get('outputs') or [], 'vid': bool(W.get('video_out')), 'mach': out}
 

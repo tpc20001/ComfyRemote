@@ -1643,6 +1643,23 @@ def t_v506(E, F, call, tok, wp):
     x = call('/api/wf_pack', {'doc': r4['name']}, tok=tok); assert x['ok'] and len(x['items']) == 2; y = fv(a='add', id=x['id'], pick=[0])['names'][0]; assert next(w for w in E.gen_workflows() if w['name'] == y)['n_img'] == 2, '輸出的檔自己匯入得回來'
     for w in list(E.wf_favs()): fv(a='del', wf=w)
     assert call('/api/gen_wf?name=' + urllib.parse.quote('實驗區來的.json'), raw=wfj.encode(), tok=tok)['ok'] and '實驗區來的' in E.wf_favs(); fv(a='del', wf='實驗區來的')
+    # V0.5.12 Claude／Grok 研發分開、匯入不再跳成人向提示、自己加的模型
+    assert '一起研發' not in (KIT / 'app' / 'webpage.py').read_text(encoding='utf-8') and 'Claude 研發' in (KIT / 'app' / 'webpage.py').read_text(encoding='utf-8')
+    E.cfg.set('wf_fav', {'舊的最愛': {'cat': '舊', 't': 1}}); assert E.wf_favs()['舊的最愛']['cat'] == '舊', '舊的 wf_fav 還讀得到'
+    gwf = json.loads(wfj); E.gen_wf_save('Grok空測', json.dumps(gwf)); E.wf_grok('Grok空測', True)
+    G = {w['name']: w for w in E.gen_workflows()}; assert G['Grok空測'].get('grok') and not G['Grok空測'].get('fav') and 'Grok空測' not in E.wf_favs()
+    E.wf_fav('Grok空測', True); assert 'Grok空測' in E.wf_favs() and 'Grok空測' not in E.wf_groks(), '放進我的最愛就離開 Grok 清單'
+    E.wf_fav('Grok空測', False); E.gen_wf_path('Grok空測').unlink(); E.wf_cache.clear()
+    adult = {'1': {'class_type': 'UNETLoader', 'inputs': {'unet_name': 'snofs_v1.safetensors', 'weight_dtype': 'default'}}, '2': {'class_type': 'SaveImage', 'inputs': {'images': ['1', 0], 'filename_prefix': 'x'}}}
+    E.gen_wf_save('成人測', json.dumps(adult)); wr = E.wf_check('成人測'); assert not any('成人向' in str(x) for x in (wr.get('warn') or [])), wr.get('warn')
+    E.gen_wf_path('成人測').unlink(); E.wf_cache.clear()
+    assert E.mdl_custom() == []
+    try: E.mdl_custom_add('nope.safetensors', 'loras', '', True); raise AssertionError('不知道網址不該自動下載')
+    except comfy.ComfyError as ex: assert '貼' in str(ex) or '下載' in str(ex)
+    HF2 = 'https://huggingface.co/t/t/resolve/main/custom_x.safetensors'
+    assert E.mdl_custom_add('custom_x.safetensors', 'loras', HF2, False) == 'custom_x.safetensors' and E.model_src('custom_x.safetensors')[1] == HF2
+    n0 = E.dl_add(['custom_x.safetensors']); assert n0 == 1 and E.dl['custom_x.safetensors']['url'] == HF2
+    E.dl_cancel('custom_x.safetensors'); E.mdl_custom_del('custom_x.safetensors'); assert E.mdl_custom() == []
     F.STATE['info'].clear(); F.STATE['info'].update(info0); E.comfy_info.clear(); E.comfy_info.update(ci0); E.info_fresh.clear(); E.par_cache.clear(); E.wf_cache.clear()
     for _ in range(300):
         if not E.db.one("SELECT 1 FROM gen_jobs WHERE state IN ('wait','run')"): break
