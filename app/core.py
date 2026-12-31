@@ -4206,6 +4206,8 @@ class Engine:
             try: T = json.loads(d.get('trash') or '{}')
             except Exception: T = {}
             d['outs'] = [T.get(o, o) for o in d['outs']]; d['tins'] = {('inputs/' + x): T.get('inputs/' + x) for x in (d.get('imgs') or [])}
+        try: d['gpu'] = self.job_gpu(d)
+        except Exception: d['gpu'] = ''
         return d
 
     @staticmethod
@@ -4221,9 +4223,79 @@ class Engine:
         h = next((v for k, v in P.items() if k.endswith('.height') and isinstance(v, (int, float)) and v > 0), 0)
         return w * h if w and h else None
 
+    def job_gpu(self, d):
+        """工作實際跑的顯卡簡稱：3060、4080。還沒開始、又是自動分派的，先不寫。取不到就寫這台或幫手。不寫主機名、不寫網址."""
+        mach = str((d or {}).get('mach') or '')
+        if not mach and (d or {}).get('state') == 'wait':
+            lane = str((d or {}).get('lane') or '')
+            if lane == 'local': mach = 'local'
+            elif lane: mach = lane
+        if not mach: return ''
+        def short(g):
+            m = re.search(r'(?:RTX|GTX)?\s*(\d{3,4})', str(g or ''), re.I)
+            return m.group(1) if m else ''
+        if mach == 'local':
+            return short((self.comfy_status(cached=True) or {}).get('gpu')) or str((self.pc_mark() or {}).get('key') or '') or '這台'
+        h = next((x for x in (self.cfg.get('helpers') or []) if isinstance(x, dict) and str(x.get('url') or '') == mach), {}) or {}
+        st = (self.__dict__.get('_hstat') or {}).get(mach) or {}
+        got = short(st.get('gpu') or h.get('gpu'))
+        return got or '幫手'
+
+    def _vid_dur(self, name):
+        """inputs 裡這支影片幾秒。問過就記住，預估時間才不會每次重讀."""
+        name = Path(str(name or '')).name
+        if not name: return 0.0
+        c = self.__dict__.setdefault('_vdur', {})
+        if name not in c:
+            try: c[name] = float((self.video_info(self.data / 'inputs' / name) or {}).get('dur') or 0)
+            except Exception: c[name] = 0.0
+        return float(c.get(name) or 0)
+
+    def _wf_med(self, wf, default):
+        rows = [float(r['run_s']) for r in self.db.q("SELECT run_s FROM gen_jobs WHERE state='done' AND wf=? AND run_s>0 ORDER BY id DESC LIMIT 12", (wf,))]
+        return float(statistics.median(rows)) if rows else float(default)
+
+    def vcloth_est(self, d, J=None):
+        """影片換衣服的預估。沒有這個流程的紀錄時：看衣服、第一格、Qwen 合併、每段 Lucy、接起來各自用預設或既有流程的紀錄。
+        第一段 Lucy 跑完後，改用實際每段秒數乘上剩下的段數."""
+        J = J or {}; imgs = d.get('imgs') if isinstance(d.get('imgs'), list) else []
+        if not imgs:
+            try: imgs = json.loads(d.get('imgs') or '[]')
+            except Exception: imgs = []
+        vid = next((x for x in imgs if self.is_video_name(x)), '') or (d.get('img') if self.is_video_name(d.get('img') or '') else '')
+        nseg = int(J.get('nseg') or d.get('nseg') or 0)
+        if not nseg:
+            dur = self._vid_dur(vid) if vid else 0
+            nseg = max(1, int((dur + 4.999) // 5)) if dur else 1
+        hist = [float(r['run_s']) for r in self.db.q("SELECT run_s FROM gen_jobs WHERE state='done' AND wf=? AND run_s>0 ORDER BY id DESC LIMIT 12", (self.VCLOTH,))]
+        segs = [float(x) for x in (J.get('seg_s') or []) if x]
+        qwen = self._wf_med('兩張圖合併（Qwen 2.1 省顯存）', 45)
+        lucy = (sum(segs) / len(segs)) if segs else self._wf_med('👗 Lucy 只換衣服（測試）', 75)
+        total = (float(statistics.median(hist)) if hist and not segs else 20 + 4 + qwen + lucy * nseg + 8)
+        t0 = float(J.get('t_start') or d.get('t_start') or 0); now = time.time(); left = total
+        if t0 and (d.get('state') == 'run' or J):
+            left = max(3.0, total - (now - t0))
+            if segs:
+                left_n = max(0, nseg - len(segs))
+                cur = 0.0
+                if int(J.get('seg') or 0) > len(segs) and J.get('seg_t0'): cur = max(0.0, lucy - (now - float(J['seg_t0'])))
+                left = max(3.0, lucy * left_n + cur + 8)
+            total = (now - t0) + left
+        return {'sec': round(total, 1), 'left': round(left, 1), 'n': len(hist) or len(segs), 'nseg': nseg, 'how': '影片換衣服：各步加總' if not hist or segs else '同流程以前跑過的時間'}
+
+    def _vcloth_say(self, J, jid, text):
+        """製作中卡片上的那一句：做到哪一步，大約還要多久."""
+        try:
+            est = self.vcloth_est(J, J); left = est.get('left') or 0
+            if left: text = f'{text}，大約還要 {fmt_t(left)}'
+            J['est_sec'] = est.get('sec')
+        except Exception: self.log.err('影片換衣服預估時間')
+        J['msg'] = text; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (text, jid))
+
     def gen_estimate(self, wf, ekey, mkey, P=None, iw=0, ih=0):
         """用以前跑過的紀錄預估「運算時間」：同流程同設定的中位數；沒有就用同流程、照像素×步數換算（僅供參考）。
         要載入模型（換了模型、ComfyUI 剛開）時優先看以前「冷啟動」的紀錄."""
+        if wf == self.VCLOTH: return self.vcloth_est({'wf': wf, 'imgs': [], 'img': ''})
         cold = self.gen_hot != mkey; ck = (wf, ekey, cold, iw * 7 + ih); c = self.est_cache.get(ck)
         if c and time.time() - c[0] < 15: return c[1]
         rows = self.db.q("SELECT run_s,cold,out_w,out_h,ekey,params FROM gen_jobs WHERE state='done' AND wf=? AND run_s>0 ORDER BY id DESC LIMIT 300", (wf,))
@@ -4274,7 +4346,7 @@ class Engine:
                 d['qpos'] = Q.index(d['id']) + 1
                 if self.gen_wait: d['msg'] = '等 ComfyUI 開…'
             if d['state'] in ('wait', 'run'):
-                try: d['est'] = self.gen_estimate(d['wf'], d['ekey'], d['mkey'], d['params'], d['in_w'], d['in_h'])
+                try: d['est'] = self.vcloth_est(d, J) if d.get('wf') == self.VCLOTH else self.gen_estimate(d['wf'], d['ekey'], d['mkey'], d['params'], d['in_w'], d['in_h'])
                 except Exception: d['est'] = None
             if d['state'] == 'run': d.update(self._prog(d, now))
             L.append(d)
@@ -5153,37 +5225,40 @@ class Engine:
         if not vid or not cloth: raise comfy.ComfyError('這個流程要一支影片和一張衣服圖')
         src = self.data / 'inputs' / Path(str(vid)).name   # 只收 inputs 裡的檔名；就算前面多了路徑也只拿檔名
         user_pr = (J.get('prompt') or '').strip()
-        J['msg'] = '看衣服圖…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+        try:
+            dur = self._vid_dur(vid); J['nseg'] = max(1, int((dur + 4.999) // 5)) if dur else 1
+        except Exception: J['nseg'] = J.get('nseg') or 1
+        J.setdefault('t_start', t0); self._vcloth_say(J, jid, '看衣服圖…')
         desc = self._vcloth_caption(C, url, cloth, J, t, jid, t0)
         if desc:
             J['vdesc'] = desc; self.log.w(f'生圖：#{jid} 衣服描述：{desc}')
-            J['msg'] = '衣服描述：' + desc; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+            self._vcloth_say(J, jid, '衣服描述：' + desc)
         else:
             note = self.emsg('看不出衣服圖的內容，這次先照原本的提示詞換')
             J['vnote'] = note; self.log.w(f'生圖：#{jid} {note}')
-            J['msg'] = note; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+            self._vcloth_say(J, jid, note)
         pr = self.vcloth_prompt(user_pr, desc)
-        J['msg'] = '取影片第一格…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+        self._vcloth_say(J, jid, '取影片第一格…')
         frame = self.video_first_frame(src)
-        J['msg'] = '第一格換衣服…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+        self._vcloth_say(J, jid, '第一格換衣服…')
         try:
             still = self._vcloth_one(C, url, '兩張圖合併（Qwen 2.1 省顯存）', [frame, cloth], '讓圖1的人穿上圖2的衣服。衣服的款式、顏色、圖案、材質都要跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變', J, t, jid, t0)
         except Exception as ex: raise comfy.ComfyError('第一格換衣服失敗：' + str(ex)[:300])
         if not still: raise comfy.ComfyError('第一格換衣服失敗：沒有圖')
-        J['msg'] = '切開影片…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
-        segs_in = self.video_split_secs(src, 5); J['nseg'] = len(segs_in); done = []
+        self._vcloth_say(J, jid, '切開影片…')
+        segs_in = self.video_split_secs(src, 5); J['nseg'] = len(segs_in); done = []; J['seg_s'] = []
         for i, seg in enumerate(segs_in):
-            J['seg'] = i + 1; J['msg'] = f'第 {i + 1}／{len(segs_in)} 段換衣服…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+            J['seg'] = i + 1; J['seg_t0'] = time.time(); self._vcloth_say(J, jid, f'第 {i + 1}／{len(segs_in)} 段換衣服')
             try: self._dsp_gate(J, C, again=True)
             except TypeError: self._dsp_gate(J, C)
             try: got = self._vcloth_one(C, url, '👗 Lucy 只換衣服（測試）', [seg], pr, J, t, jid, t0)
             except Exception as ex: raise comfy.ComfyError(f'這一段換衣服失敗（第 {i + 1} 段）：' + str(ex)[:240])
             vid_out = next((x for x in got if self.is_video_name(x)), '')
             if not vid_out: raise comfy.ComfyError(f'這一段換衣服失敗（第 {i + 1} 段）：沒有影片')
-            done.append(vid_out)
-        J['msg'] = '把每一段接起來…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+            done.append(vid_out); J['seg_s'].append(max(0.1, time.time() - J['seg_t0']))
+        self._vcloth_say(J, jid, '把每一段接起來…')
         fin = done[0] if len(done) == 1 else self.video_concat(done)
-        J['msg'] = '放回原本的聲音…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+        self._vcloth_say(J, jid, '放回原本的聲音…')
         try: fin = self.video_mux_copy(fin, vid)
         except Exception as ex: raise comfy.ComfyError('放回聲音失敗：' + str(ex)[:200])
         self.log.w(f'生圖：#{jid} 影片換衣服完成：{len(done)} 段 → {fin}（第一格參考 {still[0]}）')
@@ -5796,6 +5871,9 @@ class Engine:
                           (done_msg, json.dumps(outs), run_s, time.time(), run_s, J.get('t_start') or t0, jid))
                 try: self.db.x('UPDATE gen_jobs SET out_s=? WHERE id=?', (dspwork.vid_sec(self, outs, True) or -1.0, jid))
                 except Exception: self.log.err('量影片幾秒')
+                try: self.db.x('UPDATE gen_jobs SET prof=? WHERE id=?', (json.dumps({'看衣服': 0, 'Lucy每段': round(sum(J.get('seg_s') or []) / max(1, len(J.get('seg_s') or [])), 2), '全部': round(run_s, 2)}, ensure_ascii=False), jid))
+                except Exception: pass
+                self.est_cache.clear()
                 self.gen_done[0] += 1; self.done(t, 'done', f'1 支影片，運算 {run_s:.1f} 秒'); self.log.w(f'生圖：#{jid} 完成 1 支影片，運算 {run_s:.1f} 秒')
                 return
             if '影片換人' in (J['wf'] or '') and self.cfg.get('h3_fine'):   # V0.4.74 精細：關掉 Turbo → 用 Full 20 步（慢、細節多）。預設關（Turbo 4 步）
