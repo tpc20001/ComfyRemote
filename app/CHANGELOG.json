@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.5.11",
+  "date": "2026-12-31",
+  "items": [
+   "公開庫拿掉 3060 的私人網址，交辦單改成佔位字|Remove the 3060 private address from the public tree",
+   "check.py 會擋真實 ts.net 網址和明顯的私鑰／權杖|check.py now fails on real ts.net hostnames and obvious secrets",
+   "寫上 Claude／Grok 共用程式流程，發版改成 check、bump、pack、推 main、雲端發布|Document the Claude/Grok shared-code workflow and the current release flow"
+  ]
+ },
+ {
   "version": "0.5.10",
   "date": "2026-12-29",
   "items": [
