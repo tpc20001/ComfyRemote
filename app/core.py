@@ -8,7 +8,7 @@
   bg_running／bg_progress 補上那一項，後台頁和手機就自動有暫停／繼續／立刻停／先後順序／自動讓路。
 """
 import urllib.parse, urllib.error
-import os, sys, re, json, time, platform, shutil, sqlite3, threading, subprocess, traceback, zipfile, binascii, uuid, random, hashlib, statistics
+import os, sys, re, json, time, platform, shutil, sqlite3, threading, subprocess, traceback, zipfile, binascii, uuid, random, hashlib, statistics, tempfile
 from pathlib import Path
 from collections import OrderedDict, deque
 
@@ -1070,7 +1070,15 @@ class Engine:
         return tuple(x) if x else None
 
     VCLOTH = '👗 影片換衣服（照衣服圖）'          # V0.5.13 Grok 研發：影片＋衣服圖
-    VCLOTH_PROMPT = ('Change only the clothes to match the reference outfit. Keep the face, mouth, lips, speaking motion, hair, hands, body motion and background exactly the same.')
+    VCLOTH_KEEP = 'Keep the face, mouth, lips, speaking motion, hair, hands, body motion and background exactly the same.'
+    VCLOTH_PROMPT = 'Change only the clothes. ' + VCLOTH_KEEP   # 沒描述、使用者也沒打字時的退路；正常會先看衣服圖再寫進提示詞
+    VCLOTH_CAP_ASK = ('Describe only the clothing in this image: colour, garment type, pattern or print, material, fit, and sleeve or length. '
+                      'Do not describe any person, face, hair, body, or background. Reply with one short English sentence.')
+    VCLOTH_CAP_MODELS = (('qwen3vl_4b_int8_convrot.safetensors', 'stable_diffusion'),   # V0.5.15 衣服圖描述：官方 TextGenerate 節點＋已有的 Qwen3-VL，約 6～8GB
+                         ('qwen3vl_8b_w4a8.safetensors', 'qwen_image'),
+                         ('qwen3vl_8b_int8_convrot.safetensors', 'qwen_image'))
+    VCLOTH_COLOUR = ('black', 'white', 'red', 'blue', 'green', 'yellow', 'pink', 'purple', 'orange', 'brown', 'grey', 'gray', 'beige', 'navy', 'gold', 'silver', 'cream', 'ivory')
+    VCLOTH_GARMENT = ('shirt', 'dress', 'skirt', 'pants', 'trousers', 'jeans', 'jacket', 'coat', 'hoodie', 'sweater', 'blouse', 'qipao', 'cheongsam', 'suit', 'shorts', 'top', 'gown', 'robe', 'vest', 'cardigan', 'uniform', 'kimono', 'hanfu')
     SIMPLE_NAME = 'H3 照片動起來'
     # V0.2.40 照 MiniMax 官方提示詞指南（I2VA）：第一行固定的對齊句，空一行，再寫 integrated_multimodal_description／overall_soundscape／non_diegetic_music
     SWAP_TPL = ('Replace the person in <Video 1> with the person in <Picture 1>. Match their face, hairstyle and skin tone exactly, with natural realistic skin. {action} '
@@ -1540,6 +1548,7 @@ class Engine:
         get = get or self._obj_info(C); out = []; seen = set()
         names = [wf]
         if wf == self.VCLOTH: names = ['兩張圖合併（Qwen 2.1 省顯存）', '👗 Lucy 只換衣服（測試）']   # 真正跑的是這兩套，不是外面那張空殼
+        cap = self._vcloth_cap_model(get) if wf == self.VCLOTH else None
         models = []
         for nm in names:
             try: models.extend(comfy.required_models(self.gen_wf_load(nm), get, params if nm == wf else None))
@@ -1551,6 +1560,15 @@ class Engine:
             ok = None if opts is None else (fn in opts or fn.replace('/', '\\') in opts or fn.replace('\\', '/') in opts or bool(self._model_alt(fn, opts)))
             src = self.model_src(fn)
             out.append({'file': fn, 'folder': folder, 'node': cls, 'ok': ok, 'known': bool(src),
+                        'size': src[2] if src else None, 'dl': {k: v for k, v in (self.dl.get(fn) or {}).items() if k != 'cancel'}})
+        if cap and cap[0] not in seen:
+            fn, _typ = cap; opts = None
+            try:
+                typ, spec = comfy._spec(get('CLIPLoader'), 'clip_name'); opts = typ if isinstance(typ, list) else (spec.get('options') if typ == 'COMBO' else None)
+            except Exception: opts = None
+            ok = None if opts is None else (fn in opts or bool(self._model_alt(fn, opts)))
+            src = self.model_src(fn)
+            out.append({'file': fn, 'folder': 'text_encoders', 'node': 'CLIPLoader', 'ok': ok, 'known': bool(src),
                         'size': src[2] if src else None, 'dl': {k: v for k, v in (self.dl.get(fn) or {}).items() if k != 'cancel'}})
         self._info_save()
         for m in out:                                                          # ComfyUI 沒開時不知道有沒有 → 當作有（不擋）
@@ -2480,7 +2498,8 @@ class Engine:
              ('E15', r'第一格換衣服', '先確認「兩張圖合併（Qwen 2.1 省顯存）」能跑，衣服圖清楚再試'),
              ('E16', r'這一段換衣服|Lucy', '確認已裝 Lucy-Edit-ComfyUI，畫質改小或影片改短再試'),
              ('E17', r'接影片|放回聲音', '看硬碟空間，再跑一次；還是不行就把這一行截圖'),
-             ('E18', r'要一支影片和一張衣服圖|衣服圖不見|影片不見', '影片放第一格、衣服圖放第二格，再按開始'))
+             ('E18', r'要一支影片和一張衣服圖|衣服圖不見|影片不見', '影片放第一格、衣服圖放第二格，再按開始'),
+             ('E19', r'衣服圖描述|看不出衣服', '這次先照你打的字換；要自動看衣服圖，確認 ComfyUI 有 Generate Text 節點，並下載 Qwen3-VL'))
 
     @classmethod
     def ecode(cls, msg): return next((c for c, r, _h in cls.ECODE if re.search(r, str(msg), re.I)), 'E99')
@@ -4955,15 +4974,27 @@ class Engine:
             except Exception: pass
 
     def video_first_frame(self, src):
-        """影片第一格存成 inputs 裡的照片."""
+        """影片第一格存成 inputs 裡的照片。手機錄的 MOV／HEVC／WEBM、開頭不是關鍵影格時，換幾種讀法；都失敗就把 ffmpeg 的原因留下來."""
         ff = self._ffmpeg(); p = Path(src)
+        if p.suffix.lower() not in self.VIDEO_EXT and (self.data / 'inputs' / p.name).is_file(): p = self.data / 'inputs' / p.name
+        elif not p.is_file() and (self.data / 'inputs' / Path(str(src)).name).is_file(): p = self.data / 'inputs' / Path(str(src)).name
         if not ff or not p.is_file(): raise comfy.ComfyError('取不到第一格（沒有 ffmpeg 或影片不見）')
-        tmp = Path(tempfile.mkdtemp()) / 'first.png'
+        tmpd = Path(tempfile.mkdtemp()); err = ''
+        tries = (['-i', str(p), '-map', '0:v:0', '-frames:v', '1'],
+                 ['-ss', '0.1', '-i', str(p), '-map', '0:v:0', '-frames:v', '1'],
+                 ['-i', str(p), '-vf', 'select=eq(n\\,0)', '-frames:v', '1'],
+                 ['-i', str(p), '-map', '0:v:0', '-frames:v', '1', '-f', 'image2', '-vcodec', 'mjpeg'])
         try:
-            procs.run([ff, '-v', 'error', '-y', '-i', str(p), '-frames:v', '1', str(tmp)], capture_output=True, timeout=120, **({'creationflags': 0x08000000} if IS_WIN else {}))
-            if not tmp.is_file(): raise comfy.ComfyError('取不到第一格')
-            return self.gen_save_input(tmp.read_bytes(), '影片第一格')
-        finally: shutil.rmtree(tmp.parent, ignore_errors=True)
+            for i, args in enumerate(tries):
+                out = tmpd / ('first.jpg' if i == len(tries) - 1 else 'first.png')
+                try: out.unlink()
+                except Exception: pass
+                r = procs.run([ff, '-v', 'error', '-y', *args, str(out)], capture_output=True, timeout=120, **({'creationflags': 0x08000000} if IS_WIN else {}))
+                if out.is_file() and out.stat().st_size > 32: return self.gen_save_input(out.read_bytes(), '影片第一格')
+                err = ((r.stderr or b'').decode('utf-8', 'replace') if isinstance(r.stderr, (bytes, bytearray)) else str(r.stderr or '')).strip() or err
+            why = '；'.join(x.strip() for x in err.splitlines() if x.strip())[-180:]
+            raise comfy.ComfyError('取不到第一格' + (f'：{why}' if why else ''))
+        finally: shutil.rmtree(tmpd, ignore_errors=True)
 
     def video_split_secs(self, src, sec=5):
         """把影片切成大約 sec 秒一段，回 inputs 檔名."""
@@ -4992,6 +5023,67 @@ class Engine:
         if r.returncode or not out.is_file(): raise comfy.ComfyError('放回聲音失敗')
         return str(out.relative_to(self.data)).replace('\\', '/')
 
+    def _vcloth_cap_model(self, get):
+        """衣服圖描述要用的文字模型：這台已經有的優先，都沒有就指定比較小的 4B（之後可以下載）。"""
+        opts = None
+        try:
+            typ, spec = comfy._spec(get('CLIPLoader'), 'clip_name'); opts = typ if isinstance(typ, list) else (spec.get('options') if isinstance(spec, dict) and typ == 'COMBO' else None)
+        except Exception: opts = None
+        if isinstance(opts, list):
+            for fn, typ in self.VCLOTH_CAP_MODELS:
+                if fn in opts or self._model_alt(fn, opts): return (fn, typ)
+        return self.VCLOTH_CAP_MODELS[0]
+
+    def _vcloth_says_clothes(self, user, desc):
+        """使用者自己打的字已經寫到衣服：描述裡的顏色和衣服種類，提示詞裡都有。"""
+        u, d = str(user or '').lower(), str(desc or '').lower()
+        cols = [c for c in self.VCLOTH_COLOUR if re.search(r'\b' + c + r'\b', d)]
+        gars = [g for g in self.VCLOTH_GARMENT if re.search(r'\b' + g + r'\b', d)]
+        return bool(cols and gars and any(c in u for c in cols) and any(g in u for g in gars))
+
+    def vcloth_prompt(self, user, desc):
+        """Lucy 提示詞。沒打字：用衣服描述組成固定句。有打字：描述已在句子裡、或顏色＋衣服種類都寫了，就用原本的；否則把描述接在後面。"""
+        user = str(user or '').strip(); desc = re.sub(r'\s+', ' ', str(desc or '')).strip().strip('"')
+        if not desc: return user or self.VCLOTH_PROMPT
+        built = f'Change only the clothes to {desc.rstrip(".")}. {self.VCLOTH_KEEP}'
+        if not user or user == self.VCLOTH_PROMPT or 'match the reference outfit' in user: return built
+        if desc.lower() in user.lower() or self._vcloth_says_clothes(user, desc): return user
+        return user.rstrip() + ' Change only the clothes to ' + desc.rstrip('.') + '.'
+
+    def _hist_text(self, H):
+        """ComfyUI history 裡 PreviewAny／Generate Text 寫出的字."""
+        for o in ((H or {}).get('outputs') or {}).values():
+            if not isinstance(o, dict): continue
+            for k in ('text', 'result', 'string', 'generated_text'):
+                v = o.get(k)
+                if isinstance(v, list) and v and isinstance(v[0], str) and v[0].strip(): return v[0].strip()
+                if isinstance(v, str) and v.strip(): return v.strip()
+        return ''
+
+    def _vcloth_caption(self, C, url, cloth, J, t, jid, t0):
+        """用 ComfyUI 內建 Generate Text＋Qwen3-VL 看衣服圖，只回衣服描述。失敗回 ''，呼叫的人改用原本的提示詞。"""
+        try:
+            get = self._obj_info(C)
+            if not get('TextGenerateV2') or not get('CLIPLoader') or not get('LoadImage'): return ''
+            fn, typ = self._vcloth_cap_model(get)
+            src = self.data / 'inputs' / cloth
+            if not src.is_file(): return ''
+            up = C.upload('cr_' + cloth, src.read_bytes())
+            api = {
+                '1': {'class_type': 'CLIPLoader', 'inputs': {'clip_name': fn, 'type': typ, 'device': 'default'}},
+                '2': {'class_type': 'LoadImage', 'inputs': {'image': up}},
+                '3': {'class_type': 'TextGenerateV2', 'inputs': {'clip': ['1', 0], 'images.image1': ['2', 0], 'prompt': self.VCLOTH_CAP_ASK, 'max_length': 180, 'sampling_mode': 'off', 'thinking': False, 'use_default_template': True}},
+            }
+            if get('PreviewAny'): api['4'] = {'class_type': 'PreviewAny', 'inputs': {'source': ['3', 0]}}
+            H, _c, _o, _ts = self._run_one(C, url, api, J, t, jid, t0)
+            text = re.sub(r'\s+', ' ', self._hist_text(H)).strip()
+            text = re.sub(r'<think>.*?</think>', '', text, flags=re.I | re.S).strip()
+            if len(text) < 8 or text.lower() in ('none', 'n/a'): return ''
+            return text[:400]
+        except InterruptedError: raise
+        except Exception:
+            self.log.err('衣服圖描述'); return ''
+
     def _vcloth_one(self, C, url, wf, imgs, prompt, J, t, jid, t0):
         """跑一套現成流程，回 outputs 相對路徑."""
         up = []
@@ -5015,7 +5107,18 @@ class Engine:
         except Exception: L = [J['img']] if J.get('img') else []
         vid = next((x for x in L if self.is_video_name(x)), ''); cloth = next((x for x in L if x and not self.is_video_name(x)), '')
         if not vid or not cloth: raise comfy.ComfyError('這個流程要一支影片和一張衣服圖')
-        src = self.data / 'inputs' / vid
+        src = self.data / 'inputs' / Path(str(vid)).name   # 只收 inputs 裡的檔名；就算前面多了路徑也只拿檔名
+        user_pr = (J.get('prompt') or '').strip()
+        J['msg'] = '看衣服圖…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+        desc = self._vcloth_caption(C, url, cloth, J, t, jid, t0)
+        if desc:
+            J['vdesc'] = desc; self.log.w(f'生圖：#{jid} 衣服描述：{desc}')
+            J['msg'] = '衣服描述：' + desc; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+        else:
+            note = self.emsg('看不出衣服圖的內容，這次先照原本的提示詞換')
+            J['vnote'] = note; self.log.w(f'生圖：#{jid} {note}')
+            J['msg'] = note; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
+        pr = self.vcloth_prompt(user_pr, desc)
         J['msg'] = '取影片第一格…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
         frame = self.video_first_frame(src)
         J['msg'] = '第一格換衣服…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
@@ -5025,7 +5128,6 @@ class Engine:
         if not still: raise comfy.ComfyError('第一格換衣服失敗：沒有圖')
         J['msg'] = '切開影片…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
         segs_in = self.video_split_secs(src, 5); J['nseg'] = len(segs_in); done = []
-        pr = (J.get('prompt') or '').strip() or self.VCLOTH_PROMPT
         for i, seg in enumerate(segs_in):
             J['seg'] = i + 1; J['msg'] = f'第 {i + 1}／{len(segs_in)} 段換衣服…'; self.db.x('UPDATE gen_jobs SET msg=? WHERE id=?', (J['msg'], jid))
             try: self._dsp_gate(J, C, again=True)
@@ -5645,8 +5747,9 @@ class Engine:
             if (J.get('wf') or '') == self.VCLOTH:                           # V0.5.13 影片換衣服：自己的分段流程，不跑外面那張空殼
                 outs = self._vcloth_run(C, st['url'], J, t, jid, t0)
                 t_end = time.time(); run_s = max(0.0, t_end - t0); J['_run_s'] = run_s
+                done_msg = '1 支影片' + (f'；衣服描述：{J["vdesc"]}' if J.get('vdesc') else '') + (f'；{J["vnote"]}' if J.get('vnote') else '')
                 self.db.x("UPDATE gen_jobs SET state='done', msg=?, outs=?, dur=?, t1=?, run_s=?, t_start=? WHERE id=?",
-                          ('1 支影片', json.dumps(outs), run_s, time.time(), run_s, J.get('t_start') or t0, jid))
+                          (done_msg, json.dumps(outs), run_s, time.time(), run_s, J.get('t_start') or t0, jid))
                 try: self.db.x('UPDATE gen_jobs SET out_s=? WHERE id=?', (dspwork.vid_sec(self, outs, True) or -1.0, jid))
                 except Exception: self.log.err('量影片幾秒')
                 self.gen_done[0] += 1; self.done(t, 'done', f'1 支影片，運算 {run_s:.1f} 秒'); self.log.w(f'生圖：#{jid} 完成 1 支影片，運算 {run_s:.1f} 秒')

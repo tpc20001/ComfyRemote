@@ -1665,7 +1665,35 @@ def t_v506(E, F, call, tok, wp):
     assert E.VCLOTH in W and W[E.VCLOTH].get('grok') and W[E.VCLOTH].get('n_img') == 2 and 'video' in (W[E.VCLOTH].get('kinds') or []), W.get(E.VCLOTH)
     try: E.gen_add(E.VCLOTH, '', imgs=[]); raise AssertionError('沒選就不該排')
     except comfy.ComfyError as ex: assert '照片' in str(ex) or '影片' in str(ex) or '衣服' in str(ex)
-    assert E.ecode('取不到第一格') == 'E14' and E.ecode('第一格換衣服失敗') == 'E15' and E.ecode('這一段換衣服失敗') == 'E16' and E.ecode('放回聲音失敗') == 'E17' and E.ecode('要一支影片和一張衣服圖') == 'E18'
+    assert E.ecode('取不到第一格') == 'E14' and E.ecode('第一格換衣服失敗') == 'E15' and E.ecode('這一段換衣服失敗') == 'E16' and E.ecode('放回聲音失敗') == 'E17' and E.ecode('要一支影片和一張衣服圖') == 'E18' and E.ecode('看不出衣服圖的內容') == 'E19'
+    desc = 'a red cotton dress with short sleeves and a small floral print'
+    assert E.vcloth_prompt('', desc).startswith('Change only the clothes to a red cotton dress') and 'Keep the face' in E.vcloth_prompt('', desc)
+    assert E.vcloth_prompt('換成這件，動作不要變', desc).endswith('Change only the clothes to a red cotton dress with short sleeves and a small floral print.')
+    assert E.vcloth_prompt('Change the red dress only', desc) == 'Change the red dress only'   # 顏色和衣服種類都寫了：不重複接
+    assert E.vcloth_prompt('動作不要變', '') == '動作不要變' and 'match the reference outfit' not in E.VCLOTH_PROMPT
+    wp = (APP / 'webpage.py').read_text(encoding='utf-8'); assert 'fileVid' in wp and 'L[0].v' in wp and 'FS[i].type' in wp and 'F.forEach(gBgUp)' in wp
+    ff = E._ffmpeg()
+    if ff:
+        vd = pathlib.Path(tempfile.mkdtemp()); srcv = vd / 'in.mp4'
+        subprocess.run([ff, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=12', '-t', '0.6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(srcv)], check=True)
+        raw = srcv.read_bytes(); nmv = E.gen_save_input(raw, '手機影片')
+        assert nmv.endswith('.mp4') and (E.data / 'inputs' / nmv).read_bytes()[:32] == raw[:32], '影片要原樣存成影片，不能變成照片'
+        fr = E.video_first_frame(E.data / 'inputs' / nmv); assert fr.endswith('.png') or fr.endswith('.jpg'), fr
+        try: E.video_first_frame(E.data / 'inputs' / E.gen_save_input(raw[:180], '壞掉')); raise AssertionError('壞影片不該取出第一格')
+        except comfy.ComfyError as ex: assert '取不到第一格' in str(ex) and ('Invalid' in str(ex) or 'moov' in str(ex) or 'Error' in str(ex) or 'Invalid data' in str(ex) or len(str(ex)) > 12), ex
+        shutil.rmtree(vd, ignore_errors=True)
+    else: print('    （沒有 ffmpeg，跳過第一格測試）')
+    cloth_cap = E.gen_save_input(F.png(rgb=(180, 30, 40)), 'clothcap')
+    cap_info = {'CLIPLoader': {'input': {'required': {'clip_name': [['qwen3vl_4b_int8_convrot.safetensors']], 'type': [['stable_diffusion']], 'device': [['default']]}}},
+                'LoadImage': {'input': {'required': {'image': [['x.png']]}}}, 'TextGenerateV2': {'input': {'required': {}}}, 'PreviewAny': {'input': {'required': {'source': ['*']}}}}
+    F.STATE['info'].update(cap_info); E.comfy_info.update(cap_info); E.info_fresh.clear()
+    import comfy as _cf; Ccap = _cf.Comfy(E.cfg.get('comfy_url')); Jc = {'wf': E.VCLOTH}
+    got = E._vcloth_caption(Ccap, E.cfg.get('comfy_url'), cloth_cap, Jc, {'pct': 0}, 0, time.time())
+    assert 'red cotton dress' in got, got
+    F.STATE['caption_fail'] = True
+    assert E._vcloth_caption(Ccap, E.cfg.get('comfy_url'), cloth_cap, Jc, {'pct': 0}, 0, time.time()) == ''
+    F.STATE['caption_fail'] = False
+    print('    ✔ 👗 影片換衣服：衣服圖描述寫進 Lucy 提示詞、自己打的字照規則保留、預覽照檔案判斷影片')
     assert E.ecode('還缺模型：a') == 'E03' and E.ecode('連不到 ComfyUI') == 'E04'
     assert 'E14' in {x['c'] for x in E.ecodes()} and 'E01' in {x['c'] for x in E.ecodes()}
     F.STATE['info'].clear(); F.STATE['info'].update(info0); E.comfy_info.clear(); E.comfy_info.update(ci0); E.info_fresh.clear(); E.par_cache.clear(); E.wf_cache.clear()
@@ -2560,6 +2588,12 @@ if STUB: A.BUS.call = _Bound(); A.BUS.call.connect(lambda f: f())
 A.ENG = A.core.Engine(A.ROOT, version=A.APP_VERSION); QA._ak_eng = A.ENG
 w = A.Main(); QA._ak_main = w
 w._st(A.ENG.info()); w._status(); w.bgp._got((A.ENG.bg_view(), A.ENG.tasks_list())); w.setp._web_status(); w.gen._st(A.ENG.comfy_status()); w.gen._wfs(A.ENG.gen_workflows()); w.gen._jobs(A.ENG.gen_jobs()); w.gen.wf_info(); w.gen._params('GROK 改圖', A.ENG.gen_params('GROK 改圖')); w.gen._pchanged(); w.hist._got(A.ENG.gen_history()); w.hist.stats(); w.hist._act_btns(); w.hist.sel_rows(); w.setp._icon_show(); w.set_theme('light'); w.set_zoom(110); w.show_cover(); w.enter(1)
+raw = bytes([0, 0, 0, 24]) + b'ftypmp42' + bytes(32)
+ff = A.ENG._ffmpeg()
+if ff:
+    import subprocess, tempfile
+    vp = os.path.join(tempfile.mkdtemp(), 'clip.mp4'); subprocess.run([ff, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=12', '-t', '0.4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', vp], check=True); raw = open(vp, 'rb').read()
+vn = A.ENG.gen_save_input(raw, 'clip.mp4'); w.gen.set_img(vn); tx = w.gen.pv.text(); assert (not isinstance(tx, str)) or ('影片' in tx)
 z = os.path.join(D, 'UPDATE', 'test.zip'); os.makedirs(os.path.dirname(z), exist_ok=True)
 with zipfile.ZipFile(z, 'w') as zf:
     zf.writestr('manifest.json', json.dumps({'app': A.BRAND['id'], 'version': '9.9.99', 'requires_launcher': 1}))
