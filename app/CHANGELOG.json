@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.5.21",
+  "date": "2027-01-02",
+  "items": [
+   "新按鈕「👗 補穿著」（在「補完整」左邊）：AI 看圖二，把衣服寫成三種描述，跳出來挑一個就放進提示詞|New button: AI describes the outfit in picture 2 in three ways, pick one to add to the prompt"
+  ]
+ },
+ {
   "version": "0.5.20",
   "date": "2027-01-02",
   "items": [

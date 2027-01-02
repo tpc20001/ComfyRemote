@@ -496,6 +496,9 @@ A(mxPlan({},'x',true).length===0&&mxPlan({pose:{on:true,img:''}},'',true).length
 P=mxPlan({pose:{on:true,img:'p.png',kind:'sk'},cloth:{on:true,img:'c.png'}},'',true,true);
 A(P.length===2&&P[0].feats.join()==='pose'&&P[1].feats.join()==='cloth'&&/圖1人物的臉、五官、髮型、身材、衣服、背景完全不變/.test(P[0].prompt)&&/圖1人物的臉、五官、髮型、身材、姿勢、背景完全不變/.test(P[1].prompt),'勾兩個選「分兩步」：先姿勢（衣服不動）再衣服（姿勢不動）');
 A(mxPlan(S,'',true,true).length===2&&mxPlan(S,'',true,true)[0].feats.length===2,'勾三個以上：分兩步的選項不影響（本來就兩步、每步兩樣）');
+{const q0='讓圖1的人穿上圖2的衣服。衣服的款式、顏色、圖案、材質都要跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變',a=wearPut(q0,'紅色聖誕裝。白色絨毛領口',true),b=wearPut(a+'。微笑','綠色洋裝',true),h=hairPrompt(b);   // V0.5.21 補穿著
+A(a===q0+'。衣服的樣子：紅色聖誕裝，白色絨毛領口'&&/綠色洋裝。微笑$/.test(b)&&!/聖誕/.test(b)&&/^讓圖1/.test(wearPut('','帽子',true))&&wearPut('','帽子',false)==='衣服的樣子：帽子','補穿著 '+b);
+A(/①【衣服】.*綠色洋裝.*②【頭髮】/.test(h)&&/另外：微笑$/.test(h)&&h.split('綠色洋裝').length===2,'補穿著放進衣服那一項 '+h)}
 {const q0=facePrompt(hairPrompt(''),false),m='夕陽從窗外斜照進來，光束裡有微粒。',q=moodPrompt(q0,m);   // V0.5.19 氣氛：背景的地方不變、光線准它改
 A(/姿勢完全不變/.test(q)&&!/背景完全不變/.test(q)&&/同一個地方/.test(q)&&/夕陽從窗外斜照進來，光束裡有微粒$/.test(q)&&moodPrompt(q0,'')===q0&&/只改光線/.test(moodPrompt('',m))&&moodPrompt(q,m)===q,'畫面氣氛 '+q)}
 console.log('MXOK');
@@ -1317,12 +1320,16 @@ def t_hand(E, F, call, tok):
     finally: posedet.detect = d0; E.gen_models = g0; del E.img_size
     L = pwriter.parse('<think>x</think>好的：\n1. 夕陽從左邊窗戶斜斜照進來 || Golden light from the left window\n**2.** 「清晨的柔光灑滿整個房間」\n|| Soft morning light\n3. 夕陽從左邊窗戶斜斜照進來 || dup', 5); assert [x['zh'] for x in L] == ['夕陽從左邊窗戶斜斜照進來', '清晨的柔光灑滿整個房間'] and L[1]['en'] == 'Soft morning light', L
     g = pwriter.graph('m', 't', '夕陽', 10, 'hdr', lambda n: True, 7); assert 'HDR' in g['2']['inputs']['prompt'] and '10 種' in g['2']['inputs']['prompt'] and g['2']['inputs']['sampling_mode.seed'] == 7
+    W = pwriter.parse_wear('好的\n1. 抓重點：紅色聖誕裝，領口白色絨毛。\n2. **紅色天鵝絨聖誕洋裝；白色毛邊，黑色皮帶**\n3. 短', 3); assert [x['zh'] for x in W] == ['紅色聖誕裝，領口白色絨毛', '紅色天鵝絨聖誕洋裝，白色毛邊，黑色皮帶'], W
     I0 = dict(F.STATE['info']); c0 = F.STATE.get('caption'); s0 = (dict(E.comfy_info), set(E.info_fresh)); N = {'TextGenerateV2': {'input': {}}, 'PreviewAny': {'input': {}}, 'CLIPLoader': {'input': {'required': {'clip_name': [['qwen3vl_8b_w4a8.safetensors'], {}]}}}}
     F.STATE['info'].update(N); E.comfy_info.update(N); E.info_fresh.update(N); F.STATE['caption'] = '1. 夕陽從窗外斜照進來 || Sunset light\n2. 光束裡浮著細小微粒 || Dust in light beams'
     try:
         assert not call('/api/pwrite', {'t': ' '}, tok=tok)['ok']; r = call('/api/pwrite', {'t': '夕陽', 'n': 5, 's': 'sun', 'm': 'local'}, tok=tok); assert r['ok'], r; t9 = time.time(); q = {}
         while time.time() - t9 < 20 and not q.get('items') and q.get('ok', True): time.sleep(.3); q = call('/api/pwrite?id=' + r['id'], tok=tok)
         assert q.get('ok') and len(q['items']) == 2 and q['items'][1]['en'] == 'Dust in light beams', q
+        F.STATE['caption'] = '1. 紅色聖誕裝，領口有白色絨毛\n2. 紅色天鵝絨洋裝，白色毛邊\n3. 頭上聖誕帽，身上紅色洋裝'; assert not call('/api/pwrite', {'img': '../x.png'}, tok=tok)['ok']; r = call('/api/pwrite', {'img': img, 'm': 'local'}, tok=tok); assert r['ok'], r; t9 = time.time(); q = {}
+        while time.time() - t9 < 20 and not q.get('items') and q.get('ok', True): time.sleep(.3); q = call('/api/pwrite?id=' + r['id'], tok=tok)
+        assert q.get('ok') and len(q['items']) == 3 and any(v['inputs'].get('images.image1') for v in F.STATE['prompts'][-1].values()), q
     finally: F.STATE['info'].clear(); F.STATE['info'].update(I0); F.STATE['caption'] = c0; E.comfy_info.clear(); E.comfy_info.update(s0[0]); E.info_fresh.clear(); E.info_fresh.update(s0[1])
     print('    ✔ ✋ 手腳修真實：找位置、一塊一塊修、臉不動、修完才放大、看不到就不改；✍ 幫我寫：五到十種中英文')
 

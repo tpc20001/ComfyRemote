@@ -1260,6 +1260,10 @@ class WebServer:
         import pwriter
         if req.method != 'POST': return jresp(pwriter.poll(self.E(), req.q('id') or ''))
         d = req.json() or {}; t = re.sub(r'\s+', ' ', str(d.get('t') or '')).strip()[:400]
+        im = str(d.get('img') or '')
+        if im:                                                                 # V0.5.21 👗 補穿著：看圖二寫衣服
+            if not re.fullmatch(r'[\w.\-]+', im) or not (self.E().data / 'inputs' / im).is_file() or self.E().is_video_name(im): return jresp({'ok': False, 'message': '找不到這張衣服圖，重新選一次'})
+            return jresp(pwriter.start(self.E(), '', 3, '', str(d.get('m') or ''), im))
         if not t: return jresp({'ok': False, 'message': '先寫一句想要的感覺'})
         try: n = max(2, min(10, int(d.get('n') or 5)))
         except (TypeError, ValueError): n = 5

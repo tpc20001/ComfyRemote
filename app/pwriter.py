@@ -30,10 +30,27 @@ def parse(t, n):
     return out[:n]
 
 
-def graph(fn, typ, text, n, style, get, seed=None):
+WEAR = ('仔細看這張圖，只描述圖中角色身上的穿戴，給換衣服用。寫出 {n} 種不同的寫法：第 1 種抓重點、第 2 種把顏色、材質、圖案和細節寫完整、第 3 種從頭到腳一件一件寫。\n'
+        '要寫：這是什麼服裝（例如聖誕裝、水手服、盔甲）、頭上戴的、脖子、上身、手、下身、腳，每一件的顏色、材質、邊緣和裝飾。看不清楚或看不到的就不要寫，不要用猜的。'
+        '不要寫臉、髮型、身材、姿勢、背景，也不要寫「圖中」「這個人」。每種 40～110 字，用台灣的繁體中文，用逗號隔開，不要換行。\n'
+        '只輸出 {n} 行，不要標題和說明，每行格式：\n編號. 描述')
+
+
+def parse_wear(t, n):
+    t = re.sub(r'<think>.*?</think>', '', str(t or ''), flags=re.S); out = []
+    for l in t.split('\n'):
+        m = re.match(r'^[\s*#\-]*\d{1,2}\s*[.、)）:：]\s*(.+)$', l)
+        if not m: continue
+        zh = re.sub(r'\*\*', '', m.group(1)).strip(); zh = re.sub(r'^(?:描述|抓重點|重點|完整|詳細|從頭到腳)\s*[:：]\s*', '', zh); zh = re.sub(r'\s*[。；\n]+\s*', '，', zh).strip('，、「」"“” ')
+        if len(re.findall(r'[\u4e00-\u9fff]', zh)) >= 8 and zh not in [o['zh'] for o in out]: out.append({'zh': zh[:400]})
+    return out[:n]
+
+
+def graph(fn, typ, text, n, style, get, seed=None, img=''):
     g = {'1': {'class_type': 'CLIPLoader', 'inputs': {'clip_name': fn, 'type': typ, 'device': 'default'}},
          '2': {'class_type': 'TextGenerateV2', 'inputs': {'clip': ['1', 0], 'prompt': ask(text, n, style), 'max_length': 260 * n + 200, 'sampling_mode': 'on', 'sampling_mode.temperature': 0.8, 'sampling_mode.top_k': 40, 'sampling_mode.top_p': 0.92,
                                                           'sampling_mode.min_p': 0.0, 'sampling_mode.repetition_penalty': 1.05, 'sampling_mode.presence_penalty': 0.0, 'sampling_mode.seed': random.randint(1, 2 ** 31) if seed is None else seed, 'thinking': False, 'use_default_template': True}}}
+    if img: g['4'] = {'class_type': 'LoadImage', 'inputs': {'image': img}}; g['2']['inputs'].update({'images.image1': ['4', 0], 'prompt': WEAR.format(n=n), 'max_length': 320 * n + 100, 'sampling_mode.temperature': 0.4})   # V0.5.21 看衣服圖寫穿著
     if get('PreviewAny'): g['3'] = {'class_type': 'PreviewAny', 'inputs': {'source': ['2', 0]}}
     return g
 
@@ -46,7 +63,7 @@ def machines(E, m=''):
     return H + loc if any(not J.get('helper') for J in list(E.gen_active.values())) else loc + H
 
 
-def write(E, text, n=5, style='', m='', timeout=300):
+def write(E, text, n=5, style='', m='', timeout=300, img=''):
     why = []
     for url, nm in machines(E, m):
         try:
@@ -57,7 +74,7 @@ def write(E, text, n=5, style='', m='', timeout=300):
                 real = fn if fn in opts else E._model_alt(fn, opts)
                 if not real: why.append(f'{nm} 沒有寫字用的模型（{fn}）；先用一次「兩張圖合併（Qwen 2.1 省顯存）」，它會一起下載'); continue
                 fn = real if isinstance(real, str) else fn
-            pid = C.queue_prompt(graph(fn, typ, text, n, style, get), 'cr-pw-' + uuid.uuid4().hex[:6]); t0 = time.time()
+            pid = C.queue_prompt(graph(fn, typ, text, n, style, get, img=C.upload('cr_' + img, (E.data / 'inputs' / img).read_bytes()) if img else ''), 'cr-pw-' + uuid.uuid4().hex[:6]); t0 = time.time()
             while time.time() - t0 < timeout:
                 time.sleep(.5); H = C.history(pid)
                 if not H: continue
@@ -66,7 +83,7 @@ def write(E, text, n=5, style='', m='', timeout=300):
                     why.append(f'{nm}：' + next((str((x[1] or {}).get('exception_message') or '')[:160] for x in s.get('messages') or [] if isinstance(x, list) and len(x) > 1 and x[0] == 'execution_error'), 'ComfyUI 回報錯誤')); break
                 txt = E._hist_text(H)
                 if not txt and not s.get('completed') and s.get('status_str') != 'success': continue
-                L = parse(txt, n)
+                L = (parse_wear if img else parse)(txt, n)
                 if L: return {'ok': True, 'items': L, 'by': nm}
                 why.append(f'{nm} 寫出來的格式讀不懂，再按一次'); break
             else:
@@ -75,14 +92,14 @@ def write(E, text, n=5, style='', m='', timeout=300):
     return {'ok': False, 'message': '；'.join(why) or 'ComfyUI 沒開，先打開 ComfyUI'}
 
 
-def start(E, text, n, style, m):
+def start(E, text, n, style, m, img=''):
     """背景跑，手機拿編號來問進度（第一次要載模型，可能要一兩分鐘）."""
     J = E.__dict__.setdefault('_pw_jobs', {}); now = time.time()
     for k in [k for k, v in list(J.items()) if now - v['t'] > 1800]: J.pop(k, None)
     if any(not v.get('res') for v in J.values()): return {'ok': False, 'message': '上一次還在寫，等它一下'}
     k = uuid.uuid4().hex[:10]; J[k] = {'t': now}
     def go():
-        try: r = write(E, text, n, style, m)
+        try: r = write(E, text, n, style, m, **({'img': img} if img else {}))
         except Exception as ex: E.log.err('幫我寫提示詞'); r = {'ok': False, 'message': str(ex)}
         J[k]['res'] = r
     threading.Thread(target=go, name='PWrite', daemon=True).start(); return {'ok': True, 'id': k}
