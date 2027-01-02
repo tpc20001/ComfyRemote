@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.5.20",
+  "date": "2027-01-02",
+  "items": [
+   "修好勾了髮型以後常常只換頭髮、沒換衣服：提示詞重寫，衣服和頭髮一樣重；預設改成分兩步（先衣服、再頭髮），也可以選一次做完|Fix outfit not changing when hairstyle is ticked; two-step mode by default",
+   "歷史瀑布流每張右下角標哪張顯卡做的（3060 橘 3、4080 紫 4），上面那行寫各做了幾張|History shows which GPU made each picture, with counts"
+  ]
+ },
+ {
   "version": "0.5.19",
   "date": "2027-01-02",
   "items": [

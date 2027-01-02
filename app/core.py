@@ -6061,7 +6061,7 @@ class Engine:
                         nid = self.gen_add(c['wf'], c.get('prompt') or J['prompt'], img0, '', 1, J.get('src') or '電腦', params=c.get('params') or None, imgs=[img0, last])
                         self.gen_set_batch([jid] + nid); self.log.w(f'生圖：#{jid} 尾幀做好了，接著排首尾幀影片 #{nid[0]}')
                     if c.get('kind') == 'mix2' and outs and not self.is_video_name(outs[0]) and c.get('wf') and c.get('imgs'):   # V0.4.85 🖼 圖片「要加什麼」勾了三個以上：第一步（例如姿勢＋衣服）好了 → 拿這張當圖1，接著做第二步（例如商品＋場景）
-                        first = self.gen_reuse(jid, 0); refs = [str(x) for x in c['imgs'] if x and re.fullmatch(r'[^/\\]+', str(x)) and '..' not in str(x)][:2]
+                        IM_ = json.loads(J.get('imgs') or '[]') or []; first = self.gen_reuse(jid, 0); refs = [str(x) for x in [(IM_[1] if len(IM_) > 1 else '') if y == '@2' else y for y in c['imgs']] if x and re.fullmatch(r'[^/\\]+', str(x)) and '..' not in str(x)][:2]
                         nid = self.gen_add(c['wf'], c.get('prompt') or '', first, '', 1, J.get('src') or '電腦', params=c.get('params') or None, imgs=[first] + refs, lane=J.get('lane') or '',
                                            chain={'kind': 'hand', 'hand': c['hand'], 'up': c.get('up')} if isinstance(c.get('hand'), dict) else {'kind': 'up', 'up': c['up']} if isinstance(c.get('up'), dict) else None)   # V0.4.86 有勾「做完放大到 4K」：最後一步做完才放大
                         b0 = int(J.get('batch') or 0) or jid; self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(nid) + 1))})', [b0, jid] + nid)
