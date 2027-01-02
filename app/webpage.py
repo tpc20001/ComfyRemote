@@ -269,6 +269,8 @@ html[data-mode=light] .gbadge{color:#6d28d9}
 .ovact{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px}.ovact .pill{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 16px;font-size:14.5px}.ovact.sm .pill{height:34px;padding:0 12px;font-size:13px;background:rgba(255,255,255,.06)}.ovact.sm .pill.er{color:var(--red)}
 .ovpt{cursor:pointer;color:#ddd;font-size:13px;max-width:min(92vw,720px);margin:0 auto 4px;text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .gadv{margin-top:10px}.gadv>summary{cursor:pointer;padding:10px 12px;border:1px solid var(--line);border-radius:12px;font-weight:700;list-style:none}.gadv>summary::-webkit-details-marker{display:none}.gadv[open]>summary{margin-bottom:8px}
+.gfold{margin:8px 0}.gfold>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;min-height:40px;padding:6px 12px;border:1px solid var(--line);border-radius:12px;font-weight:700;font-size:13.5px;color:var(--strong)}.gfold>summary::-webkit-details-marker{display:none}.gfold>summary small{font-weight:400;color:var(--sub);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gfold>summary:after{content:'▾';color:var(--sub);margin-left:auto}.gfold[open]>summary:after{content:'▴'}.gfold[open]>summary{margin-bottom:8px}
+.pwi{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px;font-size:14px;line-height:1.6}.pwi.on{border-color:var(--accent)}.pwi .en{color:var(--sub);font-size:12.5px;margin-top:4px}
 .gadv.flat>summary{display:none}#gwi.big{display:none}
 .gmb{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-bottom:8px}.gmb .gbb{min-height:0;padding:9px 8px}.gmb .gbb b{font-size:13.5px}.gmb .gbb small{font-size:11px;line-height:1.3}
 .gmode{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0 0 12px}.gmo{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px;border-radius:14px;border:1.5px solid var(--line);background:var(--card);color:var(--sub)}
@@ -1143,15 +1145,18 @@ const GMRG=[['👗 換衣服','圖二放衣服（模特兒穿的、平拍的都�
  ['👫 兩人合照','圖二放另一個人（2511 最拿手的）','讓圖1的人和圖2的人站在一起自然地合照，圖1的人在左邊、圖2的人在右邊，兩個人的臉、五官、髮型和衣服都跟原圖完全一樣，背景用圖1的，光線一致'],
  ['🛍 拿著商品','圖二放商品（包包、飲料、手機…）','讓圖1的人自然地拿著圖2的商品，手勢自然、握法合理，商品的外型、顏色、文字和標誌都跟圖2一模一樣、大小比例正確；圖1人物的臉、五官、髮型、衣服和背景完全不變'],
  ['🎨 照畫風','圖二放想要的畫風（插畫、油畫…）','把圖1畫成圖2的畫風：筆觸、色彩、線條和質感都照圖2；圖1的人物特徵、姿勢、構圖和內容不變，不要畫進圖2裡的人或東西']];
+// V0.5.19 收合：平常收著，點標題展開；每一塊各自記住開著還是收著
+const fold=(k,t,sub,inner,def)=>`<details class="gfold" data-fold="${k}" ${LS.get('fold:'+k,!!def)?'open':''}><summary><span>${t}</span><small>${sub||''}</small></summary>${inner}</details>`;
+document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.matches&&d.matches('details.gfold[data-fold]'))LS.set('fold:'+d.dataset.fold,d.open)},true);
 // V0.5.18 💇 換衣服多一個勾：髮型也照圖二（圖二是公仔、別人扮的角色，整套穿到圖一身上）
-const hairBox=(on,at)=>`<label class="gpc ${on?'on':''}" style="display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:9px 12px;cursor:pointer"><input type="checkbox" ${at} ${on?'checked':''}><span><b>💇 髮型也照圖二</b><br><small>整套 cosplay：頭髮、髮箍、圍巾、衣服、褲子、鞋子。臉還是圖一</small></span></label>${on?'<div class="mu" style="font-size:12px;margin:-2px 0 8px">圖二要看得到整個頭和全身，裁切不要切到頭髮。有用「🖌 只改圖一的哪裡」的話，頭髮的地方也要塗到。</div>':''}`;
+const hairBox=(on,at)=>`<label class="gpc ${on?'on':''}" style="display:flex;height:auto;white-space:normal;text-align:left;line-height:1.45;align-items:center;gap:8px;margin:0 0 8px;padding:9px 12px;cursor:pointer"><input type="checkbox" ${at} ${on?'checked':''}><span><b>💇 髮型也照圖二</b><br><small>整套 cosplay：頭髮、髮箍、圍巾、衣服、褲子、鞋子。臉還是圖一</small></span></label>${on?'<div class="mu" style="font-size:12px;margin:-2px 0 8px">圖二要看得到整個頭和全身，裁切不要切到頭髮。有用「🖌 只改圖一的哪裡」的話，頭髮的地方也要塗到。</div>':''}`;
 const hairOn=()=>/^兩張圖合併/.test(gWf().name||'')&&LS.get('gmrg_m',0)===0&&!!LS.get('ghair',false),hairQ=q=>hairOn()?hairPrompt(q):q,hairAny=()=>hairOn()||(mxOn().includes('cloth')&&!!MX.cloth.hair);
 function gMrg(w){const box=$('#gmrg');if(!box)return;if(/^三張圖合併/.test(w.name||'')){box.innerHTML='<div class="mu" style="margin-bottom:6px">👗＋🏞 圖一人物、圖二衣服、圖三場景，一次換好（提示詞已經寫好，可以補細節）</div>';const g=$('#gp');if(g&&(!g.value.trim()||GMRG.some(m=>m[2]===g.value.trim()))){g.value='讓圖1的人穿上圖2的衣服，站在圖3的場景裡。圖1人物的臉、五官、髮型和身材完全不變；衣服的款式、顏色、材質跟圖2一樣；場景、光線和色調跟圖3一致，看起來像真的在那裡拍的';LS.set('gprompt',g.value)}return}
   if(!/^兩張圖合併/.test(w.name||'')||(w.n_img||0)<2){box.innerHTML='';return}const cur=LS.get('gmrg_m',0);
   const g0=$('#gp');if(g0){g0.placeholder='點上面一種，或自己寫（圖1＝人物、圖2＝衣服／場景／動作）';if(!g0.value.trim()||/站在圖3的場景裡/.test(g0.value)){g0.value=GMRG[cur][2];LS.set('gprompt',g0.value)}}
   const PARTS=[['整套','衣服'],['上衣','上衣'],['褲子／裙子','下身（褲子或裙子）'],['外套','外套'],['鞋子','鞋子'],['包包／配件','包包和配件'],['帽子','帽子']];   // V0.2.89 只換某一件
-  box.innerHTML=`<div class="gmb">${GMRG.map((m,i)=>`<button class="gbb ${i===cur?'on':''}" data-mg="${i}"><b>${m[0]}</b><small>${m[1]}</small></button>`).join('')}</div>`
-   +(cur===0?`<div class="row" style="gap:6px;flex-wrap:wrap;margin:-2px 0 8px"><span class="mu">只換：</span>${PARTS.map(([n,w2])=>`<button class="gpc" data-mp="${esc(w2)}">${n}</button>`).join('')}</div>${hairBox(LS.get('ghair',false),'id="ghair"')}`:'')
+  box.innerHTML=fold('mrg',GMRG[cur][0],'換別種：換場景、照動作、合照…',`<div class="gmb">${GMRG.map((m,i)=>`<button class="gbb ${i===cur?'on':''}" data-mg="${i}"><b>${m[0]}</b><small>${m[1]}</small></button>`).join('')}</div>`)
+   +(cur===0?`${fold('part','只換某一件','上衣、褲子、鞋子…',`<div class="row" style="gap:6px;flex-wrap:wrap;margin:0 0 8px">${PARTS.map(([n,w2])=>`<button class="gpc" data-mp="${esc(w2)}">${n}</button>`).join('')}</div>`)}${hairBox(LS.get('ghair',false),'id="ghair"')}`:'')
    +(cur===1?`<div class="row" style="gap:6px;flex-wrap:wrap;margin:-2px 0 8px"><span class="mu">放哪裡：</span>${[['中間','站在畫面中間'],['左邊','站在畫面左邊三分之一處'],['右邊','站在畫面右邊三分之一處'],['坐著','自然地坐在場景裡適合坐的地方'],['遠一點','站在比較遠的地方，人小一點、看得到整個場景'],['近一點','靠近鏡頭，拍到上半身']].map(([n,w2])=>`<button class="gpc" data-ms="${esc(w2)}">${n}</button>`).join('')}</div>`:'');   // V0.2.90
   const hb=$('#ghair');if(hb)hb.onchange=()=>{LS.set('ghair',hb.checked);toast(hb.checked?'💇 髮型和整套配件都照圖二':'髮型留圖一的',2500);gMrg(w);gMx();gPrevSlot(1)};
   box.onclick=e=>{const sp=e.target.closest('[data-ms]');if(sp){const g=$('#gp');g.value=`把圖1的人放進圖2的場景裡，${sp.dataset.ms}。圖1人物的臉、五官、髮型、衣服和身材完全不變；場景照圖2，光線、色調和陰影跟圖2一致，人的大小比例自然，像真的在那裡拍的`;LS.set('gprompt',g.value);toast('位置設好了',1500);return}
@@ -1239,11 +1244,37 @@ let GUPM={rtx:false,svr:true,side:3840};
 const gUpOk=()=>{const w=gWf();return GKIND==='img'&&!!w.name&&!gIsVid(w)&&!/放大|去背|補幀/.test(w.name)};
 const gUpHow=()=>LS.get('gup_how','auto')==='svr'||!GUPM.rtx?'svr':'rtx';
 const gUpVal=()=>gUpOk()&&LS.get('gup',false)?{how:LS.get('gup_how','auto')==='auto'?'auto':gUpHow(),side:GUPM.side||3840}:null;
-function gUp(){const box=$('#gup');if(!box)return;if(!gUpOk()){box.innerHTML='';return}
+function gUp(){gHand();gMood();const box=$('#gup');if(!box)return;if(!gUpOk()){box.innerHTML='';return}
   const on=!!LS.get('gup',false),eff=gUpHow(),sd=GUPM.side||3840;
   box.innerHTML=`<label class="row" style="gap:6px;font-size:13px;cursor:pointer;margin:0" title="圖做好之後，自動接著放大（長邊約 ${sd}）。原本那張也會留著"><input type="checkbox" id="gupc" ${on?'checked':''}> ✨ 做完放大到 4K</label>`+(on?`<button class="gpc ${eff==='rtx'?'on':''}" data-gup="rtx" title="NVIDIA RTX：幾秒就好，畫面變銳利乾淨，不會改內容">⚡ NVIDIA RTX<small> ${GUPM.rtx?'幾秒':'沒裝'}</small></button><button class="gpc ${eff==='svr'?'on':''}" data-gup="svr" title="SeedVR2：會自己補細節（皮膚、頭髮、布料），慢很多、比較吃顯示卡記憶體">✨ SeedVR2<small> 補細節、慢</small></button><small style="flex-basis:100%">${eff==='rtx'?'圖做好會自動接著放大（長邊約 '+sd+'），原本那張也留著。NVIDIA RTX 幾秒就好、不會改內容。想省時間：畫質選「⚡ 快」再放大。':GUPM.rtx?'圖做好會自動接著放大（長邊約 '+sd+'），原本那張也留著。SeedVR2 會自己補細節，比較慢、比較吃顯示卡記憶體（第一次要下載模型）。':'這台 ComfyUI 沒裝 NVIDIA RTX 的節點，先用 SeedVR2（會補細節，比較慢；第一次要下載模型）。要裝 RTX：ComfyUI 的 Manager 搜尋「RTX」，裝好重開 ComfyUI。'}</small>`:'');
   $('#gupc').onchange=e=>{LS.set('gup',e.target.checked);gUp();toast(e.target.checked?'✨ 圖做好會自動放大到 4K':'不自動放大了',1600)};
   box.querySelectorAll('[data-gup]').forEach(b=>b.onclick=()=>{const k=b.dataset.gup;if(k==='rtx'&&!GUPM.rtx)return toast('這台 ComfyUI 沒裝 NVIDIA RTX 的節點：ComfyUI 的 Manager 搜尋「RTX」，裝好重開 ComfyUI',6000);LS.set('gup_how',k);gUp()})}
+// V0.5.19 ✋ 手腳修真實：圖做好後自動找手和腳，一塊一塊放大重畫再貼回去（臉和其他地方不動；原本那張留著）
+const HNDM=[['q25','Qwen 2511','改圖最穩，先試這個'],['q21','Qwen 2.1','跟換衣服同一套，不用換模型'],['f3','FLUX 3','新的、比較省']];
+const handVal=()=>gUpOk()&&LS.get('ghand',false)?{m:LS.get('ghand_m','q25'),feat:['hand','foot'].filter(k=>LS.get('ghand_'+k,true))}:null;
+function gHand(){const box=$('#ghand');if(!box)return;if(!gUpOk()||/^✋/.test(gWf().name||'')){box.innerHTML='';return}const on=!!LS.get('ghand',false),M=LS.get('ghand_m','q25');
+  box.innerHTML=`<label class="row" style="gap:6px;font-size:13px;cursor:pointer;margin:0"><input type="checkbox" id="ghandc" ${on?'checked':''}> ✋ 手指、腳趾修真實</label>`+(on?`<span class="row" style="gap:6px;flex-wrap:wrap">${[['hand','✋ 手'],['foot','🦶 腳']].map(([k,n])=>`<button class="gpc ${LS.get('ghand_'+k,true)?'on':''}" data-hf="${k}">${n}</button>`).join('')}</span><span class="row" style="gap:6px;flex-wrap:wrap"><span class="mu">用：</span>${HNDM.map(([k,n,t])=>`<button class="gpc ${k===M?'on':''}" data-hm="${k}">${n}<small> ${t}</small></button>`).join('')}</span><small style="flex-basis:100%">圖做好會多做一張：自動找到手和腳，放大重畫再貼回去，臉不動，原本那張也留著。有穿鞋襪、手套的照原樣。</small>`:'');
+  $('#ghandc').onchange=e=>{LS.set('ghand',e.target.checked);gHand()};
+  box.querySelectorAll('[data-hf]').forEach(b=>b.onclick=()=>{const k='ghand_'+b.dataset.hf,o=b.dataset.hf==='hand'?'ghand_foot':'ghand_hand',v=!LS.get(k,true);if(!v&&!LS.get(o,true))return toast('手和腳至少留一個；都不要就把上面的勾拿掉',3000);LS.set(k,v);gHand()});
+  box.querySelectorAll('[data-hm]').forEach(b=>b.onclick=()=>{LS.set('ghand_m',b.dataset.hm);gHand()})}
+// V0.5.19 🌅 畫面氣氛：打一句短的 → AI 寫 5／10 種（中文＋英文）→ 挑一個，開始時接在提示詞後面
+const moodOk=()=>gUpOk()&&!/^✋/.test(gWf().name||''),moodVal=()=>moodOk()?String(LS.get('gmood','')||'').trim():'',moodQ=q=>moodVal()?moodPrompt(q,moodVal()):q;
+const PWS=[['','都可以'],['sun','🌅 陽光'],['hdr','📷 HDR 真實'],['film','🎬 電影感'],['day','📱 自然']];let PWB=0,PWO=false;
+function gMood(){const box=$('#gmood');if(!box)return;if(!moodOk()){box.innerHTML='';return}const M=LS.get('gmood',''),L=LS.get('pw_items',[]),st=LS.get('pw_s',''),n=LS.get('pw_n',5),en=LS.get('pw_en',false);
+  box.innerHTML=fold('mood','🌅 光線和氣氛',M?'✔ '+esc(M):'一句話，AI 幫你寫好幾種來挑',`${M?`<div class="pwi on"><b>這次會加上</b><div>${esc(M)}</div><div class="row" style="gap:6px;margin-top:6px"><button class="pill" data-pw="edit">✎ 改</button><button class="pill" data-pw="clr">✕ 不要了</button></div></div>`:''}
+   <textarea id="pwT" rows="2" placeholder="例如：窗外夕陽照進來，空氣裡有微粒" style="margin-top:8px">${esc(LS.get('pw_t',''))}</textarea>
+   <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">${PWS.map(([k,t])=>`<button class="gpc ${k===st?'on':''}" data-pws="${k}">${t}</button>`).join('')}</div>
+   <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="pill acc" data-pw="go" ${PWB?'disabled':''}>${PWB?'寫作中…':`✍ 幫我寫 ${n} 種`}</button><button class="pill" data-pw="n">改成 ${n===5?10:5} 種</button><button class="pill" data-pw="raw">直接用我打的</button></div><div class="mu" id="pwM" style="font-size:12.5px;margin-top:6px"></div>
+   ${L.length&&M&&!PWO?`<button class="pill" data-pw="more" style="margin-top:8px">看上次寫的 ${L.length} 種</button>`:L.length?`<div class="row" style="gap:6px;margin-top:8px"><span class="mu">挑了以後用：</span><button class="gpc ${en?'':'on'}" data-pwl="0">中文</button><button class="gpc ${en?'on':''}" data-pwl="1">英文</button></div>${L.map((x,i)=>`<div class="pwi ${M&&(M===x.zh||M===x.en)?'on':''}"><b>${i+1}.</b> ${esc(x.zh)}<div class="en">${esc(x.en)}</div><div class="row" style="gap:6px;margin-top:6px"><button class="pill acc" data-pwu="${i}">✔ 用這個</button><button class="pill" data-pwp="${i}">放進提示詞框</button></div></div>`).join('')}`:''}`);
+  const T=$('#pwT');T.oninput=()=>LS.set('pw_t',T.value);const set=m=>{PWO=false;LS.set('gmood',m);gMood()};
+  box.onclick=e=>{const g=q=>e.target.closest(q);let b;if(b=g('[data-pws]')){LS.set('pw_s',b.dataset.pws);return gMood()}if(b=g('[data-pwl]')){LS.set('pw_en',b.dataset.pwl==='1');return gMood()}
+    if(b=g('[data-pwu]')){const x=L[+b.dataset.pwu];set(LS.get('pw_en',false)&&x.en?x.en:x.zh);return toast('✔ 開始的時候會加上這一段',2000)}
+    if(b=g('[data-pwp]')){const x=L[+b.dataset.pwp],p=$('#gp'),t=LS.get('pw_en',false)&&x.en?x.en:x.zh;p.value=(p.value.trim()?p.value.trim().replace(/[，；。,.\s]+$/,'')+'。':'')+t;LS.set('gprompt',p.value);gFit();return toast('放進提示詞框了，可以再改',2000)}
+    if(!(b=g('[data-pw]')))return;const a=b.dataset.pw;if(a==='more'){PWO=true;return gMood()}if(a==='clr')return set('');if(a==='n'){LS.set('pw_n',n===5?10:5);return gMood()}
+    if(a==='edit'){const v=prompt('改成：',M);if(v!==null)set(v.trim());return}const t=T.value.trim();if(!t)return toast('先寫一句想要的感覺',2500);if(a==='raw')return set(t);if(a==='go')pwGo(t,n,st)}}
+async function pwGo(t,n,s){if(PWB)return;PWB=1;gMood();const say=x=>{const m=$('#pwM');if(m)m.textContent=x};say('送出…');try{let r=await api('/api/pwrite',{t,n,s,m:gLaneCur()});const id=r.id;let bad=0;
+    while(r.ok&&!r.items){await new Promise(z=>setTimeout(z,1200));try{r=await api(U('/api/pwrite',{id}));bad=0}catch(e){if(++bad>8)throw e;r={ok:true};continue}if(r.busy)say(`寫作中… ${r.sec} 秒（第一次要載入模型；有圖在做會排在後面）`)}
+    PWB=0;if(r.ok){PWO=true;LS.set('pw_items',r.items);gMood();toast(`✔ 寫好 ${r.items.length} 種，挑一個`,2500)}else{gMood();say('✖ '+(r.message||'沒成功'))}}catch(e){PWB=0;gMood();say('✖ 連不到電腦，再按一次')}}
 // V0.1.84 畫質三段：⚡ 快（邊長 ×0.75）／標準（流程本來的）／🔍 精細（×1.33）。改的是流程裡的輸出尺寸參數（GROK 輸出邊長、Qwen 2.1 resolution），跟下面參數同一份
 function gQual(){const box=$('#gqual');if(!box)return;if(/影片換人/.test($('#gw').value||'')){box.innerHTML='';return}   // V0.4.73 換人改用 gH3q（長邊），不要再出一條百萬像素的畫質
   let it=null;GDEF.forEach(g=>g.items.forEach(x=>{if(!it&&/\.(scale_to_length|resolution|megapixels)$/.test(x.id)&&(x.type==='int'||x.type==='float'))it=x}));
@@ -1665,6 +1696,11 @@ function mpPrompt(q,o){   // V0.5.02 兩張圖合併＋姿勢：原本那句寫�
   let t=String(q||'').trim()||'讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變';
   t=t.replace(/、姿勢(?=[和、])/g,'').replace(/[和、]姿勢(?=(完全)?不變)/g,'').replace(/和背景(?=(完全)?不變)/g,'').replace(/[，；。,.\s]+$/,'');
   return t+'。同時，'+mxClause('pose',o,3)+'；鏡頭的角度、遠近，還有人在畫面裡的大小和位置也照圖3。背景跟圖1是同一個地方，角度跟著鏡頭調整'}
+function moodPrompt(q,m){   // V0.5.19 🌅 畫面氣氛：背景的地方不變，但光線要准它改，不然「背景完全不變」會打架
+  m=String(m||'').trim().replace(/[，；。,.\s]+$/,'');q=String(q||'').trim();if(!m)return q;const t='整張畫面的光線和氣氛：'+m;
+  if(!q)return '圖中的人物、衣服、姿勢，還有房間和擺設都不變，只改光線和氣氛。'+t;if(q.includes(m))return q;
+  let hit=false;q=q.split(/(?<=[，；。\n])/).map(x=>{if(!/不變/.test(x)||!/背景/.test(x))return x;hit=true;return x.replace(/[、和]背景(?=完全|不變|都)/g,'').replace(/背景[、和]/g,'')}).join('');
+  return q.replace(/[，；。,.\s]+$/,'')+(hit?'。背景是同一個地方，格局和擺設不變，光線可以改':'')+'。'+t}
 /*MXPURE-END*/
 let MX=(()=>{const o=LS.get('gmx',null)||{};MXF.forEach(([k])=>{o[k]=Object.assign({on:false,img:''},o[k]||{})});o.mpose=Object.assign({on:false,img:''},o.mpose||{});return o})();
 const mxSave=()=>LS.set('gmx',MX);
@@ -1733,7 +1769,7 @@ async function mxGo(){const A=mxOn(),miss=A.filter(k=>!MX[k].img),nm=k=>MXF.find
   if(miss.length){const c=$(`[data-mxc="${miss[0]}"]`);if(c)c.scrollIntoView({block:'center',behavior:'smooth'});return toast('還沒選圖：'+miss.map(nm).join('、')+'（不用的話把勾拿掉）',4500)}
   const W2=mxWf2(),W3=mxWf3();if(!W2)return toast('找不到「兩張圖合併」的流程（到 ⚙ 設定 → ComfyUI 看流程）',6000);
   let ex=pkJoin($('#gp').value.trim());if(mxAuto(ex))ex='';
-  const P=mxPlan(MX,ex,!!W3,!!LS.get('gmx_split',false));if(!P.length)return;if(P.reduce((a,p)=>a+p.feats.length,0)<A.length)return toast('這台一次最多勾 2 個（沒有「三張圖合併」的流程）',5000);
+  const P=mxPlan(MX,ex,!!W3,!!LS.get('gmx_split',false));if(!P.length)return;P[P.length-1].prompt=moodQ(P[P.length-1].prompt);if(P.reduce((a,p)=>a+p.feats.length,0)<A.length)return toast('這台一次最多勾 2 個（沒有「三張圖合併」的流程）',5000);
   const many=GFILES.length+GIMGS.length,cnt=+$('#gc').value||1;
   if(many>1&&!GNOASK&&!confirm(`批量：${many} 張照片 × ${cnt} 張 = ${many*cnt} 個工作${P.length>1?'（每個分兩步）':''}，都加一樣的東西？`))return;
   const b=$('#ggo');b.disabled=true;try{
@@ -1743,7 +1779,7 @@ async function mxGo(){const A=mxOn(),miss=A.filter(k=>!MX[k].img),nm=k=>MXF.find
     const wfOf=ps=>ps.refs.length>1?W3:W2,par=async wn=>{const sv=LS.get('gpar:'+wn,{});return Object.assign({},sv,mxQual(),await mxClean(wn,sv))};
     const body={wf:wfOf(P[0]),prompt:P[0].prompt,neg:'',n:cnt,params:await par(wfOf(P[0])),lane:gLaneCur(),masks:{},slots:[GIMGS.slice()].concat(P[0].refs.map(x=>[x]))};
     if(P[1])body.chain={kind:'mix2',wf:wfOf(P[1]),prompt:P[1].prompt,imgs:P[1].refs,params:await par(wfOf(P[1]))};
-    {const UPV=gUpVal();if(UPV)body.up=UPV}
+    {const UPV=gUpVal(),HV=handVal();if(UPV)body.up=UPV;if(HV)body.hand=HV}
     const r=await api('/api/gen_run',body);
     toast(r.ok?`✔ ${r.message}（${A.map(nm).join('＋')}）${P[1]?'；第一步做完會自動接第二步':''}，電腦開始跑`:(r.message||'失敗'),r.ok?4000:6000);
     if(r.ok){LS.set('gprompt',$('#gp').value);gSoon();gPl()}
@@ -1780,13 +1816,13 @@ async function gGo(){if(mxOn().length)return mxGo();const w=gWf();if(!w.name)ret
     const KP=(LS.get('gkeep',false)&&w.need_img&&!/H3|minimax/i.test(w.name)&&!/保持.{0,6}臉/.test(p)?GKEEP:'')+(LS.get('vmusic',false)&&/H3/.test(w.name)&&(w.cr||{}).simple?' #music':'');
     let REF='';if(GREF&&w.need_img&&NS<=1&&!/參考圖/.test(p))toast('📎 提示詞沒寫「參考圖」：這次不帶參考圖',3000);if(GREF&&w.need_img&&NS<=1&&/參考圖/.test(p)){if(GREF instanceof File){toast('參考圖上傳中…',30000);let bl;try{bl=await shrink(GREF)}catch(e){return toast('參考圖讀不到',5000)}const r=await api('/api/gen_upload',await bl.arrayBuffer(),true);if(!r.ok)return toast('參考圖上傳失敗：'+(r.message||''),5000);GREF=r.img;LS.set('gref',GREF);gRef()}REF=GREF;LS.set('gref_hist',[REF].concat(LS.get('gref_hist',[]).filter(x=>x!==REF)).slice(0,8))}
     const MKS={};if(w.need_img&&(NS<=1||/^兩張圖合併/.test(w.name)))for(const n of GIMGS){const b=GMASK.get(n);if(!b)continue;if(!b._srv){const r=await api('/api/gen_upload',await b.arrayBuffer(),true);if(!r.ok)return toast('遮罩上傳失敗：'+(r.message||''),5000);b._srv=r.img}MKS[n]=b._srv}
-    const body={cue:GCUE&&Object.keys(MKS).length&&p.startsWith(GCUE.p)?GCUE.cue:'',ref:REF,masks:MKS,wf:w.name,prompt:p,neg:$('#gn').value,imgs:w.need_img?GIMGS:[],n:+$('#gc').value,params:LS.get(PK(),{}),lane:gLaneCur()};{const UPV=gUpVal();if(UPV)body.up=UPV}if(NS>1)body.slots=[GIMGS].concat(Array.from({length:NS-1},(_,k)=>GSI[k+1]||[]));if(MPO){body.slots.push([MPO.img]);body.masks={}}
+    const body={cue:GCUE&&Object.keys(MKS).length&&p.startsWith(GCUE.p)?GCUE.cue:'',ref:REF,masks:MKS,wf:w.name,prompt:p,neg:$('#gn').value,imgs:w.need_img?GIMGS:[],n:+$('#gc').value,params:LS.get(PK(),{}),lane:gLaneCur()};{const UPV=gUpVal(),HV=handVal();if(UPV)body.up=UPV;if(HV)body.hand=HV}if(NS>1)body.slots=[GIMGS].concat(Array.from({length:NS-1},(_,k)=>GSI[k+1]||[]));if(MPO){body.slots.push([MPO.img]);body.masks={}}
     let ANG=0;if(angOn()){const N=GSI[1],two=!MPO&&w.name==='兩張圖合併（Qwen 2.1 省顯存）'&&GWFS.some(x=>x.name===MPW&&!x.err);toast('準備衣服的角度…',20000);   // V0.5.04 沒擺姿勢又是 Qwen 2.1：第三格空著，正面單獨一張（細節最清楚），其他角度放圖三；不然就拼成一張
       if(two){const b=N.length>2?await angJoin(N.slice(1)):N[1];if(!b)return toast('✖ 拼圖沒成功，再試一次',4000);body.slots=[GIMGS,[N[0]],[b]];body.masks={};ANG=2}else{const b=await angJoin(N);if(!b)return toast('✖ 拼圖沒成功，再試一次',4000);body.slots[1]=[b];ANG=1}}
     LS.set('gwf_hist',[w.name].concat(LS.get('gwf_hist',[]).filter(n=>n!==w.name)).slice(0,8));
     const SEQ=LS.get('vseq',false)&&/H3/.test(w.name)&&!/首尾幀/.test(w.name)&&p.includes('\n')?p.split('\n').map(x=>x.trim()).filter(Boolean):null;
     if(SEQ&&SEQ.length>1){body.chain={kind:'seq',wf:w.name,prompts:SEQ.slice(1).map(x=>x+KP),params:LS.get(PK(),{})}}
-    const PL0=SEQ?[SEQ[0]]:/H3|minimax/i.test(w.name)?[p]:gFinal();let PL=(SEQ?PL0:PL0.length?PL0:[p]).map(hairQ);if(ANG)PL=PL.map(q=>angPrompt(q||'讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變',ANG===2));if(MPO)PL=PL.map(q=>mpPrompt(q,MPO));if(/^兩張圖合併/.test(w.name))PL=PL.map(q=>facePrompt(q,(GSI[1]||[]).some(isCov)));let r={ok:true},tot=0;if(PL.some(q=>q.includes('〔🎲'))){const n=Math.max(1,+$('#gc').value||1);PL=PL.flatMap(q=>Array.from({length:n},()=>pkRoll(q))).slice(0,100);body.n=1}   // 每一行一個提示詞：各排一次
+    const PL0=SEQ?[SEQ[0]]:/H3|minimax/i.test(w.name)?[p]:gFinal();let PL=(SEQ?PL0:PL0.length?PL0:[p]).map(hairQ);if(ANG)PL=PL.map(q=>angPrompt(q||'讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變',ANG===2));if(MPO)PL=PL.map(q=>mpPrompt(q,MPO));if(/^兩張圖合併/.test(w.name))PL=PL.map(q=>facePrompt(q,(GSI[1]||[]).some(isCov)));PL=PL.map(moodQ);let r={ok:true},tot=0;if(PL.some(q=>q.includes('〔🎲'))){const n=Math.max(1,+$('#gc').value||1);PL=PL.flatMap(q=>Array.from({length:n},()=>pkRoll(q))).slice(0,100);body.n=1}   // 每一行一個提示詞：各排一次
     const MP2=['兩張圖合併（INT8 快）','兩張圖合併（Qwen 快）'];const WL=MPO||ANG===2?[MPW]:gBoth()?gBigOn().map(b=>b[0]):LS.get('gall_m',false)&&mAll().includes(w.name)&&mAll().length>1?mAll():LS.get('gboth_m',false)&&MP2.includes(w.name)&&MP2.every(n=>GWFS.some(x=>x.name===n))?MP2.slice():[w.name];   // 🔁 兩個都跑：快的先排，先看到結果
     WL.sort((a,b)=>(GSPD[a]||99)-(GSPD[b]||99));
     const FS=PL.length>1?Math.floor(Math.random()*2147483000)+1:0;   // V0.2.70 好幾種寫法一起試：用同一個種子，比較公平（差別只來自提示詞）
@@ -2054,10 +2090,10 @@ function gDef21(){const N='兩張圖合併（Qwen 2.1 省顯存）',O='兩張圖
 // ================= V0.5.06 📤 輸出工作流、⭐ 我的最愛（自己匯入、自己管）
 // 輸出：把現在選的（或歷史那一筆）整套設定交給 3060 打包成 ZIP，存在 3060 的 Document，再自己下載
 async function xpItems(){const w=gWf();if(!w.name)return null;const sv=n=>LS.get('gpar:'+n,{}),I=[];
-  if(mxShow()&&mxOn().length){const W2=mxWf2(),W3=mxWf3();if(!W2)return null;let ex=pkJoin($('#gp').value.trim());if(mxAuto(ex))ex='';const P=mxPlan(MX,ex,!!W3,!!LS.get('gmx_split',false)),wf=ps=>ps.refs.length>1?W3:W2;
+  if(mxShow()&&mxOn().length){const W2=mxWf2(),W3=mxWf3();if(!W2)return null;let ex=pkJoin($('#gp').value.trim());if(mxAuto(ex))ex='';const P=mxPlan(MX,ex,!!W3,!!LS.get('gmx_split',false));if(P.length)P[P.length-1].prompt=moodQ(P[P.length-1].prompt);const wf=ps=>ps.refs.length>1?W3:W2;
     for(let i=0;i<P.length;i++){const n=wf(P[i]);I.push({wf:n,prompt:P[i].prompt,params:Object.assign({},sv(n),mxQual(),await mxClean(n,sv(n)))})}}
   else{const MPO=mpOn()&&MX.mpose.img?MX.mpose:null,two=!MPO&&angOn()&&w.name==='兩張圖合併（Qwen 2.1 省顯存）'&&GWFS.some(x=>x.name===MPW&&!x.err),ang=angOn(),n=MPO||two?MPW:w.name;
-    let q=(/H3|minimax/i.test(w.name)?null:gFinal()[0])||pkJoin($('#gp').value.trim());q=hairQ(q);if(ang)q=angPrompt(q||'讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變',two);if(MPO)q=mpPrompt(q,MPO);if(/^兩張圖合併/.test(w.name))q=facePrompt(q,(GSI[1]||[]).some(isCov));
+    let q=(/H3|minimax/i.test(w.name)?null:gFinal()[0])||pkJoin($('#gp').value.trim());q=hairQ(q);if(ang)q=angPrompt(q||'讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變',two);if(MPO)q=mpPrompt(q,MPO);if(/^兩張圖合併/.test(w.name))q=facePrompt(q,(GSI[1]||[]).some(isCov));q=moodQ(q);
     if(LS.get('gkeep',false)&&w.need_img&&!/H3|minimax/i.test(w.name)&&!/保持.{0,6}臉/.test(q))q+=hairOn()?hairFree(GKEEP):GKEEP;if(LS.get('vmusic',false)&&/H3/.test(w.name)&&(w.cr||{}).simple)q+=' #music';
     I.push({wf:n,prompt:q,neg:($('#gn')||{}).value||'',params:sv(n===MPW?'兩張圖合併（Qwen 2.1 省顯存）':n)})}
   if(gUpVal())I.push({up:true});return I}
@@ -2147,26 +2183,28 @@ function favMenu(n){const w=GWFS.find(x=>x.name===n)||{},o=kitBox(`<b style="ove
 async function rGen(again){if(again)return gJobs();
   $('#v').innerHTML=`<div id="genv"><div class="gstat" id="gst"></div><div class="gkind gfavb" id="gfavb"></div><div class="gkind" id="gkind"></div><div id="gfavp"></div><div id="gwaitb"></div><div id="gerr"></div><div id="gnews"></div><div id="gtour"></div><div class="gmode" id="gmode"></div><div class="grcp" id="grcp"></div>
   <section class="gcard"><div class="ghd"><span class="gnum">1</span><b>流程與設定</b><span class="grow"></span><span class="mu" style="font-size:12px">先選要做什麼，下面才會跟著變</span></div>
-  <div class="gbig" id="gbig"></div><div class="gvar" id="gvar"></div><div class="gwrow"><select id="gw" class="gsel"></select><select id="gc">${[1,2,3,4,6,8].map(x=>`<option value="${x}">${x} 張</option>`).join('')}</select></div><button class="pill" id="gwg" style="margin-top:6px" onclick="wgOpen($('#gw').value)">🔍 看流程圖和模型</button> <button class="pill" id="gxp" style="margin-top:6px" onclick="xpOpen()">📤 輸出工作流</button> <button class="pill" style="margin-top:6px" onclick="m4Get($('#gw').value)">⬇ 讓 4080 拿模型</button> <button class="pill" style="margin-top:6px" onclick="docOpen()">📁 Document</button>
-  <div class="gqual" id="gqual"></div><div class="gqual" id="gup"></div><div class="gqual" id="gh3q"></div><div class="gqual" id="glanebar"></div><div class="gqual" id="gdur"></div><div class="gqual" id="gtst"></div><div class="gqual" id="gden"></div><div class="gwq" id="gwq"></div><div id="gwi"></div><div id="gmod"></div><details id="gadv" class="gadv"><summary>⚙ 進階設定 <span class="mu">一般不用動</span></summary><div id="gpar"></div></details></section>
+  <div class="gbig" id="gbig"></div><div class="gvar" id="gvar"></div><div class="gwrow"><select id="gw" class="gsel"></select><select id="gc">${[1,2,3,4,6,8].map(x=>`<option value="${x}">${x} 張</option>`).join('')}</select></div>${fold('wfb','🔍 流程圖、輸出、檔案','4080 拿模型、Document',`<button class="pill" id="gwg" style="margin-top:6px" onclick="wgOpen($('#gw').value)">🔍 看流程圖和模型</button> <button class="pill" id="gxp" style="margin-top:6px" onclick="xpOpen()">📤 輸出工作流</button> <button class="pill" style="margin-top:6px" onclick="m4Get($('#gw').value)">⬇ 讓 4080 拿模型</button> <button class="pill" style="margin-top:6px" onclick="docOpen()">📁 Document</button>`)}
+  <div class="gqual" id="gqual"></div><div class="gqual" id="ghand"></div><div class="gqual" id="gup"></div><div class="gqual" id="gh3q"></div><div class="gqual" id="glanebar"></div><div class="gqual" id="gdur"></div><div class="gqual" id="gtst"></div><div class="gqual" id="gden"></div><div class="gwq" id="gwq"></div><div id="gwi"></div><div id="gmod"></div><details id="gadv" class="gadv"><summary>⚙ 進階設定 <span class="mu">一般不用動</span></summary><div id="gpar"></div></details></section>
   <section class="gcard" id="gcard1"><div class="ghd"><span class="gnum">2</span><b id="gc1t">照片</b><span class="grow"></span><span class="mu" id="gcnt"></span></div>
   <div id="gpicks" class="gpicks"><div id="gpick" class="drop"></div></div><input type="file" id="gf" accept="image/*" multiple style="display:none"><input type="file" id="gf2" multiple style="display:none">
   <div class="gsrc" id="gfolder"><button class="gchip" id="gf2b">📁 從資料夾選</button><button class="gchip" id="gfvb">🎞 從影片挑格</button><button class="gchip" id="grcb">🕘 最近用過</button></div><div class="crec" id="grec"></div><div id="gmrec"></div><input type="file" id="gfv" accept="video/*" style="display:none"></section>
   <section class="gcard" id="gmxc" style="display:none"><div class="ghd"><span class="gnum">＋</span><b>要加什麼？</b><span class="grow"></span><span class="mu" style="font-size:12px">可以一起勾；不用就不要勾</span></div><div id="gmx"></div><input type="file" id="mxf" accept="image/*" style="display:none"></section>
   <section class="gcard"><div class="ghd"><span class="gnum">3</span><b>想怎麼改</b><span class="grow"></span><button class="gclr" id="gpfix" title="依你寫的內容，自動補上「哪些地方要保持不變」" style="margin-right:6px;border-color:var(--accent);color:var(--accent)">🪄 補完整</button><button class="gclr" id="gpclr" title="清掉提示詞（可以復原）">清掉</button></div>
   <div class="gmrg" id="gmrg"></div><textarea id="gp" rows="3" placeholder="想怎麼改？例如：把衣服換成紅色連身裙（電腦：Ctrl＋Enter 直接開始）"></textarea>
-  <label class="gmlb"><input type="checkbox" id="gml" ${LS.get('gml',false)?'checked':''}><span>多篇文字：用<b>空行</b>隔開，每篇做一次　<span class="mu" id="gmln"></span></span></label><button class="pill" id="gord" hidden title="多張圖＋多篇文字時，排隊的順序"></button>
   <div id="gpkx"></div>
+  <div id="gmood"></div>
+  ${fold('tools','🧰 更多工具','多篇文字、積木、範本、常用改法',`  <label class="gmlb"><input type="checkbox" id="gml" ${LS.get('gml',false)?'checked':''}><span>多篇文字：用<b>空行</b>隔開，每篇做一次　<span class="mu" id="gmln"></span></span></label><button class="pill" id="gord" hidden title="多張圖＋多篇文字時，排隊的順序"></button>
   <div class="gtabs" id="gtabs"><button data-gt="pk">🏷 積木</button><button data-gt="pl">📚 範本</button><button data-gt="tool">🧰 工具箱</button><button data-gt="fav">⭐ 常用</button></div>
   <div class="gtp" data-gp="tool"><div class="gtool" id="gtool"></div></div><div class="gtp" data-gp="pk"><div id="gpk"></div></div><div class="gtp" data-gp="pl"><div id="gpl"></div></div><div class="gtp" data-gp="fav"><div class="gpls" id="gpls"></div></div>
-  <div class="gtcat" id="gvact"></div><div class="gref" id="gref"></div><div id="gpose" style="margin:6px 0"><button class="pill" id="gposeb">🦴 擺姿勢（照骨架改動作）</button> <button class="pill" id="goutb">👗 衣服庫（換衣服）</button> <button class="pill" id="gdanb">🕺 影片換角色</button> <button class="pill" id="gvedb">👗 影片換裝</button></div><input type="file" id="grf" accept="image/*" style="display:none"><div class="gppl" id="gppl"></div><div class="gtpl" id="gtpl"></div>
+<div class="gppl" id="gppl"></div><div class="gtpl" id="gtpl"></div>`)}
+  <div class="gtcat" id="gvact"></div><div class="gref" id="gref"></div><div id="gpose" style="margin:6px 0"><button class="pill" id="gposeb">🦴 擺姿勢（照骨架改動作）</button> <button class="pill" id="goutb">👗 衣服庫（換衣服）</button> <button class="pill" id="gdanb">🕺 影片換角色</button> <button class="pill" id="gvedb">👗 影片換裝</button></div><input type="file" id="grf" accept="image/*" style="display:none">
   <div class="mu" id="gh3" style="display:none"><a href="javascript:void(0)" id="gh3b">📝 插入 H3 提示詞格式</a>　分鏡＋對白＋聲音寫在一起；英文描述效果最好，對白可以用中文</div>
   <details id="gnd"><summary class="mu">＋ 負面提示詞</summary><textarea id="gn" rows="2"></textarea></details></section>
   <div class="ggobar"><button class="ggo" id="ggo">▶ 開始</button></div>
   <section class="gcard" id="gjsec"><div class="ghd"><b style="white-space:nowrap">⏳ 製作中</b><span class="grow"></span><button class="gclr" id="gcrs" style="display:none;white-space:nowrap;margin-right:6px" title="ComfyUI 卡住（例如跳出更新視窗）時：關掉再打開，正在做的會放回排隊、好了自動接著做">🔄 重開 ComfyUI</button><button class="gclr" id="gcanall" style="display:none;white-space:nowrap">⏹ 全取消</button></div><div class="mu" id="geta" style="margin:-4px 0 8px">做好的在「歷史紀錄」</div><div id="gneed"></div><div id="ghj"></div><div id="gj"></div><div id="gdone"></div></section><div style="text-align:center;margin:4px 0 18px"><button class="gclr" id="greset" title="照片、提示詞、局部、參考圖、兩個都跑、保持臉不變都清掉（流程和畫質留著）">🧹 全部重來</button></div></div>`;
   GLAST='';$('#gp').value=LS.get('gprompt','');$('#gp').oninput=()=>{LS.set('gprompt',$('#gp').value);gMlInfo();pkPrev()};$('#gml').onchange=()=>{LS.set('gml',$('#gml').checked);gMlInfo();pkPrev()};$('#gord').onclick=()=>{const c=LS.get('gorder','txt');LS.set('gorder',c==='txt'?'img':c==='img'?'pair':'txt');gMlInfo();gGoLbl&&gGoLbl();toast($('#gord').textContent,2500)};setTimeout(gMlInfo,50);if(PKL){pkDraw();pdDraw();pkPrev()}else pkLoad();setTimeout(gTabs,60);gPl();gTpl();gRef();gMaskLoad();gTour();
   $('#greset').onclick=()=>{if(!confirm('全部重來？照片、提示詞、局部、參考圖、兩個都跑、保持臉不變都清掉（流程和畫質留著）'))return;
-    GIMGS=[];GFILES=[];LS.set('gimgs',[]);GMASK.clear();LS.set('gmask',{});GREF=null;LS.set('gref','');LS.set('gboth',false);LS.set('gkeep',false);LS.set('gml',false);MXF.forEach(([k])=>{MX[k]={on:false,img:''}});mxSave();
+    GIMGS=[];GFILES=[];LS.set('gimgs',[]);GMASK.clear();LS.set('gmask',{});GREF=null;LS.set('gref','');LS.set('gboth',false);LS.set('gkeep',false);LS.set('gmood','');LS.set('gml',false);MXF.forEach(([k])=>{MX[k]={on:false,img:''}});mxSave();
     const g=$('#gp');g.value='';g.rows=3;LS.set('gprompt','');$('#gml').checked=false;gPrev();gRef();gTpl();gWfInfo();scrollTo(0,0);toast('🧹 清乾淨了，選新照片吧',2000)};
   $('#gpfix').onclick=()=>{const g=$('#gp'),v=g.value.trim();if(!v)return toast('先打一句想怎麼改',2000);if(/H3|影片/.test($('#gw').value))return toast('影片的提示詞會自動包成完整格式，不用補',2500);   // V0.2.68 規則式補完整（不多跑模型）
     const R=[[/衣|穿|裙|褲|外套|西裝|制服/,'衣服自然合身，保持人物的臉、五官、髮型和身材不變'],[/背景|場景|地方|街|海邊|房間/,'人物完全不變，光線和色調跟新背景一致，邊緣自然'],[/髮/,'臉和五官不變，髮絲自然'],
@@ -3260,7 +3298,7 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
     <b>變化寫法</b>：提示詞寫「穿{紅色|藍色|白色}洋裝」會展開成 3 張各做一次（可以疊好幾組，最多 24 張）。<br>
     <b>局部塗抹</b>：可以拉框、放大 2×／3× 塗細節、調邊緣柔和、反過來（塗的保留）。</small></div></section>
     <section class="ssec"><h3>🧩 合併與 🎬 影片的進階</h3><div class="srow"><small style="font-size:13.5px;line-height:1.7;color:var(--text)">
-    合併有 🏆 GROK 合併（效果好）和 ⚡ Qwen 合併（快），可以「🔁 兩個都跑」。換衣服可以「只換：上衣／褲子／鞋子…」，勾「💇 髮型也照圖二」就連頭髮、髮箍、圍巾整套照圖二（臉還是圖一），換場景可以選「放哪裡」。「三張圖合併」＝人物＋衣服＋場景一次換好。合併的圖一可以「🖌 只改圖一的哪裡」保護臉和背景。圖二可以一次選好幾件衣服；「🕘 從最近用過的挑」也列出 👤 人物庫。<br>
+    合併有 🏆 GROK 合併（效果好）和 ⚡ Qwen 合併（快），可以「🔁 兩個都跑」。✋「手指、腳趾修真實」：勾了會在圖做好後多做一張，只重畫手和腳。🌅「光線和氣氛」：打一句話，AI 寫 5 或 10 種中英文讓你挑。換衣服可以「只換：上衣／褲子／鞋子…」，勾「💇 髮型也照圖二」就連頭髮、髮箍、圍巾整套照圖二（臉還是圖一），換場景可以選「放哪裡」。「三張圖合併」＝人物＋衣服＋場景一次換好。合併的圖一可以「🖌 只改圖一的哪裡」保護臉和背景。圖二可以一次選好幾件衣服；「🕘 從最近用過的挑」也列出 👤 人物庫。<br>
     影片：「🔁 無縫循環」做可以一直重播的影片；步數 ⚡ 4 步快一倍；🎵 配樂；🗣 加一句台詞；🎞 首尾幀只給開始畫面會自動先用 GROK 做結束畫面（🪄 一鍵首尾幀）。做好的影片可以「⏭ 接下一段」「🖼 最後一格」「🎞 存 GIF」。<br>
     排隊：「⏫ 先做這個」插隊；「⏹ 取消這一批」一次取消同一次送出的全部、「⏹ 全部取消」取消所有排隊的（上面「🎨 排隊」浮動視窗也有），會再問正在跑的那張要不要一起停。做的時候卡片會出現即時預覽（ComfyUI 要開預覽，🩺 診斷會提醒）。失敗的會寫「💡 怎麼辦」。</small></div></section>
     <section class="ssec"><h3>🎨 改一張照片（最常用）</h3><div class="srow"><small style="font-size:13.5px;line-height:1.7;color:var(--text)">

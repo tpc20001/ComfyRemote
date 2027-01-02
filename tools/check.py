@@ -496,6 +496,8 @@ A(mxPlan({},'x',true).length===0&&mxPlan({pose:{on:true,img:''}},'',true).length
 P=mxPlan({pose:{on:true,img:'p.png',kind:'sk'},cloth:{on:true,img:'c.png'}},'',true,true);
 A(P.length===2&&P[0].feats.join()==='pose'&&P[1].feats.join()==='cloth'&&/圖1人物的臉、五官、髮型、身材、衣服、背景完全不變/.test(P[0].prompt)&&/圖1人物的臉、五官、髮型、身材、姿勢、背景完全不變/.test(P[1].prompt),'勾兩個選「分兩步」：先姿勢（衣服不動）再衣服（姿勢不動）');
 A(mxPlan(S,'',true,true).length===2&&mxPlan(S,'',true,true)[0].feats.length===2,'勾三個以上：分兩步的選項不影響（本來就兩步、每步兩樣）');
+{const q0=facePrompt(hairPrompt(''),false),m='夕陽從窗外斜照進來，光束裡有微粒。',q=moodPrompt(q0,m);   // V0.5.19 氣氛：背景的地方不變、光線准它改
+A(/姿勢完全不變/.test(q)&&!/背景完全不變/.test(q)&&/同一個地方/.test(q)&&/夕陽從窗外斜照進來，光束裡有微粒$/.test(q)&&moodPrompt(q0,'')===q0&&/只改光線/.test(moodPrompt('',m))&&moodPrompt(q,m)===q,'畫面氣氛 '+q)}
 console.log('MXOK');
 '''
     f2 = f.with_name('mx.js'); f2.write_text(tjs, encoding='utf-8'); r = subprocess.run([node, str(f2)], capture_output=True, text=True); assert 'MXOK' in r.stdout, (r.stdout + r.stderr)[-900:]
@@ -521,7 +523,8 @@ def t_gen():
     wf = comfy.load_workflow((APP / 'wf_GROK.json').read_bytes()); api, info = comfy.prepare(wf, 'x.jpg', '測試')
     assert api['117']['class_type'] == 'LoadImage' and api['5']['inputs']['prompt'] == '測試' and '119' not in api and '131' in api, info
     d = tempfile.mkdtemp(); E = core.Engine(d, version='0.0.1'); E.cfg.set('bg_ramp_sec', 0); E.cfg.set('h_src_only', False); E.cfg.set('comfy_url', f'http://127.0.0.1:{port}')
-    assert E.comfy_status(True)['ok'] and sorted(w['name'] for w in E.gen_workflows()) == ['GROK 改圖', 'GROK 改圖（INT8 快）', 'GROK 改圖（快速）', 'NVIDIA RTX 放大到 4K', '三張圖合併（人物＋衣服＋場景）', '兩張圖合併', '兩張圖合併（FLUX 3 最小）', '兩張圖合併（INT8 快）', '兩張圖合併（Qwen 2.1 省顯存）', '兩張圖合併＋擺姿勢（Qwen 2.1）', '👗 Lucy 只換衣服（測試）', '👗 影片換衣服（照衣服圖）']   # V0.1.15 影片換主角拿掉了
+    assert E.comfy_status(True)['ok'] and sorted(w['name'] for w in E.gen_workflows() if not w['name'].startswith('✋')) == ['GROK 改圖', 'GROK 改圖（INT8 快）', 'GROK 改圖（快速）', 'NVIDIA RTX 放大到 4K', '三張圖合併（人物＋衣服＋場景）', '兩張圖合併', '兩張圖合併（FLUX 3 最小）', '兩張圖合併（INT8 快）', '兩張圖合併（Qwen 2.1 省顯存）', '兩張圖合併＋擺姿勢（Qwen 2.1）', '👗 Lucy 只換衣服（測試）', '👗 影片換衣服（照衣服圖）']   # V0.1.15 影片換主角拿掉了
+    import handfix; assert {w['name'] for w in E.gen_workflows() if w['name'].startswith('✋') and not w.get('err')} == set(handfix.NAMES.values())
     shutil.copy2(str(APP / 'wf_animate2.json'), str(E.data / 'workflows' / '影片換主角.json'))                                # 分段功能還在：測試自己放回去
     W2 = next(w for w in E.gen_workflows() if w['name'] == '兩張圖合併'); assert W2['n_img'] == 2 and len(W2['slots']) == 2, W2
     W3 = next(w for w in E.gen_workflows() if w['name'] == '兩張圖合併（INT8 快）'); assert W3['n_img'] == 2 and W3['slots'] == ['圖一：人物', '圖二：衣服／場景／動作'] and W3['pos'], W3   # V0.2.36
@@ -776,6 +779,7 @@ def t_gen():
     E.HC_WAIT = 1e9                                                          # 清理那件事 t_v503 自己測，別的測試先不要插進來
     t_up4k(E, F, img, call, tok)
     t_dsp(E, F, img, call, tok); t_over(E, F, img)
+    t_hand(E, F, call, tok)
     t_arch(E, F, call, tok)
     t_need(E, F, call, tok, wp)
     t_hdl(E, call, tok, wp)
@@ -1277,6 +1281,50 @@ def t_arch(E, F, call, tok):
         for x in 'ab': (wd / f'封存測{x}.json').unlink()
         for k_ in [k_ for k_, v in E.dl.items() if '_a.' in k_ or 'both' in k_]: E.dl.pop(k_)
         F.STATE.pop('folders', None); F.STATE['info'].clear(); F.STATE['info'].update(K); E.comfy_info.clear(); E.info_fresh.clear(); E.cfg.set('arch', {}); E.cfg.set('helpers', H0 or []); E._hj().clear(); E._hj_save(); E.__dict__.pop('_hseen', None)
+
+
+def t_hand(E, F, call, tok):
+    """V0.5.19 ✋ 手腳修真實：找位置、每塊一份、臉不動、接著放大；✍ 幫我寫."""
+    import handfix, pwriter, posedet
+    k = [[50, 20, 1], [50, 40, 1], [40, 40, 1], [30, 60, 1], [30, 80, 1], [60, 40, 1], [70, 60, 1], [70, 80, 1], [45, 90, 1], [45, 120, 1], [45, 150, 1], [56, 90, 1], [70, 120, 1], [80, 150, 1], [47, 17, 1], [53, 17, 1], [43, 19, 1], [57, 19, 1]]
+    ps = {'ok': True, 'w': 100, 'h': 170, 'kps': k}; B, fc = handfix.boxes(ps, 1000, 1700); assert [b[0] for b in B] == ['hand', 'hand', 'foot', 'foot'] and len(fc) == 1, B
+    assert all(0 <= b[1] < b[3] <= 1000 and 0 <= b[2] < b[4] <= 1700 for b in B) and B[0][1] < 300 < B[0][3] and B[0][2] < 870 < B[0][4] and fc[0][3] < 400, (B, fc)
+    assert [b[0] for b in handfix.boxes(ps, 1000, 1700, ['foot'])[0]] == ['foot', 'foot']; k2 = [q[:] for q in k]; k2[13] = [47, 150, 1]; k2[12] = [47, 120, 1]; assert len(handfix.boxes(dict(ps, kps=k2), 1000, 1700, ['foot'])[0]) == 1, '兩腳併攏當成一塊'
+    k3 = [q[:] for q in k]; k3[4] = [50, 24, 1]; k3[10] = [0, 0, 0]
+    for key, fn in handfix.FILES.items():
+        W = json.loads((KIT / 'app' / fn).read_text(encoding='utf-8')); B3, F3 = handfix.boxes(dict(ps, kps=k3), 1000, 1700); G = handfix.build(W, 1000, 1700, B3, F3); C = [v['class_type'] for v in G.values()]
+        assert all(x[0] in G for v in G.values() for x in v['inputs'].values() if handfix._link(x)), key
+        assert C.count('UNETLoader') == 1 and C.count('VAEDecode') == len(B3) == 3 and C.count('ImageCompositeMasked') == 3 and any(v['inputs'].get('operation') == 'subtract' for v in G.values()), (key, C)
+        T = [v['inputs'].get('prompt') or v['inputs'].get('text') for v in G.values() if 'prompt' in v['inputs'] or 'text' in v['inputs']]; assert sum('五根手指' in t for t in T) == 2 and sum('五根腳趾' in t for t in T) == 1 and 'snofs' not in json.dumps(G), T
+        for v in G.values():
+            if v['class_type'] == 'ImageCrop': i = v['inputs']; assert i['x'] >= 0 and i['y'] >= 0 and i['x'] + i['width'] <= 1000 and i['y'] + i['height'] <= 1700 and min(i['width'], i['height']) > 0, i
+        assert sorted(x['class_type'] for x in handfix.build(W, 10, 10, [], []).values()) == ['LoadImage', 'SaveImage']
+    img = E.gen_save_input(F.png(100, 170), 'hand1'); d0 = posedet.detect; posedet.detect = lambda E_, n, **kw: dict(ps); g0 = E.gen_models; E.gen_models = lambda *a, **kw: []; E.img_size = lambda p: (1000, 1700)   # 假的 ComfyUI 只吐 8×8 的圖
+    def wait(i, sec=40):
+        t9 = time.time()
+        while time.time() - t9 < sec:
+            r = E.db.one('SELECT * FROM gen_jobs WHERE id=?', (i,))
+            if r and r['state'] in ('done', 'fail'): return r
+            time.sleep(.1)
+        raise AssertionError(('沒做完', i, r and tuple(r)))
+    try:
+        r = call('/api/gen_run', {'wf': '兩張圖合併（Qwen 2.1 省顯存）', 'prompt': '測手腳', 'imgs': [img], 'slots': [[img], [img]], 'n': 1, 'hand': {'m': 'f3', 'feat': ['hand']}, 'up': {'how': 'rtx', 'side': 3840}}, tok=tok); assert r.get('ok') and '修手腳' in r['message'], r
+        a = wait(r['ids'][0]); assert a['state'] == 'done' and json.loads(a['chain'])['kind'] == 'hand', tuple(a); h = E.db.one('SELECT * FROM gen_jobs WHERE id>? AND wf=?', (a['id'], handfix.NAMES['f3'])); assert h and h['batch'] == a['batch'], h and tuple(h)
+        h = wait(h['id']); assert h['state'] == 'done' and '2 塊手' in h['msg'] and '沒有' not in h['msg'], tuple(h); assert E.db.one('SELECT 1 FROM gen_jobs WHERE id>? AND wf=?', (h['id'], E.RTX_UP)), '修完才放大'
+        assert any(sum(v.get('class_type') == 'ImageCompositeMasked' for v in p.values()) == 2 for p in F.STATE['prompts'] if isinstance(p, dict))
+        posedet.detect = lambda E_, n, **kw: {'ok': False, 'need': 'cnaux', 'message': '還沒裝'}; (j2,) = E.gen_add(handfix.NAMES['q25'], '手', img); x = wait(j2); assert x['state'] == 'fail' and '還沒裝' in x['msg'], tuple(x)
+        posedet.detect = lambda E_, n, **kw: {'ok': False, 'nobody': True}; (j3,) = E.gen_add(handfix.NAMES['q25'], '手', img); x = wait(j3); assert x['state'] == 'done' and '看不到手腳' in x['msg'], tuple(x)
+    finally: posedet.detect = d0; E.gen_models = g0; del E.img_size
+    L = pwriter.parse('<think>x</think>好的：\n1. 夕陽從左邊窗戶斜斜照進來 || Golden light from the left window\n**2.** 「清晨的柔光灑滿整個房間」\n|| Soft morning light\n3. 夕陽從左邊窗戶斜斜照進來 || dup', 5); assert [x['zh'] for x in L] == ['夕陽從左邊窗戶斜斜照進來', '清晨的柔光灑滿整個房間'] and L[1]['en'] == 'Soft morning light', L
+    g = pwriter.graph('m', 't', '夕陽', 10, 'hdr', lambda n: True, 7); assert 'HDR' in g['2']['inputs']['prompt'] and '10 種' in g['2']['inputs']['prompt'] and g['2']['inputs']['sampling_mode.seed'] == 7
+    I0 = dict(F.STATE['info']); c0 = F.STATE.get('caption'); s0 = (dict(E.comfy_info), set(E.info_fresh)); N = {'TextGenerateV2': {'input': {}}, 'PreviewAny': {'input': {}}, 'CLIPLoader': {'input': {'required': {'clip_name': [['qwen3vl_8b_w4a8.safetensors'], {}]}}}}
+    F.STATE['info'].update(N); E.comfy_info.update(N); E.info_fresh.update(N); F.STATE['caption'] = '1. 夕陽從窗外斜照進來 || Sunset light\n2. 光束裡浮著細小微粒 || Dust in light beams'
+    try:
+        assert not call('/api/pwrite', {'t': ' '}, tok=tok)['ok']; r = call('/api/pwrite', {'t': '夕陽', 'n': 5, 's': 'sun', 'm': 'local'}, tok=tok); assert r['ok'], r; t9 = time.time(); q = {}
+        while time.time() - t9 < 20 and not q.get('items') and q.get('ok', True): time.sleep(.3); q = call('/api/pwrite?id=' + r['id'], tok=tok)
+        assert q.get('ok') and len(q['items']) == 2 and q['items'][1]['en'] == 'Dust in light beams', q
+    finally: F.STATE['info'].clear(); F.STATE['info'].update(I0); F.STATE['caption'] = c0; E.comfy_info.clear(); E.comfy_info.update(s0[0]); E.info_fresh.clear(); E.info_fresh.update(s0[1])
+    print('    ✔ ✋ 手腳修真實：找位置、一塊一塊修、臉不動、修完才放大、看不到就不改；✍ 幫我寫：五到十種中英文')
 
 
 def t_need(E, F, call, tok, wp):

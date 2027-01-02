@@ -657,8 +657,12 @@ class WebServer:
                 try: sd = int(up.get('side') or 0)
                 except (TypeError, ValueError): sd = 0
                 up = {'how': up.get('how') if up.get('how') in ('rtx', 'svr') else 'auto', 'side': max(1024, min(8192, sd or E.UP_SIDE))}
+            hd = d.get('hand') if isinstance(d.get('hand'), dict) else None   # V0.5.19 ✋ 做完修手腳（只有出圖片的流程）
+            if hd and next((w for w in E.gen_workflows() if w['name'] == d.get('wf')), {}).get('video_out'): hd = None
+            if hd: hd = {'m': hd.get('m') if hd.get('m') in ('q25', 'q21', 'f3') else 'q25', 'feat': [x for x in ('hand', 'foot') if x in (hd.get('feat') or [])] or ['hand', 'foot']}
             def chain_of(ch):                                                  # 沒有別的接力：做完就放大；圖片分兩步（mix2）：帶到第二步，最後才放大；其他接力（接影片的）不加
                 ch = ch if isinstance(ch, dict) and ch.get('kind') else None
+                if hd: return {'kind': 'hand', 'hand': hd, 'up': up} if ch is None else dict(ch, up=up, hand=hd) if ch.get('kind') == 'mix2' else ch
                 if not up: return ch
                 if ch is None: return {'kind': 'up', 'up': up}
                 return dict(ch, up=up) if ch.get('kind') == 'mix2' else ch
@@ -681,7 +685,7 @@ class WebServer:
             for k_ in range(0, len(ids), E.BATCH): E.gen_set_batch(ids[k_:k_ + E.BATCH] + ([jn] if jn > 0 and not k_ else []))   # V0.5.10 很多的時候 500 張一組（1～500、501～1000…）                    # V0.1.92 「🔁 兩個都跑」：兩個流程的工作收成同一批（歷史紀錄放在一起）
             if len(imgs) > 1: E.log.w(f'📱 手機：批量 {len(imgs)} 組照片 → {len(ids)} 個工作')
             self._gen_refresh(); say = E.gen_run_say(ids)
-            extra = (f'（{len(imgs)} 張照片）' if len(imgs) > 1 else '') + (f'，分成 {-(-len(ids) // E.BATCH)} 組' if len(ids) > E.BATCH else '') + ('，做好會自動放大到 4K' if up else '')
+            extra = (f'（{len(imgs)} 張照片）' if len(imgs) > 1 else '') + (f'，分成 {-(-len(ids) // E.BATCH)} 組' if len(ids) > E.BATCH else '') + ('，做好會接著修手腳' if hd else '') + ('，做好會自動放大到 4K' if up else '')
             return jresp({'ok': True, 'ids': ids, 'message': say + extra})
         except Exception as ex: return self._gen_err(ex)
 
@@ -1251,6 +1255,15 @@ class WebServer:
             return jresp({'ok': False, 'message': '不知道要做什麼'}, 400)
         except (shelf.ShelfError, OSError) as ex: return jresp({'ok': False, 'message': str(ex) if isinstance(ex, shelf.ShelfError) else f'檔案動不了：{ex.strerror or ex}'})
         except Exception as ex: return self._gen_err(ex)
+
+    def api_pwrite(self, req):   # V0.5.19 ✍ 一句話 → 好幾種寫法。POST {t, n, s, m} 開始；GET ?id= 問好了沒
+        import pwriter
+        if req.method != 'POST': return jresp(pwriter.poll(self.E(), req.q('id') or ''))
+        d = req.json() or {}; t = re.sub(r'\s+', ' ', str(d.get('t') or '')).strip()[:400]
+        if not t: return jresp({'ok': False, 'message': '先寫一句想要的感覺'})
+        try: n = max(2, min(10, int(d.get('n') or 5)))
+        except (TypeError, ValueError): n = 5
+        return jresp(pwriter.start(self.E(), t, n, str(d.get('s') or ''), str(d.get('m') or '')))
 
     def api_posedet(self, req):   # V0.4.05 🔍 偵測原圖姿勢（ComfyUI 的 DWPose）
         import posedet

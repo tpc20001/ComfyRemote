@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.5.19",
+  "date": "2027-01-02",
+  "items": [
+   "新的勾「✋ 手指、腳趾修真實」：圖做好後自動找到手和腳，放大重畫再貼回去，臉不動，原本那張留著；可以選三種模型|Hand and foot repair pass after each image, with three model choices",
+   "新的「🌅 光線和氣氛」：打一句短的，AI 寫 5 或 10 種中英文，挑一個就會加進去；背景的地方不變、只改光線|Short idea to 5 or 10 lighting prompts in Chinese and English, pick one",
+   "畫面收合：比較少用的平常收著，點一下展開，會記住|Less-used sections are collapsed by default"
+  ]
+ },
+ {
   "version": "0.5.18",
   "date": "2027-01-02",
   "items": [

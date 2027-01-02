@@ -17,6 +17,7 @@ DAY_S = 86400
 _HJ_LOCK = threading.Lock()                                               # V0.4.83 幫手下載佇列（好幾條連線同時來問／回報）
 if str(HERE) not in sys.path: sys.path.insert(0, str(HERE))
 import comfy  # noqa: E402
+import handfix
 import dspwork  # noqa: E402
 import nvml  # noqa: E402
 import winend  # noqa: E402
@@ -785,6 +786,7 @@ class Engine:
                             ('gen_preset11_done', 'wf_merge_flux3.json', '兩張圖合併（FLUX 3 最小）'),
                             ('gen_preset12_done', 'wf_merge_qwen21_pose.json', '兩張圖合併＋擺姿勢（Qwen 2.1）'),   # V0.5.02 圖一人物、圖二衣服、圖三骨架
                             ('gen_preset9_done', 'wf_rtx_up.json', 'NVIDIA RTX 放大到 4K'),
+                            ('gen_preset14_done', handfix.FILES['q25'], handfix.NAMES['q25']), ('gen_preset15_done', handfix.FILES['q21'], handfix.NAMES['q21']), ('gen_preset16_done', handfix.FILES['f3'], handfix.NAMES['f3']),   # V0.5.19 ✋ 手腳修真實
                             ('gen_preset13_done', 'wf_vcloth.json', '👗 影片換衣服（照衣服圖）')):   # V0.5.13 Grok 研發：影片＋衣服圖   # V0.4.86 ✨ 做完放大到 4K：NVIDIA RTX Video Super Resolution（要先在 ComfyUI 的 Manager 裝「RTX」那一包節點）   # V0.4.52 Lucy Edit 1.1：不用遮罩，只換衣服（要先裝 Lucy-Edit-ComfyUI 擴充）   # V0.2.69 一次換衣服又換場景   # V0.2.36 圖一人物＋圖二衣服／場景／動作，跟 GROK INT8 同一個模型   # 5b：加速 LoRA 換 2511 專用、取樣 euler／simple（舊的覆蓋，備份到 _old）   # 主模型換官方 INT8 ConvRot：RTX 30 沒有 fp8 運算，int8 直接算比較快   # 快速版：拿掉每張都清記憶體的節點（模型、LoRA、步數都一樣）   # 第一次才放，之後不覆蓋
             pre = HERE / fn
             if not self.cfg.get(key) and pre.exists():
@@ -3712,6 +3714,29 @@ class Engine:
         if ids: self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(ids) + 1))})', [b0, jid] + ids)
         return ids
 
+    def _queue_hand(self, jid, J, c, outs):
+        """V0.5.19 ✋ 圖做好了 → 接著修手腳：每張結果各排一個，原本那張留著。有勾放大到 4K 的，修完才放大."""
+        h = c.get('hand') if isinstance(c.get('hand'), dict) else {}; wf = handfix.NAMES.get(h.get('m')) or handfix.NAMES['q25']; feat = [x for x in ('hand', 'foot') if x in (h.get('feat') or ['hand', 'foot'])] or ['hand', 'foot']; ids = []
+        if not self.gen_wf_path(wf).exists(): [self.cfg.set(k, False) for k in ('gen_preset14_done', 'gen_preset15_done', 'gen_preset16_done')]; self.gen_presets()
+        b0 = int(J.get('batch') or 0) or jid
+        for i, o in enumerate(outs[:8]):
+            if self.is_video_name(o): continue
+            try:
+                ids += self.gen_add(wf, '手和腳修真實', self.gen_reuse(jid, i), src=J.get('src') or '電腦', lane=J.get('lane') or '', chain={'kind': 'handfix', 'feat': feat, 'up': c.get('up') if isinstance(c.get('up'), dict) else None})
+            except Exception as ex: self.log.w(f'生圖：#{jid} 排手腳修真實失敗（原本的結果還在）：{ex}')
+        if ids: self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(ids) + 1))})', [b0, jid] + ids); self.log.w(f'生圖：#{jid} 做好了，接著修手腳 #{ids[0]}（{wf}）')
+        return ids
+
+    def _hand_fit(self, prompt, pic, url, c, J, jid):
+        """V0.5.19 找手腳的位置，把流程變成一塊一塊修。回傳新的流程（找不到手腳就原圖存出去）."""
+        import posedet
+        J['msg'] = '找手和腳的位置…'; r = posedet.detect(self, pic, url=url)
+        if not r.get('ok') and not r.get('nobody'): raise comfy.ComfyError('手腳修真實要先找到手腳的位置：' + str(r.get('message') or '') + ('。到「兩張圖合併 → 擺姿勢 → 用照片裡的動作」按安裝，裝好再重跑這一張' if r.get('need') else ''))
+        W, H = self.img_size(self.data / 'inputs' / pic); B, F = handfix.boxes(r, W, H, c.get('feat') or ('hand', 'foot')) if r.get('ok') else ([], [])
+        nh, nf = sum(b[0] == 'hand' for b in B), sum(b[0] == 'foot' for b in B)
+        J['hnote'] = '修了 ' + '、'.join(([f'{nh} 塊手'] if nh else []) + ([f'{nf} 塊腳'] if nf else [])) if B else '照片裡看不到手腳，這張沒有改'
+        self.log.w(f'生圖：#{jid} 手腳修真實：{J["hnote"]}'); return handfix.build(prompt, W, H, B, F)
+
     def _up_fit(self, prompt, pic, side, get, jid):
         """V0.4.86 放大到 4K：照這張圖的大小算倍數（長邊放到 side），填進放大節點。NVIDIA RTX 的倍數範圍問 ComfyUI（一般 1～4）；SeedVR2 最多 4 倍。回傳倍數（沒有放大節點回 0）."""
         w, h = self.img_size(pic); L = max(1, w, h); k = 0; svr = any(v.get('class_type') == 'SeedVR2Conditioning' for v in prompt.values())
@@ -5957,6 +5982,7 @@ class Engine:
                 try: self._up_fit(prompt, self.data / 'inputs' / L[0], upside, get_, jid)
                 except comfy.ComfyError: raise
                 except Exception as ex: self.log.w(f'生圖：#{jid} 4K 倍數算不出來（照流程原本的倍數跑）：{ex}')
+            if J['wf'] in handfix.NAMES.values() and L: prompt = self._hand_fit(prompt, L[0], st['url'], upc if isinstance(upc, dict) else {}, J, jid)   # V0.5.19 ✋
             if any(v.get('class_type') == 'SeedVR2Conditioning' for v in prompt.values()) and vid_local is not None:   # V0.4.57 SeedVR2 影片放大
                 try: self._svr_fix(prompt, vid_local, jid)
                 except Exception as ex: self.log.w(f'生圖：#{jid} SeedVR2 調整失敗（照範本跑）：{ex}')
@@ -6016,9 +6042,10 @@ class Engine:
                       (f'{len(outs)} {"支影片" if any(self.is_video_name(o) for o in outs) else "張"}', json.dumps(outs), dur, time.time(), run_s, ts, cold, ow, oh, jid))
             if W['ram']: self.db.x('UPDATE gen_jobs SET vram=?, ram=? WHERE id=?', (W['vram'], W['ram'], jid))
             try:
-                src = str(J.get('img') or ''); wn = '' if any(self.is_video_name(o) for o in outs) else self.out_warn(self.data / outs[0], self.data / 'inputs' / src if src and not self.is_video_name(src) and not re.search('放大|4K', str(J.get('wf') or '')) else '')
+                src = str(J.get('img') or ''); wn = '' if any(self.is_video_name(o) for o in outs) else self.out_warn(self.data / outs[0], self.data / 'inputs' / src if src and not self.is_video_name(src) and not re.search('放大|4K|手腳修', str(J.get('wf') or '')) else '')
                 if wn: self.db.x("UPDATE gen_jobs SET msg=msg||? WHERE id=?", (' ' + wn, jid)); self.log.w(f'生圖：#{jid} {wn}')
             except Exception: self.log.err('看結果有沒有怪怪的')
+            if J.get('hnote'): self.db.x('UPDATE gen_jobs SET msg=msg||? WHERE id=?', ('　✋ ' + J['hnote'], jid))
             try: self.db.x('UPDATE gen_jobs SET prof=? WHERE id=?', (json.dumps({k: round(v, 2) for k, v in (J.get('_prof') or {}).items() if k}), jid))
             except Exception: pass
             try:
@@ -6036,10 +6063,11 @@ class Engine:
                     if c.get('kind') == 'mix2' and outs and not self.is_video_name(outs[0]) and c.get('wf') and c.get('imgs'):   # V0.4.85 🖼 圖片「要加什麼」勾了三個以上：第一步（例如姿勢＋衣服）好了 → 拿這張當圖1，接著做第二步（例如商品＋場景）
                         first = self.gen_reuse(jid, 0); refs = [str(x) for x in c['imgs'] if x and re.fullmatch(r'[^/\\]+', str(x)) and '..' not in str(x)][:2]
                         nid = self.gen_add(c['wf'], c.get('prompt') or '', first, '', 1, J.get('src') or '電腦', params=c.get('params') or None, imgs=[first] + refs, lane=J.get('lane') or '',
-                                           chain={'kind': 'up', 'up': c['up']} if isinstance(c.get('up'), dict) else None)   # V0.4.86 有勾「做完放大到 4K」：最後一步做完才放大
+                                           chain={'kind': 'hand', 'hand': c['hand'], 'up': c.get('up')} if isinstance(c.get('hand'), dict) else {'kind': 'up', 'up': c['up']} if isinstance(c.get('up'), dict) else None)   # V0.4.86 有勾「做完放大到 4K」：最後一步做完才放大
                         b0 = int(J.get('batch') or 0) or jid; self.db.x(f'UPDATE gen_jobs SET batch=? WHERE id IN ({",".join("?" * (len(nid) + 1))})', [b0, jid] + nid)
                         self.log.w(f'生圖：#{jid} 第一步好了，接著做第二步 #{nid[0]}（{c["wf"]}）')
-                    if c.get('kind') == 'up' and outs: self._queue_up4k(jid, J, c.get('up'), outs, C, hu)   # V0.4.86 ✨ 做完放大到 4K
+                    if c.get('kind') == 'hand' and outs: self._queue_hand(jid, J, c, outs)   # V0.5.19 ✋ 手腳修真實
+                    if (c.get('kind') == 'up' or (c.get('kind') == 'handfix' and isinstance(c.get('up'), dict))) and outs: self._queue_up4k(jid, J, c.get('up'), outs, C, hu)   # V0.4.86 ✨ 做完放大到 4K
                     if c.get('kind') == 'morph1' and outs and not self.is_video_name(outs[0]):   # V0.4.44 🔄 產品變形：①手上拿著「收起來」的產品好了 → ②同一張圖把產品換成「展開」的樣子
                         A = self.gen_reuse(jid, 0)
                         nid = self.gen_add(c['mwf'], c.get('p2') or '', A, '', 1, J.get('src') or '電腦', params=c.get('mparams') or None, imgs=[A, c['open']],
