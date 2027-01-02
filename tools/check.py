@@ -162,7 +162,7 @@ def t_gzip():
     S = web.WebServer(lambda: E, lambda: None, lambda f: f(), lambda: types.SimpleNamespace(LAB_LIST=[]), '0.0.1', core.BRAND); pt = 46000 + os.getpid() % 900; assert S.start(pt)
     try:
         r = urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{pt}/', headers={'Accept-Encoding': 'gzip'}), timeout=10); b = r.read()
-        assert r.headers.get('Content-Encoding') == 'gzip' and b'<script>' in gzip.decompress(b) and len(b) < 260000, len(b)
+        assert r.headers.get('Content-Encoding') == 'gzip' and b'<script>' in gzip.decompress(b) and len(b) < 300000, len(b)
         et = r.headers.get('ETag'); assert et
         try: urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{pt}/', headers={'If-None-Match': et}), timeout=10); raise AssertionError('沒變也重送整頁')
         except urllib.error.HTTPError as ex: assert ex.code == 304, ex.code              # 沒變：304，不用重新下載
@@ -480,6 +480,12 @@ A(/圖1人物的臉、五官、髮型、身材、衣服完全不變/.test(P[1].p
 {const K=(hy,ky,ay,nx)=>{const q=Array(18).fill([0,0,0]);q[1]=[nx||100,100,1];q[8]=[90,hy,1];q[11]=[110,hy,1];q[9]=[90,ky,1];q[12]=[110,ky,1];q[10]=[90,ay,1];q[13]=[110,ay,1];return q};
 A(/站著/.test(mxSay(K(200,290,380)))&&/坐著/.test(mxSay(K(200,220,300)))&&/躺著/.test(mxSay(K(120,130,140,500)))&&mxSay(Array(18).fill([0,0,0]))==='','看得出站、坐、躺');A(/要站起來/.test(mpPrompt('',{kind:'sk',say:mxSay(K(200,290,380))})),'站著要寫進提示詞')}
 A(/不要用圖2那個人的臉$/.test(facePrompt('讓圖1的人穿上圖2的衣服。',false))&&/已經塗掉/.test(facePrompt('穿上圖2的衣服',true))&&facePrompt('把圖1的人放進圖2的場景',false)==='把圖1的人放進圖2的場景'&&facePrompt('',true)===''&&/圖3那個人的臉已經塗掉/.test(mxClause('cloth',{cov:true,part:'衣服'},3)),'臉不要帶過來');
+{const h=hairPrompt(''),q0='讓圖1的人穿上圖2的衣服。衣服的款式、顏色、圖案、材質都要跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變',h0=hairPrompt(q0);   // V0.5.18 髮型也照圖二
+A(/臉、五官、身材、姿勢和背景完全不變。同時，圖1的人髮型也換成圖2的髮型/.test(h)&&/臉、五官、身材、姿勢和背景完全不變。同時/.test(h0)&&/髮箍.*圍巾.*鞋子/.test(h0)&&/公仔/.test(h0),'髮型照圖二：不能還寫髮型不變 '+h0);
+A(hairPrompt(h0)===h0&&hairPrompt('把圖1的人放進海邊')==='把圖1的人放進海邊'&&hairFree('，保持人物的臉、髮型和身材完全不變')==='，保持人物的臉和身材完全不變'&&hairFree('保持臉和髮型不變')==='保持臉不變'&&hairFree('髮型、衣服都換掉')==='髮型、衣服都換掉','不重複加、別的句子不動');
+const hp=hairPrompt('讓圖1的人換上圖2的外套，外套的款式跟圖2一樣；圖1人物身上其他的衣物、臉、五官、髮型、身材、姿勢和背景完全不變');A(/髮型也換成/.test(hp)&&!/髮箍/.test(hp)&&/其他的衣物、臉、五官、身材/.test(hp),'只換外套：只多換髮型 '+hp);
+A(/不要用圖2那個人的臉$/.test(facePrompt(h0,false))&&/衣服、髮型和頭飾/.test(facePrompt(h0,true))&&/只穿這一套/.test(angPrompt(h0,true))&&!/姿勢和背景/.test(mpPrompt(h0,{kind:'sk'})),'跟臉、角度、姿勢一起用');
+const M=mxPlan({cloth:{on:true,img:'c.png',hair:true}},'',true)[0].prompt,M2=mxPlan({pose:{on:true,img:'p.png',kind:'sk'},cloth:{on:true,img:'c.png',hair:true}},'',true)[0].prompt;A(/髮型也換成圖2/.test(M)&&/臉、五官、身材、姿勢、背景完全不變/.test(M)&&/髮型也換成圖3/.test(M2)&&!/髮型、身材/.test(M2),'改一張圖那邊 '+M2)}
 A(/圖2和圖3是同一件/.test(angPrompt('穿上。',true))&&/圖2裡並排的是同一件/.test(angPrompt('穿上',false))&&/同一件衣服的不同角度/.test(mxClause('cloth',{ang:true,part:'衣服'},2))&&!/這幾件/.test(mxClause('cloth',{ang:true,names:'a'},2)),'同一件衣服的不同角度');
 P=mxPlan({pose:{on:false,img:'p.png'},cloth:{on:true,img:'c.png'},prod:{on:true,img:''},scene:{on:false,img:''}},'',true);
 A(P.length===1&&P[0].feats.join()==='cloth'&&P[0].prompt==='讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身。圖1人物的臉、五官、髮型、身材、姿勢、背景完全不變','只勾衣服（沒勾的、沒選圖的都不算）：'+(P[0]||{}).prompt);

@@ -1143,13 +1143,17 @@ const GMRG=[['👗 換衣服','圖二放衣服（模特兒穿的、平拍的都�
  ['👫 兩人合照','圖二放另一個人（2511 最拿手的）','讓圖1的人和圖2的人站在一起自然地合照，圖1的人在左邊、圖2的人在右邊，兩個人的臉、五官、髮型和衣服都跟原圖完全一樣，背景用圖1的，光線一致'],
  ['🛍 拿著商品','圖二放商品（包包、飲料、手機…）','讓圖1的人自然地拿著圖2的商品，手勢自然、握法合理，商品的外型、顏色、文字和標誌都跟圖2一模一樣、大小比例正確；圖1人物的臉、五官、髮型、衣服和背景完全不變'],
  ['🎨 照畫風','圖二放想要的畫風（插畫、油畫…）','把圖1畫成圖2的畫風：筆觸、色彩、線條和質感都照圖2；圖1的人物特徵、姿勢、構圖和內容不變，不要畫進圖2裡的人或東西']];
+// V0.5.18 💇 換衣服多一個勾：髮型也照圖二（圖二是公仔、別人扮的角色，整套穿到圖一身上）
+const hairBox=(on,at)=>`<label class="gpc ${on?'on':''}" style="display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:9px 12px;cursor:pointer"><input type="checkbox" ${at} ${on?'checked':''}><span><b>💇 髮型也照圖二</b><br><small>整套 cosplay：頭髮、髮箍、圍巾、衣服、褲子、鞋子。臉還是圖一</small></span></label>${on?'<div class="mu" style="font-size:12px;margin:-2px 0 8px">圖二要看得到整個頭和全身，裁切不要切到頭髮。有用「🖌 只改圖一的哪裡」的話，頭髮的地方也要塗到。</div>':''}`;
+const hairOn=()=>/^兩張圖合併/.test(gWf().name||'')&&LS.get('gmrg_m',0)===0&&!!LS.get('ghair',false),hairQ=q=>hairOn()?hairPrompt(q):q,hairAny=()=>hairOn()||(mxOn().includes('cloth')&&!!MX.cloth.hair);
 function gMrg(w){const box=$('#gmrg');if(!box)return;if(/^三張圖合併/.test(w.name||'')){box.innerHTML='<div class="mu" style="margin-bottom:6px">👗＋🏞 圖一人物、圖二衣服、圖三場景，一次換好（提示詞已經寫好，可以補細節）</div>';const g=$('#gp');if(g&&(!g.value.trim()||GMRG.some(m=>m[2]===g.value.trim()))){g.value='讓圖1的人穿上圖2的衣服，站在圖3的場景裡。圖1人物的臉、五官、髮型和身材完全不變；衣服的款式、顏色、材質跟圖2一樣；場景、光線和色調跟圖3一致，看起來像真的在那裡拍的';LS.set('gprompt',g.value)}return}
   if(!/^兩張圖合併/.test(w.name||'')||(w.n_img||0)<2){box.innerHTML='';return}const cur=LS.get('gmrg_m',0);
   const g0=$('#gp');if(g0){g0.placeholder='點上面一種，或自己寫（圖1＝人物、圖2＝衣服／場景／動作）';if(!g0.value.trim()||/站在圖3的場景裡/.test(g0.value)){g0.value=GMRG[cur][2];LS.set('gprompt',g0.value)}}
   const PARTS=[['整套','衣服'],['上衣','上衣'],['褲子／裙子','下身（褲子或裙子）'],['外套','外套'],['鞋子','鞋子'],['包包／配件','包包和配件'],['帽子','帽子']];   // V0.2.89 只換某一件
   box.innerHTML=`<div class="gmb">${GMRG.map((m,i)=>`<button class="gbb ${i===cur?'on':''}" data-mg="${i}"><b>${m[0]}</b><small>${m[1]}</small></button>`).join('')}</div>`
-   +(cur===0?`<div class="row" style="gap:6px;flex-wrap:wrap;margin:-2px 0 8px"><span class="mu">只換：</span>${PARTS.map(([n,w2])=>`<button class="gpc" data-mp="${esc(w2)}">${n}</button>`).join('')}</div>`:'')
+   +(cur===0?`<div class="row" style="gap:6px;flex-wrap:wrap;margin:-2px 0 8px"><span class="mu">只換：</span>${PARTS.map(([n,w2])=>`<button class="gpc" data-mp="${esc(w2)}">${n}</button>`).join('')}</div>${hairBox(LS.get('ghair',false),'id="ghair"')}`:'')
    +(cur===1?`<div class="row" style="gap:6px;flex-wrap:wrap;margin:-2px 0 8px"><span class="mu">放哪裡：</span>${[['中間','站在畫面中間'],['左邊','站在畫面左邊三分之一處'],['右邊','站在畫面右邊三分之一處'],['坐著','自然地坐在場景裡適合坐的地方'],['遠一點','站在比較遠的地方，人小一點、看得到整個場景'],['近一點','靠近鏡頭，拍到上半身']].map(([n,w2])=>`<button class="gpc" data-ms="${esc(w2)}">${n}</button>`).join('')}</div>`:'');   // V0.2.90
+  const hb=$('#ghair');if(hb)hb.onchange=()=>{LS.set('ghair',hb.checked);toast(hb.checked?'💇 髮型和整套配件都照圖二':'髮型留圖一的',2500);gMrg(w);gMx();gPrevSlot(1)};
   box.onclick=e=>{const sp=e.target.closest('[data-ms]');if(sp){const g=$('#gp');g.value=`把圖1的人放進圖2的場景裡，${sp.dataset.ms}。圖1人物的臉、五官、髮型、衣服和身材完全不變；場景照圖2，光線、色調和陰影跟圖2一致，人的大小比例自然，像真的在那裡拍的`;LS.set('gprompt',g.value);toast('位置設好了',1500);return}
     const pp=e.target.closest('[data-mp]');if(pp){const x=pp.dataset.mp,g=$('#gp');g.value=x==='衣服'?GMRG[0][2]:`讓圖1的人換上圖2的${x}，${x}的款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物身上其他的衣物、臉、五官、髮型、身材、姿勢和背景完全不變`;LS.set('gprompt',g.value);toast(`只換${x}（其他衣服不動）`,2000);return}
     const b=e.target.closest('[data-mg]');if(!b)return;const i=+b.dataset.mg,g=$('#gp');if(g.value.trim()&&!GMRG.some(m=>m[2]===g.value.trim())&&!confirm('換成「'+GMRG[i][0]+'」的提示詞？（現在的字會被換掉）'))return;
@@ -1327,7 +1331,7 @@ const fileVid=(f,n)=>f?(ISV(f.name||'')||/^video\//.test(f.type||'')):ISV(n);   
 function gPrevSlot(i){const d=$(`#gpicks .drop.sx[data-i="${i}"]`);if(!d)return;const w=gWf(),t=(w.slots||[])[i]||('圖'+(i+1));const F=GSF[i]||[],I=GSI[i]||[];
   const src=F.length?F.map(f=>URL.createObjectURL(f)):I.map(n=>ISV(n)?IMGU('inputs/'+n):IMGT('inputs/'+n));const vk=F.length?fileVid(F[0]):I.length?fileVid(null,I[0]):(w.kinds||[])[i]==='video';
   d.innerHTML=`<div class="slt">${esc(t)}</div>`+(src.length?(vk?`<video src="${src[0]}#t=0.5" muted playsinline preload="metadata" style="max-width:100%;max-height:22vh;border-radius:8px;display:block;margin:0 auto"></video>`:`<img src="${src[0]}">`)+(src.length>1?`<div class="mu">共 ${src.length} 個</div>`:'<div class="mu">點一下換</div>')+(i===1&&src.length>1&&src.length<4&&/^兩張圖合併/.test(w.name)?`<div class="row" style="gap:4px;justify-content:center;flex-wrap:wrap;margin-top:6px"><button class="gpc ${LS.get('gang',false)?'':'on'}" data-ang="0">${src.length} 件，各做一次</button><button class="gpc ${LS.get('gang',false)?'on':''}" data-ang="1">👗 同一件，${src.length} 個角度</button></div>`:''):`<div style="padding:16px 0">${vk?'🎬 點這裡選影片':'📷 點這裡選'}${/首尾幀/.test(w.name)&&i===1?'<div class="mu" style="font-size:11.5px;margin-top:6px">不選也可以：按開始會先用改圖做出結束畫面</div>':''}${/合併/.test(w.name)?'<div class="mu" style="font-size:11.5px;margin-top:6px">可以一次選好幾張（例如好幾件衣服），每張各做一次</div>':''}</div>`);
-  if(src.length&&!vk&&/合併/.test(w.name)){const b=document.createElement('div');b.className='row';b.style.cssText='gap:4px;justify-content:center;flex-wrap:wrap;margin-top:6px';b.innerHTML=`<button class="pill ${I.length&&I.every(isCov)?'acc':''}" data-crs="2">${I.length&&I.every(isCov)?'🙈 臉蓋掉了 ✔':'🙈 蓋掉臉（留帽子、頭飾）'}</button><button class="pill" data-crs="1">✂ 裁切，只留衣服</button>${crWas(I)?'<button class="pill" data-crs="0">↩ 換回原本的</button>':''}`;d.appendChild(b);
+  if(src.length&&!vk&&/合併/.test(w.name)){const b=document.createElement('div');b.className='row';b.style.cssText='gap:4px;justify-content:center;flex-wrap:wrap;margin-top:6px';b.innerHTML=`<button class="pill ${I.length&&I.every(isCov)?'acc':''}" data-crs="2">${I.length&&I.every(isCov)?'🙈 臉蓋掉了 ✔':'🙈 蓋掉臉（留帽子、頭飾）'}</button><button class="pill" data-crs="1">✂ 裁切，${hairOn()?'留頭髮和衣服':'只留衣服'}</button>${crWas(I)?'<button class="pill" data-crs="0">↩ 換回原本的</button>':''}`;d.appendChild(b);
     b.onclick=e=>{e.stopPropagation();const x=e.target.closest('[data-crs]');if(!x)return;if(x.dataset.crs==='1')return crSlot(i);if(x.dataset.crs==='2')return fcSlot(i);GSI[i]=crBack(GSI[i]);LS.set('gslots',GSI);gPrevSlot(i)}}
   $$('[data-ang]',d).forEach(b=>b.onclick=e=>{e.stopPropagation();LS.set('gang',b.dataset.ang==='1');gPrevSlot(i)});
   const v=d.querySelector('video');if(v)v.onloadedmetadata=()=>{const m=d.querySelector('.mu');if(m&&v.duration)m.textContent=`影片 ${Math.round(v.duration)} 秒 · 點一下換`;
@@ -1456,7 +1460,7 @@ function crDone(){const r=CR.r,k=CR.k2,c=document.createElement('canvas');c.widt
   GMASK.delete(gKey(CR.k));c.toBlob(b=>{const f=new File([b],'crop.jpg',{type:'image/jpeg'}),i=CR.k;if(i<GIMGS.length){GIMGS.splice(i,1);LS.set('gimgs',GIMGS);GFILES.unshift(f)}else GFILES[i-GIMGS.length]=f;
     $('#crp').remove();CR=null;gBgUp(f);gPrev();toast(`✔ 裁好了（${c.width}×${c.height}），按開始會用裁過的`,2500)},'image/jpeg',0.93)}
 // V0.5.05 ✂ 圖二（衣服、商品、場景）也可以裁：只留衣服，那個人的臉就不會一起被換過去。裁過的另存一張，隨時換回原本的
-function crOne(nm,title){return new Promise(r=>{const im=new Image();im.onerror=()=>{toast('讀不到這張');r(null)};im.onload=()=>{CR={im,rot:0,ar:0,r:null,title,start:[.06,.2,.88,.76],no:()=>r(null),done:async(b,c)=>{toast('裁切中…',20000);try{const j=await api('/api/gen_upload',await b.arrayBuffer(),true);if(!j.ok)throw new Error(j.message);const M=LS.get('crorig',{});M[j.img]=M[nm]||nm;const K=Object.keys(M);if(K.length>200)delete M[K[0]];LS.set('crorig',M);if(isCov(nm)){const F=LS.get('facecov',{});F[j.img]=1;LS.set('facecov',F)}toast(`✔ 裁好了（${c.width}×${c.height}）`,1800);r(j.img)}catch(e){toast('✖ 裁好的沒傳上去，再試一次',4000);r(null)}}};crUI()};im.src=IMGU('inputs/'+nm)})}
+function crOne(nm,title){return new Promise(r=>{const im=new Image();im.onerror=()=>{toast('讀不到這張');r(null)};im.onload=()=>{CR={im,rot:0,ar:0,r:null,title,start:hairAny()?[.03,.01,.94,.98]:[.06,.2,.88,.76],no:()=>r(null),done:async(b,c)=>{toast('裁切中…',20000);try{const j=await api('/api/gen_upload',await b.arrayBuffer(),true);if(!j.ok)throw new Error(j.message);const M=LS.get('crorig',{});M[j.img]=M[nm]||nm;const K=Object.keys(M);if(K.length>200)delete M[K[0]];LS.set('crorig',M);if(isCov(nm)){const F=LS.get('facecov',{});F[j.img]=1;LS.set('facecov',F)}toast(`✔ 裁好了（${c.width}×${c.height}）`,1800);r(j.img)}catch(e){toast('✖ 裁好的沒傳上去，再試一次',4000);r(null)}}};crUI()};im.src=IMGU('inputs/'+nm)})}
 async function crSlot(i){if((GSF[i]||[]).length){toast('照片還在傳，等一下…',20000);await gSlotUp(i)}const L=(GSI[i]||[]).slice();if(!L.length)return;for(let k=0;k<L.length;k++){const n=await crOne(L[k],`✂ 只留衣服${L.length>1?`（${k+1}／${L.length}）`:''}`);if(!n)break;L[k]=n;GSI[i]=L.slice();LS.set('gslots',GSI);gPrevSlot(i)}}
 // V0.5.05 🙈 蓋掉臉：找到臉（DWPose 的臉部關節），把眉毛到下巴塗成一片膚色，像沒有臉的假人；帽子、頭飾、頭髮不動。找不到就用手指塗
 const isCov=n=>!!LS.get('facecov',{})[n];
@@ -1631,14 +1635,15 @@ function mxSay(K){   // V0.5.03 看骨架是站、坐還是躺，用文字再講
   if(L.length===2&&L.every(l=>l[0]<.45&&l[1]>.3))return '人是坐著的，膝蓋彎著；圖1的人原本是站著的話，要坐下來';return ''}
 function mxClause(k,o,n){o=o||{};const P='圖'+n;
   if(k==='pose')return (o.kind==='photo'?`讓圖1的人做出跟${P}裡的人一模一樣的姿勢和動作，頭、手、腳和身體的角度都一樣；${P}只拿來看姿勢，不要畫進${P}的人、衣服和背景`:`讓圖1的人擺出${P}骨架圖的姿勢，頭、手、腳和身體的角度都照骨架；${P}只是姿勢參考，不要把骨架的線條和圓點畫出來`)+(o.back?'；人是背對鏡頭的':'')+(o.say?'；'+o.say:'');
-  if(k==='cloth'&&o.cov){const c=mxClause(k,Object.assign({},o,{cov:false}),n);return c+covTxt(n)}
+  if(k==='cloth'&&o.cov){const c=mxClause(k,Object.assign({},o,{cov:false}),n);return c+covTxt(n,o.hair)}
+  if(k==='cloth'&&o.hair)return mxClause(k,Object.assign({},o,{hair:false}),n).replace('只穿這一件','只穿這一套')+'；'+hairTxt(n,o.ang||(!o.names&&(o.part||'衣服')==='衣服'));
   if(k==='cloth'&&o.ang)return `讓圖1的人穿上${P}的衣服，款式、顏色、圖案和材質都跟${P}一樣，自然合身；${P}裡並排的是同一件衣服的不同角度，圖1的人朝哪個方向就照那個角度畫，只穿這一件、不要畫出並排的樣子`;
   if(k==='cloth'){const pt=o.part||'衣服';return o.names?`讓圖1的人穿上${P}裡的這幾件衣服（${o.names}），款式、顏色、圖案和材質都跟${P}一樣，自然合身`:pt==='衣服'?`讓圖1的人穿上${P}的衣服，款式、顏色、圖案和材質都跟${P}一樣，自然合身`:`讓圖1的人換上${P}的${pt}，款式、顏色、圖案和材質都跟${P}一樣，自然合身，身上其他的衣物不變`}
   if(k==='prod')return `讓圖1的人${o.hand||''}自然地拿著${P}的商品，手勢自然、握法合理；商品的外型、顏色、文字和標誌都跟${P}一模一樣，大小比例正確`;
   if(k==='scene')return `把圖1的人放進${P}的場景裡${o.where?'，'+o.where:''}；場景照${P}，光線、色調和陰影跟場景一致，人的大小比例自然，像真的在那裡拍的`;
   return ''}
 function mxKeep(F,S){const K=['臉','五官','髮型','身材'];   // 這一步沒有要改的，全部寫明「不變」：勾越多越要講清楚，才不會顧了這個、壞了那個
-  if(!F.includes('cloth'))K.push('衣服');
+  if(!F.includes('cloth'))K.push('衣服');else if((S.cloth||{}).hair)K.splice(2,1);
   if(!F.includes('pose')&&!(F.includes('scene')&&/坐/.test((S.scene||{}).where||'')))K.push(F.includes('prod')?'姿勢（除了拿商品的那隻手）':'姿勢');
   if(!F.includes('scene'))K.push('背景');
   return '圖1人物的'+K.join('、')+'完全不變'}
@@ -1648,9 +1653,14 @@ function mxPrompt(F,S,extra){const C=F.map((k,i)=>mxClause(k,S[k],i+2)),ex=Strin
 function mxPlan(S,extra,has3,split){const A=MX_ORDER.filter(k=>S[k]&&S[k].on&&S[k].img);if(!A.length)return [];   // 一次最多帶兩張參考圖（模型吃三張圖）：勾三個以上就分兩步，第二步接著第一步的結果
   const per=has3&&!(split&&A.length===2)?2:1,G=[];for(let i=0;i<A.length;i+=per)G.push(A.slice(i,i+per));   // split＝勾兩個時也分兩步做（一次只顧一樣，比較穩；時間兩倍）
   return G.slice(0,2).map((F,i)=>({feats:F,refs:F.map(k=>S[k].img),prompt:mxPrompt(F,S,i===0?extra:'')}))}
-const covTxt=n=>`；圖${n}那個人的臉已經塗掉，只拿來看衣服和頭飾，圖1的人保留自己的臉、五官清楚完整`;
-function facePrompt(q,cov){q=String(q||'').replace(/[，；。,.\s]+$/,'');if(!/圖2/.test(q)||!/衣|穿|裙|褲|帽|頭飾/.test(q))return q;return q+(cov?covTxt(2):/圖2.{0,8}臉/.test(q)?'':'；臉一律照圖1，不要用圖2那個人的臉')}   // V0.5.05 換衣服時臉被圖二帶過來：每次都講清楚
-function angPrompt(q,two){return String(q||'').replace(/[，；。,.\s]+$/,'')+(two?'。圖2和圖3是同一件衣服的不同角度':'。圖2裡並排的是同一件衣服的不同角度')+'，用來看清楚正面、側面和背面的樣子；圖1的人朝哪個方向，就照那個角度畫這件衣服。只有圖1這一個人、只穿這一件，不要畫出並排的樣子'}   // V0.5.04
+// V0.5.18 💇 髮型也照圖二（整套 cosplay）：原本「髮型不變」那幾個字要拿掉，不然跟後面打架；圖二是公仔、動漫角色也畫成真人
+const HAIR_RE=/髮型也換成圖/,CLOTH0='讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變';
+const hairFree=q=>String(q||'').split(/(?<=[，；。,\n])/).map(x=>/不變|保持|保留/.test(x)?x.replace(/、(?:髮型|頭髮)(?=[、和，；。]|完全|不變|$)/g,'').replace(/(?:髮型|頭髮)、/g,'').replace(/和(?:髮型|頭髮)(?=完全|不變|都)/g,''):x).join('');
+const hairTxt=(n,full)=>`圖1的人髮型也換成圖${n}的髮型：髮色、長短、瀏海、分線、捲度和綁法都照圖${n}，原本的頭髮不要留著`+(full?`；圖${n}身上有的髮箍、頭飾、帽子、脖圍、圍巾、手套、褲子、襪子、鞋子，整套都要穿戴上，不要漏掉，圖${n}沒有的不要多加`:'')+`；圖${n}就算是公仔、模型或動漫角色，也要畫成真人 cosplay 的樣子，真的頭髮、真的布料，圖1的人還是原本的真人`;
+function hairPrompt(q){q=String(q||'').trim()||CLOTH0;if(HAIR_RE.test(q)||!/圖2/.test(q)||!/衣|穿|裙|褲|帽|換上/.test(q))return q;return hairFree(q).replace(/[，；。,.\s]+$/,'')+'。同時，'+hairTxt(2,!/換上圖2的/.test(q))}
+const covTxt=(n,hr)=>`；圖${n}那個人的臉已經塗掉，只拿來看衣服${hr?'、髮型':''}和頭飾，圖1的人保留自己的臉、五官清楚完整`;
+function facePrompt(q,cov){q=String(q||'').replace(/[，；。,.\s]+$/,'');if(!/圖2/.test(q)||!/衣|穿|裙|褲|帽|頭飾/.test(q))return q;return q+(cov?covTxt(2,HAIR_RE.test(q)):/圖2.{0,8}臉/.test(q)?'':'；臉一律照圖1，不要用圖2那個人的臉')}   // V0.5.05 換衣服時臉被圖二帶過來：每次都講清楚
+function angPrompt(q,two){return String(q||'').replace(/[，；。,.\s]+$/,'')+(two?'。圖2和圖3是同一件衣服的不同角度':'。圖2裡並排的是同一件衣服的不同角度')+'，用來看清楚正面、側面和背面的樣子；圖1的人朝哪個方向，就照那個角度畫這件衣服。只有圖1這一個人、只穿這一'+(HAIR_RE.test(q)?'套':'件')+'，不要畫出並排的樣子'}   // V0.5.04
 function mpPrompt(q,o){   // V0.5.02 兩張圖合併＋姿勢：原本那句寫「姿勢不變」的拿掉（不然跟骨架打架），鏡頭角度也照骨架；背景留同一個地方
   let t=String(q||'').trim()||'讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變';
   t=t.replace(/、姿勢(?=[和、])/g,'').replace(/[和、]姿勢(?=(完全)?不變)/g,'').replace(/和背景(?=(完全)?不變)/g,'').replace(/[，；。,.\s]+$/,'');
@@ -1664,7 +1674,7 @@ function mpShow(){const w=gWf();return GKIND==='img'&&/^兩張圖合併/.test(w.
 const mpOn=()=>mpShow()&&MX.mpose.on;
 function mpDraw(box){const o=MX.mpose,H=LS.get('gmx_h:mpose',[]).filter(x=>x!==o.img).slice(0,6);
   box.innerHTML=`<div class="mxrow"><button class="mxt ${o.on?'on':''}" data-mpt="1"><i>${o.on?'☑':'☐'}</i><span>🦴</span><b>擺姿勢</b><small>動作和鏡頭角度照骨架</small></button></div>${o.on?`<div class="mxc ${o.img?'':'need'}"><div class="mxth">${o.img?`<img src="${IMGT('inputs/'+o.img)}">`:'還沒選'}</div><div class="mxb"><div class="row" style="align-items:center"><b>🦴 擺姿勢</b>${o.img?'<span class="gt">圖3</span>':''}<span class="mu" style="font-size:12px">${!o.img?'<span style="color:var(--orange)">還沒選圖</span>':o.kind==='photo'?'照這張照片裡的人的動作':'骨架圖'+(o.back?'（背面）':'')}</span></div>
-    <div class="row"><button class="pill acc" data-mpp="1">🦴 擺一個（3D 人偶、骨架庫）</button><button class="pill" data-mpf="1">📷 用照片裡的動作</button></div>${pzBits(o,'mpose')}${H.length?`<div class="mxh"><span class="mu">最近用過：</span>${H.map(x=>`<img src="${IMGT('inputs/'+x)}" data-mph="${esc(x)}" loading="lazy" onerror="this.remove()">`).join('')}</div>`:''}</div></div>`:''}<div class="mxsum">${!o.on?'不勾：圖一的人穿圖二的衣服，姿勢不變。':!o.img?'<span style="color:var(--orange)">還沒選姿勢</span>':'圖一的人＋圖二的衣服＋這個姿勢，一次做完。固定用 🏆 Qwen 2.1。'}</div>${o.on&&o.img?`<details class="mxd"><summary class="mu">看實際會送出的提示詞</summary><pre>${esc(mpPrompt(($('#gp')||{}).value,o))}</pre></details>`:''}`;
+    <div class="row"><button class="pill acc" data-mpp="1">🦴 擺一個（3D 人偶、骨架庫）</button><button class="pill" data-mpf="1">📷 用照片裡的動作</button></div>${pzBits(o,'mpose')}${H.length?`<div class="mxh"><span class="mu">最近用過：</span>${H.map(x=>`<img src="${IMGT('inputs/'+x)}" data-mph="${esc(x)}" loading="lazy" onerror="this.remove()">`).join('')}</div>`:''}</div></div>`:''}<div class="mxsum">${!o.on?'不勾：圖一的人穿圖二的衣服，姿勢不變。':!o.img?'<span style="color:var(--orange)">還沒選姿勢</span>':'圖一的人＋圖二的衣服＋這個姿勢，一次做完。固定用 🏆 Qwen 2.1。'}</div>${o.on&&o.img?`<details class="mxd"><summary class="mu">看實際會送出的提示詞</summary><pre>${esc(mpPrompt(hairQ(($('#gp')||{}).value),o))}</pre></details>`:''}`;
   box.onclick=e=>{const h=e.target.closest('[data-mph]');if(h){mxSet('mpose',Object.assign({img:h.dataset.mph,ph:'',say:'',sk:'',pmsg:''},LS.get('gmx_m',{})[h.dataset.mph]||{}));return}
     if(e.target.closest('[data-mpt]')){o.on=!o.on;mxSave();gMx();return}if(e.target.closest('[data-mpp]'))return psOpen();if(e.target.closest('[data-mpf]'))mxPick('mpose')};
   const fi=$('#mxf');if(fi)fi.onchange=()=>{const F=[...fi.files],k=fi.dataset.k;fi.value='';if(F.length&&k)mxFiles(F,k)}}
@@ -1696,7 +1706,7 @@ function gMx(){const sec=$('#gmxc'),box=$('#gmx');if(!sec||!box)return;if(mpShow
     const sub=k==='cloth'&&!o.names?`<div class="row"><span class="mu">只換：</span>${chips(MX_PARTS,o.part,'mxp')}</div>`:k==='scene'?`<div class="row"><span class="mu">人放哪：</span>${chips(MX_WHERE,o.where,'mxw')}</div>`:k==='prod'?`<div class="row"><span class="mu">哪隻手：</span>${chips(MX_HAND,o.hand,'mxhd')}</div>`:'';
     const info=!o.img?'<span style="color:var(--orange)">還沒選圖</span>':k==='pose'?(o.kind==='photo'?'照這張照片裡的人的動作':'骨架圖'+(o.back?'（背面）':'')):k==='cloth'&&o.names?esc(o.names):'';
     return `<div class="mxc ${o.img?'':'need'}" data-mxc="${k}"><div class="mxth">${o.img?`<img src="${IMGT('inputs/'+o.img)}">`:'還沒選'}</div><div class="mxb"><div class="row" style="align-items:center"><b>${ic} ${n}</b>${o.img&&num[k]?`<span class="gt">${num[k]}</span>`:''}<span class="mu" style="font-size:12px">${info}</span></div>
-      <div class="row">${btn}</div>${k==='pose'?pzBits(o,k):o.img?`<div class="row">${k==='cloth'?`<button class="pill ${o.cov?'acc':''}" data-mxcr="2">${o.cov?'🙈 臉蓋掉了 ✔':'🙈 蓋掉臉（留帽子、頭飾）'}</button>`:''}<button class="pill" data-mxcr="1">✂ 裁切${k==='cloth'?'，只留衣服':''}</button>${crWas([o.img])?'<button class="pill" data-mxcr="0">↩ 換回原本的</button>':''}</div>`:''}${sub}${H.length?`<div class="mxh"><span class="mu">最近用過：</span>${H.map(x=>`<img src="${IMGT('inputs/'+x)}" data-mxh="${esc(x)}" loading="lazy" onerror="this.remove()">`).join('')}</div>`:''}</div></div>`};
+      <div class="row">${btn}</div>${k==='pose'?pzBits(o,k):o.img?`<div class="row">${k==='cloth'?`<button class="pill ${o.cov?'acc':''}" data-mxcr="2">${o.cov?'🙈 臉蓋掉了 ✔':'🙈 蓋掉臉（留帽子、頭飾）'}</button>`:''}<button class="pill" data-mxcr="1">✂ 裁切${k==='cloth'?(o.hair?'，留頭髮和衣服':'，只留衣服'):''}</button>${crWas([o.img])?'<button class="pill" data-mxcr="0">↩ 換回原本的</button>':''}</div>`:''}${sub}${k==='cloth'?hairBox(!!o.hair,'data-mxhr="1"'):''}${H.length?`<div class="mxh"><span class="mu">最近用過：</span>${H.map(x=>`<img src="${IMGT('inputs/'+x)}" data-mxh="${esc(x)}" loading="lazy" onerror="this.remove()">`).join('')}</div>`:''}</div></div>`};
   const miss=A.filter(k=>!MX[k].img);let sum;
   if(!A.length)sum='都沒勾：只照下面那句話改這張圖。';
   else if(miss.length)sum=`<span style="color:var(--orange)">還沒選圖：${miss.map(nm).join('、')}</span>`;
@@ -1709,8 +1719,9 @@ function gMx(){const sec=$('#gmxc'),box=$('#gmx');if(!sec||!box)return;if(mpShow
   const rf=$('#gref');if(rf)rf.style.display=A.length?'none':'';
   box.onclick=e=>{const sx=e.target.closest('[data-mxs]');if(sx){LS.set('gmx_split',sx.dataset.mxs==='1');gMx();return}const t=e.target.closest('[data-mxt]');if(t){const k=t.dataset.mxt;if(!MX[k].on&&!h3&&A.length>=2)return toast('這台一次最多勾 2 個（沒有「三張圖合併」的流程）',4000);MX[k].on=!MX[k].on;mxSave();gMx();return}
     const c=e.target.closest('[data-mxc]'),k=c&&c.dataset.mxc;if(!k)return;
+    if(e.target.matches('[data-mxhr]')){MX.cloth.hair=e.target.checked;mxSave();gMx();return}
     if(e.target.closest('[data-mxps]'))return psOpen();if(e.target.closest('[data-mxof]'))return ofOpen();
-    const cr=e.target.closest('[data-mxcr]');if(cr){const o0=MX[k].img;if(cr.dataset.mxcr==='0')mxSet(k,{img:crBack([o0])[0]});else (cr.dataset.mxcr==='2'?fcOne(o0,'',0):crOne(o0,k==='cloth'?'✂ 只留衣服':'✂ 裁切')).then(n=>{if(n&&MX[k].img===o0)mxSet(k,{img:n})});return}
+    const cr=e.target.closest('[data-mxcr]');if(cr){const o0=MX[k].img;if(cr.dataset.mxcr==='0')mxSet(k,{img:crBack([o0])[0]});else (cr.dataset.mxcr==='2'?fcOne(o0,'',0):crOne(o0,k==='cloth'?(MX.cloth.hair?'✂ 留頭髮和衣服':'✂ 只留衣服'):'✂ 裁切')).then(n=>{if(n&&MX[k].img===o0)mxSet(k,{img:n})});return}
     const f=e.target.closest('[data-mxf]');if(f)return mxPick(k);
     const h=e.target.closest('[data-mxh]');if(h){mxSet(k,Object.assign({img:h.dataset.mxh,ph:'',say:'',sk:'',pmsg:''},LS.get('gmx_m',{})[h.dataset.mxh]||{}));return}
     const p=e.target.closest('[data-mxp]');if(p){MX.cloth.part=p.dataset.mxp;mxSave();gMx();return}
@@ -1775,14 +1786,14 @@ async function gGo(){if(mxOn().length)return mxGo();const w=gWf();if(!w.name)ret
     LS.set('gwf_hist',[w.name].concat(LS.get('gwf_hist',[]).filter(n=>n!==w.name)).slice(0,8));
     const SEQ=LS.get('vseq',false)&&/H3/.test(w.name)&&!/首尾幀/.test(w.name)&&p.includes('\n')?p.split('\n').map(x=>x.trim()).filter(Boolean):null;
     if(SEQ&&SEQ.length>1){body.chain={kind:'seq',wf:w.name,prompts:SEQ.slice(1).map(x=>x+KP),params:LS.get(PK(),{})}}
-    const PL0=SEQ?[SEQ[0]]:/H3|minimax/i.test(w.name)?[p]:gFinal();let PL=SEQ?PL0:PL0.length?PL0:[p];if(ANG)PL=PL.map(q=>angPrompt(q||'讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變',ANG===2));if(MPO)PL=PL.map(q=>mpPrompt(q,MPO));if(/^兩張圖合併/.test(w.name))PL=PL.map(q=>facePrompt(q,(GSI[1]||[]).some(isCov)));let r={ok:true},tot=0;if(PL.some(q=>q.includes('〔🎲'))){const n=Math.max(1,+$('#gc').value||1);PL=PL.flatMap(q=>Array.from({length:n},()=>pkRoll(q))).slice(0,100);body.n=1}   // 每一行一個提示詞：各排一次
+    const PL0=SEQ?[SEQ[0]]:/H3|minimax/i.test(w.name)?[p]:gFinal();let PL=(SEQ?PL0:PL0.length?PL0:[p]).map(hairQ);if(ANG)PL=PL.map(q=>angPrompt(q||'讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變',ANG===2));if(MPO)PL=PL.map(q=>mpPrompt(q,MPO));if(/^兩張圖合併/.test(w.name))PL=PL.map(q=>facePrompt(q,(GSI[1]||[]).some(isCov)));let r={ok:true},tot=0;if(PL.some(q=>q.includes('〔🎲'))){const n=Math.max(1,+$('#gc').value||1);PL=PL.flatMap(q=>Array.from({length:n},()=>pkRoll(q))).slice(0,100);body.n=1}   // 每一行一個提示詞：各排一次
     const MP2=['兩張圖合併（INT8 快）','兩張圖合併（Qwen 快）'];const WL=MPO||ANG===2?[MPW]:gBoth()?gBigOn().map(b=>b[0]):LS.get('gall_m',false)&&mAll().includes(w.name)&&mAll().length>1?mAll():LS.get('gboth_m',false)&&MP2.includes(w.name)&&MP2.every(n=>GWFS.some(x=>x.name===n))?MP2.slice():[w.name];   // 🔁 兩個都跑：快的先排，先看到結果
     WL.sort((a,b)=>(GSPD[a]||99)-(GSPD[b]||99));
     const FS=PL.length>1?Math.floor(Math.random()*2147483000)+1:0;   // V0.2.70 好幾種寫法一起試：用同一個種子，比較公平（差別只來自提示詞）
     let J0=0;for(const wn of WL){body.wf=wn;body.params=LS.get('gpar:'+(MPO||ANG===2?'兩張圖合併（Qwen 2.1 省顯存）':wn),{});if(FS&&wn===$('#gw').value){const sid=(GDEF.flatMap(g=>g.items).find(it=>it.type==='seed')||{}).id;if(sid&&!(sid in body.params))body.params=Object.assign({},body.params,{[sid]:FS})}const PR=LS.get('gorder','txt')==='pair'&&PL.length>1&&NS<=1&&body.imgs.length>1;if(PR){const IM0=body.imgs,MK0=body.masks,N=Math.max(IM0.length,PL.length);for(let i=0;i<N;i++){const im=IM0[i%IM0.length];body.imgs=[im];body.masks=MK0[im]?{[im]:MK0[im]}:{};body.prompt=PL[i%PL.length]+KP;if(J0)body.join=J0;r=await api('/api/gen_run',body);if(!r.ok)break;tot+=(r.ids||[]).length;if(!J0)J0=(r.ids||[])[0]||0}body.imgs=IM0;body.masks=MK0;if(!r.ok)break;continue}   // V0.3.57 一對一
       const IMO=LS.get('gorder','txt')==='img'&&PL.length>1&&NS<=1&&body.imgs.length>1;   // V0.3.38 🔀 一張圖先跑完全部文字
       const IG=IMO?body.imgs.map(x=>[x]):[body.imgs],IM0=body.imgs,MK0=body.masks;
-      for(const ig of IG){for(const q of PL){body.prompt=q+KP;body.imgs=ig;if(IMO){body.masks={};for(const n of ig)if(MK0[n])body.masks[n]=MK0[n]}const MANY=WL.length>1||PL.length>1;if(MANY&&J0)body.join=J0;r=await api('/api/gen_run',body);if(!r.ok)break;tot+=(r.ids||[]).length;if(MANY&&!J0)J0=(r.ids||[])[0]||0}if(!r.ok)break}body.imgs=IM0;body.masks=MK0;if(!r.ok)break}
+      for(const ig of IG){for(const q of PL){body.prompt=q+(hairOn()?hairFree(KP):KP);body.imgs=ig;if(IMO){body.masks={};for(const n of ig)if(MK0[n])body.masks[n]=MK0[n]}const MANY=WL.length>1||PL.length>1;if(MANY&&J0)body.join=J0;r=await api('/api/gen_run',body);if(!r.ok)break;tot+=(r.ids||[]).length;if(MANY&&!J0)J0=(r.ids||[])[0]||0}if(!r.ok)break}body.imgs=IM0;body.masks=MK0;if(!r.ok)break}
     if(r.ok&&WL.length>1)r.message=`${WL.length===2?'兩':WL.length} 個流程都排了，共 ${tot} 張（快的先跑）`;
     toast(r.ok?(PL.length>1?`✔ ${PL.length} 篇文字 × 照片，共排了 ${tot} 個工作。${r.message||''}`:'✔ '+(r.message||'已排好')):(r.message||'失敗'),r.ok?4500:6000);if(r.ok){LS.set('gprompt',p);gSoon();gPl()}}catch(e){toast('失敗：'+e.message,5000)}finally{b.disabled=false}}
 /* V0.3.38 多篇文字：有空行 → 用空行分篇（一篇可以有好幾行）；沒有空行 → 跟以前一樣每一行一篇。最多 50 篇 */
@@ -2046,8 +2057,8 @@ async function xpItems(){const w=gWf();if(!w.name)return null;const sv=n=>LS.get
   if(mxShow()&&mxOn().length){const W2=mxWf2(),W3=mxWf3();if(!W2)return null;let ex=pkJoin($('#gp').value.trim());if(mxAuto(ex))ex='';const P=mxPlan(MX,ex,!!W3,!!LS.get('gmx_split',false)),wf=ps=>ps.refs.length>1?W3:W2;
     for(let i=0;i<P.length;i++){const n=wf(P[i]);I.push({wf:n,prompt:P[i].prompt,params:Object.assign({},sv(n),mxQual(),await mxClean(n,sv(n)))})}}
   else{const MPO=mpOn()&&MX.mpose.img?MX.mpose:null,two=!MPO&&angOn()&&w.name==='兩張圖合併（Qwen 2.1 省顯存）'&&GWFS.some(x=>x.name===MPW&&!x.err),ang=angOn(),n=MPO||two?MPW:w.name;
-    let q=(/H3|minimax/i.test(w.name)?null:gFinal()[0])||pkJoin($('#gp').value.trim());if(ang)q=angPrompt(q||'讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變',two);if(MPO)q=mpPrompt(q,MPO);if(/^兩張圖合併/.test(w.name))q=facePrompt(q,(GSI[1]||[]).some(isCov));
-    if(LS.get('gkeep',false)&&w.need_img&&!/H3|minimax/i.test(w.name)&&!/保持.{0,6}臉/.test(q))q+=GKEEP;if(LS.get('vmusic',false)&&/H3/.test(w.name)&&(w.cr||{}).simple)q+=' #music';
+    let q=(/H3|minimax/i.test(w.name)?null:gFinal()[0])||pkJoin($('#gp').value.trim());q=hairQ(q);if(ang)q=angPrompt(q||'讓圖1的人穿上圖2的衣服，款式、顏色、圖案和材質都跟圖2一樣，自然合身；圖1人物的臉、五官、髮型、身材、姿勢和背景完全不變',two);if(MPO)q=mpPrompt(q,MPO);if(/^兩張圖合併/.test(w.name))q=facePrompt(q,(GSI[1]||[]).some(isCov));
+    if(LS.get('gkeep',false)&&w.need_img&&!/H3|minimax/i.test(w.name)&&!/保持.{0,6}臉/.test(q))q+=hairOn()?hairFree(GKEEP):GKEEP;if(LS.get('vmusic',false)&&/H3/.test(w.name)&&(w.cr||{}).simple)q+=' #music';
     I.push({wf:n,prompt:q,neg:($('#gn')||{}).value||'',params:sv(n===MPW?'兩張圖合併（Qwen 2.1 省顯存）':n)})}
   if(gUpVal())I.push({up:true});return I}
 function kitBox(h,w){const old=$('#pkOv');if(old)old.remove();const o=document.createElement('div');o.id='pkOv';o.className='shp';o.innerHTML=`<div class="shpi" style="width:min(${w||460}px,100%)">${h}</div>`;document.body.appendChild(o);o.addEventListener('click',e=>{if(e.target===o||e.target.closest('[data-kx]'))o.remove()});return o}
@@ -3249,7 +3260,7 @@ async function drawSetCat(again){const sb=$('#sbody');if(!sb)return;const c=S.sc
     <b>變化寫法</b>：提示詞寫「穿{紅色|藍色|白色}洋裝」會展開成 3 張各做一次（可以疊好幾組，最多 24 張）。<br>
     <b>局部塗抹</b>：可以拉框、放大 2×／3× 塗細節、調邊緣柔和、反過來（塗的保留）。</small></div></section>
     <section class="ssec"><h3>🧩 合併與 🎬 影片的進階</h3><div class="srow"><small style="font-size:13.5px;line-height:1.7;color:var(--text)">
-    合併有 🏆 GROK 合併（效果好）和 ⚡ Qwen 合併（快），可以「🔁 兩個都跑」。換衣服可以「只換：上衣／褲子／鞋子…」，換場景可以選「放哪裡」。「三張圖合併」＝人物＋衣服＋場景一次換好。合併的圖一可以「🖌 只改圖一的哪裡」保護臉和背景。圖二可以一次選好幾件衣服；「🕘 從最近用過的挑」也列出 👤 人物庫。<br>
+    合併有 🏆 GROK 合併（效果好）和 ⚡ Qwen 合併（快），可以「🔁 兩個都跑」。換衣服可以「只換：上衣／褲子／鞋子…」，勾「💇 髮型也照圖二」就連頭髮、髮箍、圍巾整套照圖二（臉還是圖一），換場景可以選「放哪裡」。「三張圖合併」＝人物＋衣服＋場景一次換好。合併的圖一可以「🖌 只改圖一的哪裡」保護臉和背景。圖二可以一次選好幾件衣服；「🕘 從最近用過的挑」也列出 👤 人物庫。<br>
     影片：「🔁 無縫循環」做可以一直重播的影片；步數 ⚡ 4 步快一倍；🎵 配樂；🗣 加一句台詞；🎞 首尾幀只給開始畫面會自動先用 GROK 做結束畫面（🪄 一鍵首尾幀）。做好的影片可以「⏭ 接下一段」「🖼 最後一格」「🎞 存 GIF」。<br>
     排隊：「⏫ 先做這個」插隊；「⏹ 取消這一批」一次取消同一次送出的全部、「⏹ 全部取消」取消所有排隊的（上面「🎨 排隊」浮動視窗也有），會再問正在跑的那張要不要一起停。做的時候卡片會出現即時預覽（ComfyUI 要開預覽，🩺 診斷會提醒）。失敗的會寫「💡 怎麼辦」。</small></div></section>
     <section class="ssec"><h3>🎨 改一張照片（最常用）</h3><div class="srow"><small style="font-size:13.5px;line-height:1.7;color:var(--text)">
